@@ -1,5 +1,112 @@
 # racing-memory.md — full working state for continuing the AI campaign
 
+## After round 348 (2026-12-01): the two-nearest margin measured against it and closed, the fleet's complete totals, the pack comparison's specimen pinned again
+
+No engine change: the champion is round 348. This entry records what was measured after the landing, what the owner
+decided on it, and one specimen that returns to the corpus (tests only).
+
+**The field with every car on round 348's rule, complete.** Round 348's entry gives this fleet's totals without the
+Nordschleife and, on scattered starts, without two more courses, whose races the kernel had killed for memory. They
+were raced on 2026-11-24 after the commit, so every slice holds 84 of 84 courses and the totals cover the 73 lap
+courses (three laps, against the round-347 champion's all-field fleet; field totals describe and never veto). Eight
+cars on random starts, 730 races: 31 crashes against the champion field's 30, and 1,751,464 moves against 1,751,360.
+Computed starts, 730 races: 46 against 44, and 1,744,569 against 1,744,804. Scattered starts, 730 races: 6 against 5,
+and 1,421,416 against 1,421,276. Four cars on random starts, 1,460 races: 6 against 6, and 1,745,177 against
+1,744,390. Of the races logged, 556 of 840 differ from the champion's field race with eight cars on random starts,
+552 of 840 on computed starts, 491 of 840 on scattered starts and 1,650 of 1,680 with four cars. The Nordschleife's
+50 races (10, 10, 10 and 20) are the champion's byte for byte: at three laps the rule is not asked there.
+
+**Arm 379 at one lap and with four cars** (2026-11-24; the margin to the two nearest rivals with no distance gate,
+candidates on round 347's code against round-347 champions, as in round 348's entry; 83 courses without the
+Nordschleife). On the 72 lap courses, errors corrected for repeated races (boards favouring candidate / champion /
+tied): at one lap -0.005 +- 0.023 with eight cars on random starts (35/34/3), -0.010 +- 0.010 with four cars on
+random starts (32/33/7) and -0.007 +- 0.009 on computed starts (23/24/25); over three laps -0.073 +- 0.011 with four
+cars on random starts (41/23/8; 76 more wins than the champions) and -0.075 +- 0.011 on computed starts (29/19/24;
+102 more), where round 348's own rule read -0.042 and -0.055 on the same courses and seeds. By the bound written down
+before these results (the eight-car gain must show at one lap) it was no proposal.
+
+**Arm 380: the same rule against round 348.** The owner, asked on 2026-11-29 whether to measure it against today's
+champion: "Measure it". For a candidate car, equal forecasts go to the larger margin to the nearest rival behind it
+and the nearest ahead of it by projected round, at every density; every other car keeps round 348's rule
+(E:/tmp-claude/arm380_margin.py on master 3be694f, jar a380 ef8f9853; with no candidate slot it races exactly as
+round 348 in 25 of 25 races, and its check mode prints no PERF-AWARE line). Thirteen screens, 36,105 races, on 83 courses
+(2026-11-29 and 30), mirrored but for the two lone-candidate checks. Candidate minus champion place on the 72 lap
+courses, errors corrected for repeated races (the two lone-candidate rows: the error over the track-seeds; in
+brackets: the error with the courses as the unit; the boards; the candidates' race wins minus the champions' on all
+83 courses):
+
+| Arm 380 against round 348 | Three laps | One lap |
+|---|---|---|
+| 4 cars, random starts, seeds 1-20 | -0.0076 +- 0.0099 (0.0110; 35/29/8; +106) | -0.0083 +- 0.0098 (0.0095; 37/27/8; +92) |
+| 4 cars, random starts, held-out seeds 21-40 | +0.0066 +- 0.0106 (0.0128; 30/37/5; +112) | |
+| 4 cars, computed starts, seeds 1-20 | +0.0045 +- 0.0115 (0.0185; 30/33/9; +102) | +0.0076 +- 0.0115 (0.0182; 28/32/12; +96) |
+| 8 cars, random starts, seeds 1-10 | -0.0507 +- 0.0243 (0.0301; 37/31/4; +44) | +0.0031 +- 0.0234 (0.0266; 32/36/4; +42) |
+| 8 cars, random starts, held-out seeds 11-20 | -0.0785 +- 0.0257 (0.0339; 42/25/5; +44) | |
+| 8 cars, computed starts, seeds 1-10 | -0.0694 +- 0.0225 (0.0339; 38/33/1; +42) | |
+| 8 cars, scattered starts, seeds 1-10 | -0.0021 +- 0.0015 (10/4/58; 0) | |
+| Duels, random starts, seeds 1-20 | no place differs in 3,320 races | |
+| Lone candidate among three champions, seeds 1-10 | -0.0233 +- 0.0093 (0.0097; 39/16/17) | |
+| Lone candidate among seven champions, seeds 1-5 | -0.0382 +- 0.0204 (0.0232; 43/25/4) | |
+
+- With eight cars over three laps the gain that arm 379 showed against round 347 carries over nearly whole: the two
+  random-start slices together read -0.065 +- 0.018 (0.027 with the courses as the unit; 43/26/3). On the eleven
+  point-to-point courses the computed-start screen leans the other way (+0.091 +- 0.069; 2/8/1).
+- With four cars the two rules are level over three laps (the two random-start slices together -0.0005 +- 0.0072):
+  round 348 had already taken what this margin gives in a four-car field. The candidates win about 100 more races of
+  3,320 in each four-car screen and take fewer seconds and more last places, the mean place level.
+- At one lap all three screens are level. No screen is behind by two standard errors.
+- A lone car gains: with four cars it takes 871 first places where a champion in the same seat takes 830 (last
+  places 828 against 830), with eight cars 359 last places against 415.
+- By the criterion written down before the results (a three-lap gain with four cars and with eight; no screen behind
+  by more than two standard errors; the lone car not behind) it is no proposal: the gain is an eight-car gain alone,
+  and only over three laps. Whether that is worth a round was the owner's call. His answer, 2026-11-30: "leave round
+  as is." Arm 380 is closed.
+- Not measured for it: the Nordschleife, one-lap held-out seeds, one lap with eight cars on computed starts,
+  scattered starts with four cars, a field with every car on the rule.
+
+**What is open, by the owner's answers of 2026-11-30** to six questions put to him ("1 yes, 2 measure, 3keep and
+remeasure then delete if no gain, 4 yes, 5 create it to test and see (trial), 6 ours"; the first is this entry, the
+fourth the specimen below, the sixth the box's disk):
+
+- The margin in duels (arm 377 in round 348's entry) is measured against round 348 as arm 381: arm 377's rule for
+  candidate cars on round 348's code (E:/tmp-claude/arm381_duelmargin.py, jar a381 e34bc925; in a pre-check it races
+  two duels exactly as round 348 with no candidate and one of three differently with both cars candidates). Queued
+  on 2026-12-01: duels at three laps and at one lap on random, held-out and computed starts, four- and eight-car
+  fields at both lengths, and the lone-candidate check in duels and among three champions. A promotion needs his go.
+- Round 117's admission and round 133's speed leg (arms 371 and 372 in round 347's entry). Against round 347 each arm
+  raced every three-lap race of its six slices exactly as the champion did (eight cars on random and computed starts,
+  four cars, duels, scattered starts, the lone eight-car check); no one-lap screen was raced, and one lap is where
+  the two act. They are measured again on round 348, removed together for candidate cars (arm 382: both arm scripts
+  on master, jar a382 a2bce5a1), at one lap with eight cars on random starts over seeds 1-40 and on computed starts,
+  at three laps, with four cars, in duels, and as a lone car among seven champions. The bound written down before
+  the results: the two show a gain if the cars without them are behind round 348's by more than two corrected
+  standard errors in a screen, and the same again on other seeds; otherwise they leave the code, in a round of its
+  own.
+- A sparring league, as a trial and a description only: fixed other opponents beside the candidate-against-champion
+  screens (a car that ignores traffic, one that hunts crashes, old champions). Not built yet.
+- The box's disk. The raw race logs of the screens and identity runs finished by 2026-11-30 were deleted on his
+  word, each after its per-race record was written and checked (races-digest.tsv.gz in the folder: for every race
+  its cars' seats, places and move counts and the digest of its moves, enough to compute a place reading again; the
+  readings of arm 380's thirteen screens were recomputed from it before their logs went). Those races can be cut
+  again by place, not by move. Screens from 2026-12-01 on pack their logs instead (racelogs.tgz in the folder).
+
+**The pack comparison's specimen is pinned again** (the owner: "4 yes"; tests only). Round 347 returned the
+field-neutral pin to its outcomes and dropped its specimen, Zigzag s2: a real decision of the comparison that is left
+of rounds 78 and 79, by which in a compact pack or a convoy the private lane's switch is taken only when the same
+scorer world reads it strictly better for the mover than the pick. That comparison is live code, and from round 347
+on no pin held a real decision of it. The pace pin, which covers the private lane, now holds it
+(tests/ai1_pace_regression.py, PACK_COMPARISON_SPECIMEN; tests/test_decision_specimen.py's list holds five pins and
+eight specimens). By the specimen rule the decision was shown again on today's code first. A print build of master
+3be694f (ctf348p, jar 6d3059d8: E:/tmp-claude/p349/ctf348f.py and ctf348p.py) races the final jar's race of Zigzag
+s2 on the live track, eight AI2 cars, one lap, the same log byte for byte, and prints one line of the comparison in
+it: at turn 69 p5, at (50,54) with v(8,0), keeps SW over the private lane's NONE, the mover's verdict 53 against 53.
+Its twin does not apply the comparison's verdict in top-level decisions (forecasts keep it): it races the same race
+through turn 68 and plays NONE at turn 69. This twin is a pure one, which round 346's was not: the private lane's
+move is judged by the same forecast as with the comparison, where the old twin did not run the comparison at all and
+so changed the forecast's cap of rivals. The race is the one pinned on 2026-11-13, with the same digest (0a417f98):
+rounds 347 and 348 did not move it. In the twin's race p5 is the car still running at the end, where it finishes
+fifth in the champion's: one race, a description, as with every specimen.
+
 ## Round 348 promoted (2026-11-24): in a small group the chooser's equal forecasts go to the landing that leaves the rivals further behind
 
 A racecraft rule, on measurement: it gains 0.04 to 0.05 places in four-car fields over three laps and reads within
@@ -220,7 +327,8 @@ that names the slots. Eight cars on random starts, 720 races: 30 crashes against
 Scattered starts, 700 races: 6 against 5, and 1,290,230 against 1,290,098. Four cars on random starts, 1,440 races: 4
 against 4, and 1,679,938 against 1,679,151. The races themselves are other races: 556 of the 830 logged with eight
 cars on random starts differ from the champion's field race, 552 of 830 on computed starts, 482 of 810 on scattered
-starts and 1,650 of 1,660 with four cars.
+starts and 1,650 of 1,660 with four cars. (The missing courses were raced after the commit: the entry of 2026-12-01
+above has the totals over all 84.)
 
 **A decision specimen, and a pin of its own.** Zandvoort s1 on the live track, eight AI2 cars, one lap: at turn 390
 p6, on its 49th move, stands at (82,75) with v(9,1) and three live rivals within twenty cells (p8 beside it on
@@ -346,7 +454,8 @@ rivals only -- the nearest ahead of the mover and the nearest behind it by proje
 (seeds 1-10; 44/37/3; 52:63), where arm 374's sum over every rival lost 0.100, and its replications came in on
 2026-11-23: -0.072 +- 0.024 on held-out seeds (11-20; 47/31/6; 54:62; wins 869:811), -0.057 +- 0.022 on computed
 starts (1-10; 38/43/3; 70:68; wins 871:809; 832 of 840 distinct) and -0.028 +- 0.019 as a lone entrant among seven
-champions (seeds 1-5; 47/31/6; 11:13). Four-car fields, duels, scattered starts and one lap are not screened for it.
+champions (seeds 1-5; 47/31/6; 11:13). Its one-lap and four-car screens, and the same rule's screens against this
+round (arm 380), are in the entry of 2026-12-01 above, with the owner's decision.
 
 ## Round 347 promoted (2026-11-18): the finish-denial certificate and five legs that changed no measured race leave the code
 

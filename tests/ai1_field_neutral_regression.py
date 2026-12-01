@@ -15,7 +15,9 @@ keeping the pick in 34 of them, in Zigzag seed 2 at turn 69 for one. From
 2026-11-13 to round 347 that race was pinned here as a decision specimen. The
 pin went back to its outcomes on 2026-11-17 (the owner: "return but you
 decide"): a comparison on the mover's own verdict is not the field boundary the
-pin is named for.
+pin is named for. Since 2026-12-01 the pace pin, which covers the private lane,
+holds that decision (tests/ai1_pace_regression.py, PACK_COMPARISON_SPECIMEN; the
+owner, 2026-11-30: "4 yes").
 """
 
 from pathlib import Path

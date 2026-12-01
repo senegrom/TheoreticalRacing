@@ -5,7 +5,9 @@ Decision specimens (2026-11-13): on round 345's grids the three races below hold
 no real switch of the private-lane override that stands (Le Mans s12 has one,
 which the kinematic confirm undoes) and no round-94 sprint. The pin also races
 one race with each: Monaco seed 3 on the live track and Big Oval seed 12
-(PRIVATE_LANE_SPECIMEN and SPRINT_BAND_SPECIMEN below).
+(PRIVATE_LANE_SPECIMEN and SPRINT_BAND_SPECIMEN below). Since 2026-12-01 it
+holds a third specimen, of the private lane's pack comparison keeping the pick:
+Zigzag seed 2 (PACK_COMPARISON_SPECIMEN).
 """
 
 from pathlib import Path
@@ -150,6 +152,25 @@ SPRINT_BAND_SPECIMEN = decision_specimen.Specimen(
     "651a462010e443193639d30ae8e7ddb39f9c5d4fab8c16e22d75f38c82abd669",
     "4 p4 AI NW v(0,0)→(-1,-1) (9,45)→(8,44) ok",
 )
+# Zigzag s2, the pack comparison (2026-12-01; the owner, 2026-11-30: "4 yes"). In a compact pack or a convoy the
+# private lane's switch is taken only when the same scorer world reads it strictly better for the mover than the pick:
+# what is left of rounds 78 and 79, a test on the mover's own verdict. The scan above found it judging 65 real
+# private-lane switches: it let 31 through and kept the pick in 34. Here it keeps one. At turn 69 p5, on its 9th of 66
+# moves, stands at (50,54) with v(8,0). The private lane's candidate is NONE, v(8,0), 64 speed2, onto (58,54), and all
+# seven rivals stand within nine cells of that landing: a compact pack by the override's test, which allows ten. The
+# pick is SW, v(7,1), 50 speed2; the same scorer world reads both lines alike for the mover (53 against 53), so the
+# comparison keeps SW. The race has seven finishers and no crash: p1 and p2 finish on their 65th move and p3, p4, p5,
+# p7 and p8 on their 66th, and p6 is the car still running at the end, after 66 moves (526 turns). It is the race the
+# field-neutral pin held as its specimen from 2026-11-13 until round 347 returned that pin to its outcomes, with the
+# same digest: rounds 347 and 348 did not move it. By the specimen rule (decision_specimen.py) the decision was shown
+# again on round 348's code before it was pinned here: a print build of that source races this race and prints the
+# comparison's line at turn 69, and a twin that does not apply the comparison's verdict in top-level decisions (it
+# judges the candidate by the same forecast as with it) races the same race through turn 68 and plays NONE at turn 69.
+PACK_COMPARISON_SPECIMEN = decision_specimen.Specimen(
+    "zigzag", 2, (7, 0, [65, 65, 66, 66, 66, 66, 66]),
+    "0a417f980b0a7203ba37b12424fa701c9a0ea8fa5e31dd98371948c7ed297d50",
+    "69 p5 AI SW v(8,0)→(7,1) (50,54)→(57,55) ok",
+)
 
 
 def main() -> int:
@@ -196,13 +217,14 @@ def main() -> int:
 
     decision_specimen.check("private-lane", PRIVATE_LANE_SPECIMEN)
     decision_specimen.check("round-94 sprint band", SPRINT_BAND_SPECIMEN)
+    decision_specimen.check("pack comparison", PACK_COMPARISON_SPECIMEN)
 
     # Round 345: the message named round 94's Big Oval finish sprint and Le Mans veto, decisions of the races on
     # the grid before round 345; it names what is pinned.
     print(
         "AI1PaceRegression: OK "
         f"(Monaco sum={move_sum}; Big Oval seed 7 and Le Mans seed 12 finish moves pinned; "
-        "decision specimens pinned on Monaco s3 and Big Oval s12)"
+        "decision specimens pinned on Monaco s3, Big Oval s12 and Zigzag s2)"
     )
     return 0
 
