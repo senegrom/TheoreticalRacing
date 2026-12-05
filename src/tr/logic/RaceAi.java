@@ -547,7 +547,6 @@ final class RaceAi {
 	private final static double	AI1_PACE_FLOOR	= 0.60;	// min poRoom to take an unsealable faster move (sparse field only)
 	private final static int		AI1_SPARSE_RIVALS	= 3;
 	private final static int		AI1_DJS_ROUNDS	= 3;
-	private final static int		AI1_TRUE_CONFIRM_ROUNDS	= 4;	// round 99: horizon for the true-rival confirm; round 100: 4 -- the s74 box seals at round index 3 (s32 sealed at 2); every extra round multiplies full-champion rival computes and widens the false-kill window
 	// danger joint search: rollout depth in rounds	// aggressive pace floor applies only when <= this many rivals remain
 	private final static int		AI1_DJS_SPD2	= 49;	// round 55 (AI1): DJS also fires at landing speed^2 >= this -- the ancestral speed-7-10 corner-entry class keeps the trap ladder at 0 until every alternative is dead, so the trap gate alone triggers too late; round 310: this trigger and the danger block are gone, the pace overrides keep it as their high-speed bar
 	private final static int		AI1_DJS_SLOW_ROUNDS	= 5;	// round 59: rollout horizon for slow-class fires (landing spd^2 < AI1_DJS_SPD2) -- the slow queue dooms commit 3-5 rounds out (lemans-s4 start funnel, oracle-measured); since round 310 the private pace override's horizon (and, until round 347, the round-175 hold leg's)
@@ -572,11 +571,10 @@ final class RaceAi {
 	private final static int		AI1_ROBUST_KIN_CAP	= 24;	// round 212: the needle gate reaches as far as my stopping distance s(s+1)/2, capped here -- the rand6 long needle was entered at speed 7 with the parked pack 13 cells ahead, one outside the fixed radius
 	private final static int		AI1_KIN_CONFIRM_R	= 3;	// round 232: a live rival within this Chebyshev radius of the thin landing arms the kinematic confirm (the audited closers stood 1-3 cells away)
 	private final static int		AI1_KIN_HORIZON_CAP	= 10;	// round 205: kinematic DJS horizon cap (rounds-to-stop, lap mode)
-	private final static int		AI1_DEEP_HORIZON	= 8;	// round 65: rollout horizon for pack-gated deep escalations -- the hairpin-s10 doom commits 7 rounds out (oracle: three candidates FINISH @r6 while the chosen dies @r7); round 310: the escalations are gone; since round 347 the danger search's round-133 leg and its target walk read it
 	private final static int		AI1_DEEP_PACK_R	= 10;	// round 65: Chebyshev pack radius for the deep escalation gate (gone in round 310); the private pace override's field comparison reads it
 	private final static int		AI1_SLOW_PACK_SPD2	= 16;	// round 67: the dense slow-pack trigger's speed floor (the trigger went in round 310); the staged pace override reads it
 	private final static int		AI1_FUNNEL_WIDTH	= 4;	// round 83: static funnel escalation threshold -- the zandvoort corner and coil spiral pinch to ring width 4 while every measured open corridor is >= 7 (silverstone s1 distribution); round 310: the escalation is gone, the field-acceleration ring check reads it
-	private final static int		AI1_DEEP_CERT_RIVALS	= 6;	// round 73: scorer-rival cap for the ahead-pack corridor certification -- the interlagos-s10 m103 killers are ranks 4-6 by landing distance, beyond the round-59 nearest-3 set; round 310: the corridor certification is gone, it stays the certification cap of the sprint, the pace overrides and the danger search's confirms
+	private final static int		AI1_DEEP_CERT_RIVALS	= 6;	// round 73: scorer-rival cap for the ahead-pack corridor certification -- the interlagos-s10 m103 killers are ranks 4-6 by landing distance, beyond the round-59 nearest-3 set; round 310: the corridor certification is gone, it stays the certification cap of the sprint and the pace overrides (the danger search's confirms left in round 349)
 	private final static long	ROLLOUT_FAILURE_COST	= 1_000_000L;	// field comparison: one simulated rival failure dominates all finite TTF sums
 	private final static int		AI1_FINISH_CERT_TTF	= 15;	// round 75 (promoted): legacy mixed-field cap for the dual-model finish sprint
 	private final static int		AI1_FINISH_HOMOGENEOUS_TTF	= 20;	// round 94: extend only in mover-kind homogeneous fields; the new band forbids coasting
@@ -600,7 +598,7 @@ final class RaceAi {
 	private final static int		AI1_FIELD_ACCEL_MAX_TTF	= 90;	// keep the 8-round proof in the medium-range race phase
 	private final static int		AI1_FIELD_ACCEL_FRONTIER_MIN_SPEED2_GAIN	= 9;	// round 115 frontier: moderate acceleration floor
 	private final static int		AI1_FIELD_ACCEL_FRONTIER_LOW_GAIN_MAX_TTF	= 45;	// round 115: short-range boundary for speed2 gains 9..15
-	private final static int		AI1_FIELD_ACCEL_SIX_AHEAD_ROUNDS	= 8;	// round 117: synchronized six-ahead formations retain the established proof depth
+	private final static int		AI1_FIELD_ACCEL_SIX_AHEAD_ROUNDS	= 8;	// round 117: synchronized six-ahead formations retain the established proof depth; since round 349 round 175's six-ahead move is its one reader
 	private final static int		AI1_FIELD_ACCEL_SIX_AHEAD_MODERATE_MIN_SPEED2	= 49;	// round 175: cross the high-speed threshold with a bounded gain
 	private final static int		AI1_MOBILITY_DEPTH	= 4;	// frontier; projection/cache shared per turn
 	/** Forensic gates: -Dai.debug.player=N per-turn pick dump for that player;
@@ -616,16 +614,6 @@ final class RaceAi {
 	 *  scorer. Instance scope prevents concurrent games from suppressing each
 	 *  other's recursive machinery; the flag is restored in a finally. */
 	private boolean				inScorerSim;
-	/** Round 99 latch, round 103 DEPTH: a binary latch stripped the confirm
-	 *  from every in-confirm rival -- and since round 99 the confirm IS part
-	 *  of champion behavior, so latched rivals diverged from real ones by
-	 *  exactly one arm (zigzag s76: oracle-i0 claims the kill cell its
-	 *  latched twin vacates -- the recursion boundary regenerating one level
-	 *  up). One nested level is allowed; depth 2 blocks (cost recursion). */
-	private int					trueConfirmDepth;
-	private final static int		AI1_TRUE_CONFIRM_MAXDEPTH	= 2;
-	private final static int		AI1_FASTV_MAX	= 11;	// round 133: max-axis speed from which the vmax overspeed deep check arms -- the serpentine2 dooms commit exactly at the 10->11 acceleration (VMAX-1); braking from 11 overruns what a hairpin absorbs once traffic fills the escape rows
-	private final static int		AI1_FASTV_PACK_R	= 6;	// round 133: the vmax doom needs a train -- a rival within this Chebyshev radius of the mover; the three commitments carry theirs at 1, 2 and 5, and the gate excludes the lone-runner false kill (golden lemans-s1-4p)
 	// multi-lap shedability now lives in Reachability.shedableLanding (minShed2 <= 36)
 	private final static int		AI1_EG_ETA		= 12;		// endgame solver: both cars within this many turns of the finish
 	private final static int		AI1_EG_DEPTH	= 10;		// endgame solver: rounds of exact search (2x plies)
@@ -664,7 +652,7 @@ final class RaceAi {
 	 * finish-sprint veto and the danger search's two hold legs (Rounds 175 and
 	 * 176/177): off for a candidate car the override changed no screen race, and where
 	 * it switched a pick, in one-lap races, it gained nothing; the other five changed
-	 * no measured race.
+	 * no measured race. Round 349 removed Round 117's six-ahead admission and Round 133's speed leg: no gain.
 	 * Round 337 landed the owner's calls of rounds 294 and 295, which the notes listed as landed and
 	 * master never had, round 293's fixes, screened inert beside them, and the owner's answer of
 	 * 2026-10-31 on doomed forecasts; each site says which. Against the round-336 champion: places
@@ -694,7 +682,7 @@ final class RaceAi {
 				return alone;
 		}
 		final Direction tacticalWin = RaceAiTactics.winNow(game, playerNum,
-				!inScorerSim && trueConfirmDepth == 0 && simDepth == 0);
+				!inScorerSim && simDepth == 0);
 		if (tacticalWin != null)
 			return tacticalWin;
 		final int sealRivals = liveRivalsRemaining(playerNum);
@@ -770,7 +758,7 @@ final class RaceAi {
 		// inductively no later mover changes either, and round two (where the
 		// blocker is removed) is therefore identical. Any hit falls back to the
 		// original candidate-conditioned simulation.
-		final TwoRoundWorkspace twoRoundReference = trueConfirmDepth > 0 || inScorerSim
+		final TwoRoundWorkspace twoRoundReference = inScorerSim
 				? prepareTwoRoundReference(pos, vel, playerNum) : null;
 		// The ply-2 foresight (fore2) that priced the bodies of rivals AHEAD of
 		// me in a second simulated round ended with round 247: the lookahead is
@@ -1560,32 +1548,11 @@ final class RaceAi {
 		return true;
 	}
 
-	/** Round 117 candidate-formation proof: a previously moved rival is
-	 * adjacent to the proposed landing and already carries its exact velocity.
-	 * The lateral dot bound keeps the peer alongside rather than directly in
-	 * the mover's path. */
-	private boolean hasAdjacentPriorCandidateVelocityPeer(final int x, final int y,
-			final int vx, final int vy, final int playerNum) {
-		for (int i = 0; i < game.subgamestate; i++) {
-			final Player p = game.players[i];
-			if (p.getNumber() == playerNum || p.isFinished())
-				continue;
-			final int[] pp = p.getPosition();
-			final int dx = pp[0] - x, dy = pp[1] - y;
-			if (Math.max(Math.abs(dx), Math.abs(dy)) != 1)
-				continue;
-			final int[] pv = p.getVelocity();
-			if (pv[0] == vx && pv[1] == vy
-					&& Math.abs((long) dx * vx + (long) dy * vy) <= 1L)
-				return true;
-		}
-		return false;
-	}
-
 	/** Round 106: recover a one-turn acceleration only in a bounded forward
 	 * pack when the same eight-round scorer world proves strict mover and
-	 * aggregate-field gains. Round 117 admits an exact-six-ahead high-energy
-	 * formation only with an adjacent prior candidate-velocity peer. Round 124
+	 * aggregate-field gains. Round 117 admitted an exact-six-ahead high-energy
+	 * formation with an adjacent prior candidate-velocity peer; round 349 deleted
+	 * that admission, so six ahead admit only round 175's move. Round 124
 	 * additionally admits a positive L1/L2 candidate only for the first two
 	 * movers inside TTF 45; the partial-round counterexamples remain excluded.
 	 * Round 175 admits a bounded moderate-gain six-ahead move only when it
@@ -1620,8 +1587,8 @@ final class RaceAi {
 					aheadProgress += (long) moverProgress - rivalProgress;
 			}
 		}
-		// Round 129 promotion: Rounds 115, 117 and 124 cleared the
-		// frontier census; every car uses the certified pace arms.
+		// Round 129 promotion: Rounds 115, 117 and 124 cleared the frontier census; every car
+		// uses the certified pace arms (round 117's admission left them in round 349).
 		final boolean sixAheadFrontier = rivalsAhead == AI1_FIELD_ACCEL_MAX_AHEAD + 1;
 		final boolean sixAheadHighSpeedModerateFrontier = sixAheadFrontier;
 		final boolean earlyRoundTrapFrontier = game.subgamestate <= 1
@@ -1668,18 +1635,16 @@ final class RaceAi {
 			if (speed2Gain < AI1_FIELD_ACCEL_MIN_SPEED2_GAIN
 					&& !frontierModerateGain && !sixAheadHighSpeedModerateGain)
 				continue;
-			// Six-ahead moderate acceleration is limited to Round 175's bounded
-			// transition into the high-speed band; the broad class stays excluded.
-			if (sixAheadFrontier && speed2Gain < AI1_FIELD_ACCEL_MIN_SPEED2_GAIN
-					&& !sixAheadHighSpeedModerateGain)
+			// Round 349: with exactly six rivals ahead only round 175's bounded transition into the
+			// high-speed band is admitted. Round 117's admission of a larger acceleration, for a
+			// landing with a previously moved rival beside it at the landing's velocity, is gone:
+			// removed together with round 133's speed leg it changed four of 9,630 mirrored pairs
+			// of races against round 348 and moved no screen's places by as much as its error.
+			if (sixAheadFrontier && !sixAheadHighSpeedModerateGain)
 				continue;
 			if (turns <= AI1_FINISH_EXTENDED_TTF && speed2 < AI1_DJS_SPD2)
 				continue;
 			final int nx = pos[0] + nvx, ny = pos[1] + nvy;
-			if (sixAheadFrontier && !sixAheadHighSpeedModerateGain
-					&& !hasAdjacentPriorCandidateVelocityPeer(
-					nx, ny, nvx, nvy, playerNum))
-				continue;
 			final int candidateInf = Math.max(Math.abs(nvx), Math.abs(nvy));
 			final int candidateSpan = candidateInf * (candidateInf + 1) / 2;
 			final int candidateRing = reach.minRingWidthAhead(nx, ny, candidateSpan);
@@ -2951,7 +2916,7 @@ final class RaceAi {
 		// refreshed into the new (upgradedMemoOn). The gate asserts the one context every
 		// upgraded move has; it excludes the suppressed memo (memoized needs !upgrade).
 		final boolean upMemo = upgrade && suppressedMovesOwned && upgradedMemoOn() && !suppress
-				&& !previousScorerSim && simDepth == 1 && trueConfirmDepth == 0
+				&& !previousScorerSim && simDepth == 1
 				&& outerAwarePolicyDepth == 0 && placeKeyDepth == 1
 				&& awareDepth == 1;
 		int upKnown = RaceAiMoveMemo.MISS;
@@ -3176,7 +3141,7 @@ final class RaceAi {
 	/** perf (upmemo, exact): may scorerMoveOverState replay upgraded moves from the
 	 *  race-scoped memo? An upgraded move is made only by awareMoveOverState in a top-level
 	 *  chooser's rollout (awareDepth 1), so always in one context: simDepth 1, inScorerSim
-	 *  false, no true confirm, placeKeyDepth 1, and every decision beneath
+	 *  false, placeKeyDepth 1, and every decision beneath
 	 *  it suppressed (awarePolicyDepth 0 -> 1). scorerMoveOverState asserts all of it, and
 	 *  that a top-level decision owns the memo (maintainUpgradedMemo ran), so any other
 	 *  context bypasses it. There the move is a function of the suppressed memo's key --
@@ -3295,8 +3260,8 @@ final class RaceAi {
 	 *  through endgameTimedOut), the car count, the grid world (crossing and move
 	 *  legality), and the maps and course; egMemo and egNodes are its own, and nothing in
 	 *  it prints. The key holds the root's part, egResultWorld the rest -- checked at every
-	 *  lookup, so direct calls (tests) are safe too. Top-level, upgraded and true-confirm
-	 *  decisions compute the same function and share entries. */
+	 *  lookup, so direct calls (tests) are safe too. Top-level and upgraded decisions (and, until
+	 *  round 349, true-confirm ones) compute the same function and share entries. */
 	private int egResultFind(final int playerNum, final int ri, final int[] pos, final int[] vel,
 			final int[] rp, final int[] rv) {
 		egResultSlot = -1;
@@ -3720,8 +3685,10 @@ final class RaceAi {
 	}
 
 	/** trueRivals (round 99): scorer-set rivals run their UNSUPPRESSED real
-	 *  champion -- pace arms included. Reserved for the rare bounded confirm;
-	 *  cost is rivals x rounds full computeAiMove calls.
+	 *  champion -- pace arms included. Reserved for the rare bounded confirm
+	 *  until round 349 removed the last one (the danger search's escape confirm);
+	 *  since then only the sim query (querySimOutcome) asks for it.
+	 *  Cost is rivals x rounds full computeAiMove calls.
 	 *  outThreadRounds (round 98): counts my move slots entered with at most ONE
 	 *  viable candidate (legal, unoccupied, reachability-alive). An alive verdict
 	 *  that threads a one-lane needle on EVERY slot is no certificate at all in
@@ -4140,7 +4107,7 @@ final class RaceAi {
 		// chooser's own rollout every live rival plays its scorer. Round 300a: in
 		// every rollout a real decision starts too -- the danger, thread and pace
 		// searches (-0.031 places on held-out seeds, -0.029 computed, CPU 1.09x);
-		// nested rollouts and the true-rival confirms keep the cap. Round 310: the
+		// nested rollouts keep the cap (as the true-rival confirms did until round 349). Round 310: the
 		// slow-class fires and the thread search are gone; the danger search runs only
 		// as the kinematic confirm.
 		if (scorerRivals && (simDepth == allScorerRolloutDepth || simDepth == 1 && !trueRivals)) {
@@ -4148,7 +4115,7 @@ final class RaceAi {
 				if (i != myIdx && alive[i])
 					scorerSet[i] = true;
 		} else if (scorerRivals) {
-			// Round 102: for TRUE-RIVAL confirms only, the membership radius
+			// Round 102: for TRUE-RIVAL forecasts only (since round 349 the sim query's), the membership radius
 			// scales with MY speed -- monza s80 commits at spd-inf 10 toward a
 			// braking car 11 cells downstream; a fixed Chebyshev-10 net can
 			// never contain the rivals a fast landing reaches within the
@@ -4549,7 +4516,9 @@ final class RaceAi {
 	 *  99-107 corridor, slow-pack, deep-tier and ESC confirms, round 102's forced
 	 *  target confirm, round 114's pair and round 128's fast finish-funnel legs;
 	 *  the round 133, 175 and 176 speed legs stayed. Round 347: the round-175 and
-	 *  round-176/177 hold legs are gone too; round 133's leg is the one left. */
+	 *  round-176/177 hold legs are gone too; round 133's leg was the one left.
+	 *  Round 349: that leg is gone as well, and with it the true-rival confirm of
+	 *  the escapes, which only a pick it had killed reached. */
 	private Direction dangerJointSearch(final int[] pos, final int[] vel, final int playerNum,
 			final Direction chosen, final boolean simFinishVanish, final boolean exactSelf,
 			final boolean exactRivals, final boolean scorerRivals, final int rounds, final int scorerCap,
@@ -4558,70 +4527,21 @@ final class RaceAi {
 		final int cx = pos[0] + cvx, cy = pos[1] + cvy;
 		if (finishingMove(pos[0], pos[1], cx, cy))
 			return chosen;
-		boolean trueDead = false;
 		final int chosenT = simOutcome(cx, cy, cvx, cvy, playerNum, rounds, simFinishVanish, exactSelf,
 				exactRivals, scorerRivals, scorerSelf, scorerCap, null);
-		if (chosenT >= 0) {
-			// Round 133: the vmax overspeed deep check -- every harvest-25
-			// slow-track crash is one serpentine2 commitment: accelerating to
-			// max-axis 11 on the bottom straight is a 5-9-round joint doom
-			// (the reach map holds a solo escape; traffic occupies it). The
-			// smom fire carries no tell and even the true confirm worlds read
-			// the doomed line alive; the deep suppressed world at the
-			// certification cap is the one shipped world that kills it, so
-			// the confirm rides it alone (r107 single-world precedent). Armed
-			// on ACCELERATION into the band at this depth for every entry
-			// path (the commitments route via the deep-pack escalation, not
-			// the fallback); measured zero false kills and wall-free. Round 310: both
-			// routes are gone; the round-232 kinematic confirm is its one entry now.
-			// The doom needs a TRAIN: without a rival close behind or alongside
-			// there is nobody to seal the escape rows, and the deep world's
-			// pessimism false-killed a lone-runner line on 4-player lemans
-			// (golden lemans-s1-4p, outcome-identical but trajectory-diverged).
-			// The three commitments carry rivals at Chebyshev 1, 2 and 5.
-			final boolean legFastV = Math.max(Math.abs(cvx), Math.abs(cvy)) >= AI1_FASTV_MAX
-					&& Math.max(Math.abs(cvx), Math.abs(cvy)) > Math.max(Math.abs(vel[0]),
-							Math.abs(vel[1]))
-					&& countRivalsWithinCheb(pos[0], pos[1], playerNum, AI1_FASTV_PACK_R) >= 1;
-			// Round 347: two more speed legs are gone from here. Round 175's judged a pick at
-			// max-axis 10, or at 9 from 10 or more, with a rival within three cells of the mover,
-			// in a cheap five-round world. Rounds 176 and 177's judged a pick at max-axis 11 or
-			// more that does not raise it, by a thread count and a true-rival forecast. In 5,880
-			// three-lap fleet races they judged 11,288 real picks and killed none, and with this
-			// round's five legs removed together at every depth each of 9,200 fleet races is
-			// unchanged.
-			if (legFastV && trueConfirmDepth < AI1_TRUE_CONFIRM_MAXDEPTH) {
-				trueConfirmDepth++;
-				try {
-					// Round 103: confirms ALWAYS run the certification cap --
-					// zigzag s76 m234 is true-alive at cap 3 (the smom flow of
-					// the uncapped cars hands the key rival a context where it
-					// vacates the kill cell) and true-DEAD at cap 6, matching
-					// the offline all-champion roll and the real race.
-					final int confirmCap = Math.max(scorerCap, AI1_DEEP_CERT_RIVALS);
-					trueDead = simOutcome(cx, cy, cvx, cvy, playerNum, AI1_DEEP_HORIZON,
-							simFinishVanish, exactSelf, exactRivals, true, scorerSelf, false,
-							confirmCap, null, null, null) < 0;
-				} finally {
-					trueConfirmDepth--;
-				}
-				if (AI_DEBUG_DJS || AI_DEBUG_PLAYER == playerNum)
-					System.err.println("AIDBG TRUECONF p=" + playerNum + " pos=(" + pos[0] + ","
-							+ pos[1] + ") chosen=" + chosen + " tier=-1 thread=-1" // no audit since round 310
-							+ " -> deep suppressed world "
-							+ (trueDead ? "KILL @" + AI1_DEEP_HORIZON + "r, switching"
-									: "keep alive"));
-			}
-			if (!trueDead)
-				return chosen;
-		}
+		// Round 349: a pick this forecast reads alive is kept. Round 133's speed leg, which judged a
+		// pick accelerating into max-axis 11 or more with a rival within six cells again in the deep
+		// suppressed world, is gone (measured with round 117's admission: guardedFieldPaceOverride).
+		// With it went the confirm of the escapes by two more forecasts, which only a pick the leg
+		// had killed reached, and the confirm depth that nothing raised any more.
+		if (chosenT >= 0)
+			return chosen;
 		final boolean dbg = AI_DEBUG_DJS || AI_DEBUG_PLAYER == playerNum;
 		if (dbg)
 			System.err.println("AIDBG DJS p=" + playerNum + " pos=(" + pos[0] + "," + pos[1] + ") vel=(" + vel[0]
 					+ "," + vel[1] + ") chosen=" + chosen + " DIES in-sim");
 		Direction best = null;
 		int bestT = Integer.MAX_VALUE;
-		final boolean[] rejected = new boolean[DIRECTIONS.length];
 		for (final Direction d : DIRECTIONS) {
 			if (d == chosen)
 				continue;
@@ -4646,79 +4566,6 @@ final class RaceAi {
 				bestT = t;
 				best = d;
 			}
-		}
-		if (trueDead && best != null) {
-			// Round 99: the cheap world proposed the switch target; make the
-			// target itself survive the true-rival world too (a cheap-alive
-			// but truly-dead escape would trade one crash for another). Walk
-			// candidates by cheap sim-final ttf, first true-survivor wins.
-			Direction confirmed = null;
-			for (int pass = 0; pass < DIRECTIONS.length && confirmed == null; pass++) {
-				Direction cand = null;
-				int candT = Integer.MAX_VALUE;
-				int candSpd = Integer.MAX_VALUE;
-				int candAhead = Integer.MAX_VALUE;
-				for (final Direction d : DIRECTIONS) {
-					if (d == chosen || rejected[d.ordinal()])
-						continue;
-					final int nvx = vel[0] + d.dx, nvy = vel[1] + d.dy;
-					if (RaceGame.aiVelocityOutOfRange(nvx, nvy))
-						continue;
-					final int nx = pos[0] + nvx, ny = pos[1] + nvy;
-					if (!game.aiMoveLegal(pos[0], pos[1], nx, ny)
-							|| game.isCrashingPlayer(nx, ny, playerNum)
-							|| !reach.isAlive(nx, ny, nvx, nvy)
-							|| finishingMove(pos[0], pos[1], nx, ny))
-						continue;
-					final int t = simOutcome(nx, ny, nvx, nvy, playerNum, rounds, simFinishVanish,
-							exactSelf, exactRivals, scorerRivals, scorerSelf, scorerCap, null);
-					// Round 105: slower-first -- the shelf invariant governs
-					// switch targets too: a fast sibling passing both ladder
-					// worlds can still be a depth-7 doom (zandvoort s128). Round 337
-					// (round 293): rank first -- place, then slower-first, then time.
-					final int spd = Math.max(Math.abs(nvx), Math.abs(nvy));
-					final int ahead = t / VERDICT_PLACE_STRIDE;
-					if (t >= 0 && (ahead < candAhead || ahead == candAhead
-							&& (spd < candSpd || spd == candSpd && t < candT))) {
-						candT = t;
-						candSpd = spd;
-						candAhead = ahead;
-						cand = d;
-					}
-				}
-				if (cand == null)
-					break;
-				final int ncvx = vel[0] + cand.dx, ncvy = vel[1] + cand.dy;
-				trueConfirmDepth++;
-				final boolean survives;
-				try {
-					survives = simOutcome(pos[0] + ncvx, pos[1] + ncvy, ncvx, ncvy, playerNum,
-							AI1_DEEP_HORIZON, simFinishVanish, exactSelf, exactRivals, true,
-							scorerSelf, false, Math.max(scorerCap, AI1_DEEP_CERT_RIVALS),
-							null, null, null) >= 0
-							&& simOutcome(pos[0] + ncvx, pos[1] + ncvy, ncvx, ncvy, playerNum,
-									AI1_TRUE_CONFIRM_ROUNDS, simFinishVanish, exactSelf,
-									exactRivals, true, scorerSelf, true,
-									Math.max(scorerCap, AI1_DEEP_CERT_RIVALS),
-									null, null, null) >= 0;
-				} finally {
-					trueConfirmDepth--;
-				}
-				if (dbg)
-					System.err.println("AIDBG TRUECONF  alt " + cand + " simT=" + candT
-							+ (survives ? " true-ALIVE" : " true-DIES"));
-				if (survives)
-					confirmed = cand;
-				else
-					rejected[cand.ordinal()] = true;
-			}
-			// A confirm-capable search must never hand the race to an
-			// UNCERTIFIED escape: when every candidate fails the true-rival
-			// certification, keep the chosen (spielberg s252 m159: the cheap
-			// world false-killed the true survivor E, certification correctly
-			// rejected the doomed NE as true-DIES, and the old fallthrough
-			// switched into NE anyway -- trading no crash for a crash).
-			best = confirmed;
 		}
 		if (dbg)
 			System.err.println("AIDBG DJS  -> " + (best != null ? "SWITCH " + best + " simT=" + bestT
@@ -5022,7 +4869,7 @@ final class RaceAi {
 	 *  259's place ranker, which washed against that chooser, rebuilt on the
 	 *  rank-first key with round 309's rule (a forecast crash is no win); round
 	 *  314's re-roll of such a call ranks on the same key. Round 326: every call ranks
-	 *  so, nested ones too (aware's upgraded moves, true confirms). Round 327: a
+	 *  so, nested ones too (aware's upgraded moves; true confirms until round 349). Round 327: a
 	 *  decision taken with two live cars forecasts AI1_CHOOSER_DUEL_ROUNDS (16) rounds
 	 *  (chooserDuel, chooserRounds). Rounds 303-334 (aware): at a top-level call the forecast
 	 *  plays the mover's and the rivals' first moves by the full policy instead of the scorer
@@ -5061,7 +4908,7 @@ final class RaceAi {
 		if (cands.length < 2)
 			return best;
 		// perf_aware: the relevant-rival fronts serve this call's landings only.
-		if (simDepth == 0 && !inScorerSim && trueConfirmDepth == 0)
+		if (simDepth == 0 && !inScorerSim)
 			trafficFronts.clear();
 		// Round 316 (PR #24's projected place): this top-level call ranks its landings by projected
 		// place with any number of live cars where a whole-race distance exists -- rivals finished
@@ -5076,7 +4923,7 @@ final class RaceAi {
 		// round-310 champion (round 314 changed no four- or eight-car race measured): -0.079 +- 0.010
 		// in four-car fields, -0.059 +- 0.022 in eight-car fields on random starts.
 		// Round 326: every chooser call ranks by projected place, nested ones too -- the full-policy
-		// moves inside a forecast (aware's upgraded moves, true confirms) rank on the key the cars they
+		// moves inside a forecast (aware's upgraded moves; true confirms until round 349) rank on the key the cars they
 		// model use since round 316; their own forecasts still run without aware's upgraded moves and
 		// round 314's tie re-roll, which stay top-level. Against the round-316 champion: duels -0.051
 		// +- 0.008 places on random starts, -0.049 +- 0.008 held-out, -0.043 +- 0.007 computed;
@@ -5125,14 +4972,14 @@ final class RaceAi {
 		// that ties the incumbent is therefore always rolled in full and its margin read; both loops
 		// order the tied landings by the same rule (pickMargin, bnbPickMargin).
 		final OptimalPotential boundPot = bnbPotential(playerNum);
-		final boolean boundTop = simDepth == 0 && !inScorerSim && trueConfirmDepth == 0;
+		final boolean boundTop = simDepth == 0 && !inScorerSim;
 		Direction bnbPick = null;
 		long bnbPickVerdict = -1, bnbPaceVerdict = Long.MIN_VALUE;
 		if (PERF_BNB_STATS)
 			bnbCount(boundPot != null ? BNB_CALLS : BNB_OFF, 1L);
 		// Round 314: at a top-level decision with two live cars, keep each landing's verdict
 		// and forecast rival for the tie re-roll below.
-		final boolean tieBreak = simDepth == 0 && !inScorerSim && trueConfirmDepth == 0
+		final boolean tieBreak = simDepth == 0 && !inScorerSim
 				&& liveRivalsRemaining(playerNum) == 1;
 		final long[] verdictByCand = tieBreak ? new long[cands.length] : null;
 		final int[] rivalByCand = tieBreak ? new int[cands.length] : null;
@@ -5190,7 +5037,7 @@ final class RaceAi {
 			// AI1_AWARE_THIRD_MOVES; round 334: every other live rival its first AI1_AWARE_OTHER_MOVES
 			// (second, third and other rivals: one each until round 335; see simOutcomeCore).
 			final int outerAwareDepth = awareDepth, outerAwareRival = awareRival;
-			if (simDepth == 0 && !inScorerSim && trueConfirmDepth == 0) {
+			if (simDepth == 0 && !inScorerSim) {
 				awareDepth = simDepth + 1;
 				awareRival = relevantRival(playerNum, pos, nx, ny, nvx, nvy);
 			} else
@@ -5232,7 +5079,7 @@ final class RaceAi {
 					: verdict;
 			if (d == pace)
 				paceVerdict = verdict;
-			if (PP_DEBUG && ppOn && simDepth == 0 && !inScorerSim && trueConfirmDepth == 0)
+			if (PP_DEBUG && ppOn && simDepth == 0 && !inScorerSim)
 				System.err.println("AIDBG PP p=" + playerNum + " turn=" + game.turnCount() + " d=" + d
 						+ " pp=" + verdict + " ctrl=" + (outcome >= 0 && ppControlKey >= 0 ? ppControlKey : outcome));
 			if (pick == null || verdict >= 0 && (pickVerdict < 0 || verdict < pickVerdict
@@ -6948,7 +6795,7 @@ final class RaceAi {
 	 *  greedy steps, blocking their top-3 min-turns cells at each ply. */
 	private MobilitySearch mobilitySearch(final int subjectNum, final boolean avoidOcc, final int depth) {
 		refreshLiveOccupancy();
-		final boolean nested = inScorerSim || trueConfirmDepth != 0 || simDepth != 0;
+		final boolean nested = inScorerSim || simDepth != 0;
 		MobilitySearch search = nested ? nestedMobilityWorkspace : outerMobilityWorkspace;
 		final int gridW = game.gameCols + 1, gridH = game.gameRows + 1;
 		if (search == null || search.blocked.length != depth

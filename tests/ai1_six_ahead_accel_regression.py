@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Pin Round 117's synchronized six-ahead acceleration after promotion.
 
-Outcome pin, awaiting a decision specimen (2026-11-13). Round 117 admits a
-high-energy field acceleration with exactly six rivals ahead when a rival that
-has already moved stands beside the landing at the candidate's velocity. On
-round 345's grids the race below holds no real switch of the field
+Outcome pin; from 2026-11-13 to round 349 it awaited a decision specimen. Round
+117 admitted a high-energy field acceleration with exactly six rivals ahead when
+a rival that had already moved stood beside the landing at the candidate's
+velocity. On round 345's grids the race below holds no real switch of the field
 acceleration, and a fleet scan found no real switch of round 117's class (six
 ahead and a speed-squared gain of 16 or more): the 83 courses other than the
 Nordschleife over seeds 1-40, eight AI2 cars, one lap, random starts, 3,320
@@ -12,6 +12,14 @@ races, raced by a scratch build that prints the legs of top-level decisions
 only. The field acceleration switched 160 real picks in them: 109 of round
 106's class, 30 of round 115's, 18 of round 175's and 3 of round 124's. The pin
 holds the race's outcome.
+
+Round 349 (2026-12-04): the admission left the code (the owner, 2026-11-30:
+"3keep and remeasure then delete if no gain"). Removing it for candidate cars
+together with round 133's speed leg (arm 382) changed four of 9,630 mirrored
+pairs of races against round 348 and none of 3,320 lone seat races; the one
+screen with a place difference reads +0.0005 +- 0.0006 places for the cars
+without the rules (racing-memory.md, round 349). No race can exercise it any
+more: the pin awaits no specimen and is an outcome pin of the Coil seed 86 race.
 """
 from pathlib import Path
 import sys
@@ -69,7 +77,9 @@ def main() -> int:
         raise SystemExit(f"Round-117 promoted regression: {actual}, expected {EXPECTED}")
     # Round 345: the Pareto contract and the pace gain against
     # LEGACY_CHAMPION_86 are retired (see above); the measured summary is the pin.
-    print("AI1SixAheadAccelRegression: OK (Coil s86 promoted; its s5/s22 controls race in the high-speed pin)")
+    # Round 349: round 117's admission is gone; the message names what is pinned.
+    print("AI1SixAheadAccelRegression: OK (Coil s86: outcome pinned; round 117's admission left the code in "
+          "round 349; its s5/s22 controls race in the high-speed pin)")
     return 0
 
 

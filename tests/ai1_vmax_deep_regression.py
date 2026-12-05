@@ -48,9 +48,9 @@ westbound straight after running at max-axis 11 there (SAFETY below). The
 pin now guards seed 35 crash-free under both labels, seed 6 crash-free for
 AI1, and seed 6's AI2 half at its measured one crash.
 
-2026-11-13: outcome pin, awaiting a decision specimen. The leg judges only a
-pick that the kinematic confirm's own forecast reads alive, and the confirm
-runs only on courses with checkpoints. A fleet scan (the 83 courses other than
+2026-11-13: outcome pin, awaiting a decision specimen (until round 349). The leg
+judged only a pick that the kinematic confirm's own forecast read alive, and the
+confirm runs only on courses with checkpoints. A fleet scan (the 83 courses other than
 the Nordschleife over seeds 1-40, eight AI2 cars, one lap, random starts, 3,320
 races, raced by a scratch build that prints the legs of top-level decisions
 only; 72 of the courses have checkpoints, 2,880 of the races) found the confirm
@@ -58,6 +58,16 @@ switching a real pick that accelerates into max-axis 11 or more 133 times, in
 68 races. Raced again by a build that also names the danger search's speed leg,
 those 68 races show the round-133 leg judging 66 real picks and killing none:
 the 133 picks died in the confirm's own forecast, where the leg does not run.
+
+Round 349 (2026-12-04): the leg left the code, and with it the confirm of the
+escapes that only a pick it had killed reached (the owner, 2026-11-30: "3keep
+and remeasure then delete if no gain"). Removing it for candidate cars together
+with round 117's admission (arm 382) changed four of 9,630 mirrored pairs of
+races against round 348 and none of 3,320 lone seat races; the one screen with
+a place difference reads +0.0005 +- 0.0006 places for the cars without the rules
+(racing-memory.md, round 349). No race can exercise it any more: the pin awaits
+no specimen and guards the outcome of the two Serpentine2 races (their crash
+counts).
 """
 
 from pathlib import Path
@@ -99,7 +109,9 @@ def main() -> int:
                         f"seed {seed} {kind} place_sum={place_sum}, "
                         f"cars={cars}, crashes={crashes}, expected {expected}"
                     )
-    print("AI1 vmax deep pins hold (mixed serpentine2 seeds 6 and 35, as measured)")
+    # Round 349: round 133's leg is gone; the message names what is pinned.
+    print("AI1 vmax deep pins hold (mixed serpentine2 seeds 6 and 35, crash counts as measured; round 133's leg "
+          "left the code in round 349)")
     return 0
 
 

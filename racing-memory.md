@@ -1,5 +1,246 @@
 # racing-memory.md — full working state for continuing the AI campaign
 
+## Round 349 promoted (2026-12-05): round 117's admission and round 133's speed leg leave the code
+
+A deletion, on measurement. Round 347 kept these two of the specimen entry's five mechanisms: removed at every depth
+on round 346's code each still changed a one-lap race, three for the admission and one for the leg, so neither was
+dead, and as removal arms (371 and 372) they were inert in the three-lap screens. The owner, 2026-11-30, on what to
+do with them: "3keep and remeasure then delete if no gain". Wave 0402 measured the removal again, on round 348's code
+and at one lap as well as at three. It shows no gain, and both go. Only src/tr/logic/RaceAi.java changes in the
+engine (the browser build copies it byte for byte): 197 lines leave and 44 enter, a comment at each site. Two
+mechanisms leave:
+
+- Round 117's admission (hasAdjacentPriorCandidateVelocityPeer, in the field acceleration, guardedFieldPaceOverride).
+  With exactly six rivals ahead a one-turn acceleration was admitted by round 175's bounded move into the high-speed
+  band or, for a larger gain, when a rival that had already moved stood beside the landing at the landing's velocity.
+  The second admission and its method go: six ahead admit only round 175's move, and the two six-ahead tests are one.
+- Round 133's speed leg (legFastV, in the danger search, which only the round-232 kinematic confirm enters). A pick
+  that the confirm's forecast read alive and that accelerated into max-axis 11 or more with a rival within six cells
+  was judged again in the deep suppressed world, eight rounds at the certification cap; a pick that died there was
+  switched to an escape that survived that world and a four-round forecast against true rivals, and kept where no
+  escape survived both. The leg goes, and with it what only it reached or raised: the escape confirm, the confirm
+  depth (trueConfirmDepth, read in nine places as a test that no confirm was running) and five constants
+  (AI1_FASTV_MAX, AI1_FASTV_PACK_R, AI1_TRUE_CONFIRM_MAXDEPTH, AI1_TRUE_CONFIRM_ROUNDS, AI1_DEEP_HORIZON). A pick the
+  confirm's forecast reads alive is kept. The simulator's true-rival mode stays in the code: no decision asks for it
+  any more, the sim query (querySimOutcome) still can.
+
+The measurement (wave 0402, 2026-12-01 to 12-03). Arm 382 is arms 371 and 372 together, applied unchanged to round
+348's code (jar a382 a2bce5a1): a candidate's decisions, top-level or nested, run neither rule and every other car's
+run both. Its candidates raced the jar's other cars, which are round 348's (with no candidate the jar races as p348f
+ecf91e2b: 25 check races), in mirrored screens and a lone check on 83 courses, 72 lap courses and 11 point-to-point
+ones (the Nordschleife was left out of the screens: the kernel has killed its races for memory beside another
+workflow's jobs, and a screen then fails; it races in the identity sets and in the fleet below). Errors are corrected
+for repeated races (boards favouring candidate / champion / tied; crashes candidate:champion; mirrored pairs whose
+two races differ):
+
+| Screen | a382 |
+|---|---|
+| 8 cars, one lap, random starts, seeds 1-20 | +0.0005 +- 0.0006 (1/1/81; 69:69; 3 of 1,660 pairs) |
+| 8 cars, one lap, random starts, seeds 21-40 | +0.0000 +- 0.0000 (0/0/83; 74:74; 1 of 1,660) |
+| 8 cars, one lap, computed starts, seeds 1-10 | +0.0000 +- 0.0000 (0/0/83; 36:36; 0 of 830) |
+| 8 cars, three laps, random starts, seeds 1-10 | +0.0000 +- 0.0000 (0/0/83; 32:32; 0 of 830) |
+| 4 cars, one lap, random starts, seeds 1-20 | +0.0000 +- 0.0000 (0/0/83; 7:7; 0 of 1,660) |
+| 4 cars, three laps, random starts, seeds 1-20 | +0.0000 +- 0.0000 (0/0/83; 7:7; 0 of 1,660) |
+| Duels, one lap, random starts, seeds 1-20 | +0.0000 +- 0.0000 (0/0/83; 199:199; 0 of 1,660) |
+| Lone candidate (8 cars, every seat, one lap, random starts, seeds 1-5) | +0.000 +- 0.000 (4.500 against 4.500; 10:10; 0 of 3,320 seat races) |
+
+A pair is a track-seed's two mirrored races, the candidates in the odd and then in the even slots. Where the rules
+never act both are the all-champion race, so a pair whose races differ is one the removal changed in at least one
+half (read from the per-race digests; the lone check's seat races against its all-champion race). Four of the 9,960
+pairs differ, all with eight cars on random starts: Serpentine2 s12 and s15 and Zigzag s16, on point-to-point
+courses, and Rand16 s26, at one lap on a lap course. Every car keeps its place in both halves on Serpentine2 s12 and
+on Rand16 s26; on Serpentine2 s15 the cars without the rules are a quarter of a place ahead over the pair, and on
+Zigzag s16 a place behind. A point-to-point course races its one pass under either profile, so 330 of the 9,960 pairs
+are a race of another screen again (110 with eight cars, 220 with four) and 9,630 are distinct; the comment in the
+code and the two pins' docstrings count the distinct ones. The three changed point-to-point pairs lie on seeds 12, 15
+and 16, which the three-lap eight-car screen (seeds 1-10) did not race: they are the same race at three laps, and
+that screen's level reading does not cover them. Which screen can show which rule: the admission needs six rivals
+ahead, so only the eight-car screens; the leg sits in the kinematic confirm, which runs only on courses with
+checkpoints, so only the lap courses. Raced again with one rule removed for the candidates (a371x 9d2531f7, the
+admission; a372x f6fa6271, the leg; one lap, the candidates in the odd and then in the even slots: eight races a
+rule), the four pairs divide so: the admission alone changes Serpentine2 s12 (candidates in the odd slots) and
+Serpentine2 s15 and Zigzag s16 (even slots) and no other of its eight races, the leg alone Rand16 s26 (even slots)
+and no other; and each changed race is, by its digest, the race of a field in which no car has the rules (the
+promoted jar's own race). On round 346's code, removed for every car, the admission's three were Serpentine2 s15 and
+s20 and Zigzag s16 (round 347's entry); in this mirrored screen on round 348's code Serpentine2 s20's pair does not
+differ, and s12's does.
+
+The criterion was written before any result (2026-12-01): the rules show a gain if the cars without them are behind
+round 348's by more than two corrected standard errors in a screen, on the lap courses or on all 83, or the lone car
+without them is. None is: the one screen with a reading is 0.7 errors from level, and on the lap courses no car
+changes its place in any of the seven.
+
+The promoted jar (p349t c9fa1b8f; master b08544b with E:/tmp-claude/p349/promote349.py, an exact-text deletion that
+asserts the line count and the contents of every cut). javap, line tables and constant-pool indices aside: six
+methods of RaceAi differ from the champion's (optimalMoveAI1, guardedFieldPaceOverride, dangerJointSearch,
+jointChooser, scorerMoveOverState and mobilitySearch), one method and six fields are gone
+(hasAdjacentPriorCandidateVelocityPeer; trueConfirmDepth and the five constants) and none is added; no other of the
+84 classes differs. On the box it races exactly as the arm with every slot a candidate in 67 races: at three laps 8
+cars on random (16, among them the two pins' courses and seeds, Serpentine2 s6 and s35 and Coil s86, and the four
+changed track-seeds), computed (6) and scattered (4) starts, 4 cars on random (5) and computed (3) starts and duels
+on random (6) and computed (3) starts, the Nordschleife in both duel sets; at one lap 8 cars on random (9, the four
+changed track-seeds among them), computed (4) and scattered (3) starts, and 4 cars (4) and duels (4) on random
+starts. Its CPU is the arm's: 0.97x to 1.08x by set (1.08x in a set of four short races), 1.00x over the 67. Check
+mode printed no PERF-AWARE line in nine races, each identical to the arm's (8 cars at three laps and at one, 4 cars
+with the Nordschleife, duels). Against the champion with no candidate (description): twelve three-lap races are the
+champion's race (8 cars, 4 cars and duels, four each; CPU 1.03x, 0.97x and 0.98x), and the four changed track-seeds
+at one lap are four other races than the champion's (0.99x).
+
+The field with every car on round 349's code (three laps; the champion's own fleet raced again with the promoted jar,
+on its four slices and profiles; field totals describe and never veto). Every one of its 4,200 races is the
+champion's field race, by the digest of the move lines: 840 each with eight cars on random, computed and scattered
+starts (84 courses, the Nordschleife among them, seeds 1-10) and 1,680 with four cars on random starts (seeds 1-20).
+The totals over the 73 lap courses are therefore round 348's to the move: 730 races with 31 crashes and 1,751,464
+moves, 730 with 46 and 1,744,569, 730 with 6 and 1,421,416, and 1,460 with 6 and 1,745,177. Every slice finished at
+its first attempt with no race unusable. The races the round is known to change lie outside this fleet: the four
+track-seeds above, on seeds 12, 15, 16 and 26.
+
+The corpus. No race moves: with the promoted jar every golden and all 26 pins pass unchanged, so nothing is re-frozen
+(box verify on the final tree: 32 of 32, every pin with its specimen races, the goldens, headless smoke, query
+replay, lap progress, compileall and the 124 Python unit tests under timeout). The two pins of these mechanisms,
+tests/ai1_six_ahead_accel_regression.py (Coil s86) and tests/ai1_vmax_deep_regression.py (Serpentine2 s6 and s35),
+have been outcome pins awaiting a decision specimen since 2026-11-13. No race can hold one now: they stay as outcome
+pins of their races, and their docstrings and OK lines say so (round 347's precedent, the finish-denial pin). On the
+box too, on the final tree: the Java suite (run_tests.sh under JDK 25.0.4.1: exit 0, ten programs, 14 OK lines) and
+the browser engine's build and tests (the strict --release 17 compile, the engine identity record, the track
+catalogue, BrowserTests, three StartupTests and five PlayerOrderTests, every exit 0; RaceAi.java is copied byte for
+byte). The icons, the page files and the site seal were left to CI. The pins date the round 2026-12-04, the day its
+final tree was built and checked; it landed the day after.
+
+What this does not cover. Human rivals; fields of three, five, six or seven cars; races of two laps or of more than
+three; the Nordschleife in a mirrored screen or in the lone check; mirrored screens on scattered starts, of eight
+cars at three laps on computed starts or beyond seeds 1-10, of duels at three laps, and of four cars or duels on
+computed starts; a lone check other than eight cars at one lap on random starts, seeds 1-5; a one-lap fleet with
+every car on round 349's code (round 347 raced the same removal so on its own code: four of 3,320 races changed); and
+seeds beyond those raced. The identity sets race some such fields with every car on round 349's code, and the fleet
+races eight cars at three laps on computed and on scattered starts so, with no race changed; that shows which races
+change, and prices nothing.
+
+The reviews. An independent code review (2026-12-03), given the two trees and the stated intent and not the
+conclusion, found no behavioural defect: the change is the old code with the admission's peer test and the leg's
+condition false; nothing in src/, tests/ or web/ wrote trueConfirmDepth besides the removed leg and its escape
+confirm, and no use of the five constants remains; nothing in tests/, web/scripts/, docs/ or .github/ reads removed
+text. Its three points were of wording and were taken up: a comment and the two docstrings said the removal moved no
+place reading, where one screen reads +0.0005 +- 0.0006; four older comments still described the removed rules as
+running; one docstring's wrap. Left as they are: a simulator overload that now has one caller, and dated notes in
+three files outside the engine that name trueConfirmDepth as it then was (docs/racecraft-proof-review.md, a review
+record of 2026-09-12, and two pins' notes). A second independent reader (2026-12-04) recomputed this entry's and the
+next one's numbers from the per-race digests with code of its own. The tables reproduced; four numbers were corrected
+(0.7 errors where 0.8 stood, from rounded figures; a league reading's last digit; one corrected error; one ratio) and
+a dozen statements were narrowed or made exact, the weightiest: three of the four changed pairs are point-to-point
+races on seeds the three-lap screen did not reach, and 330 pairs were counted twice; arm 381's three-lap duels are
+arm 377's races again, so their criterion was no test; and the hunter's duel reading is not a price of hunting. The
+second reading also put the count of distinct pairs, 9,630, into the code's comment and the two docstrings. After
+each review the fixes changed comments and docstrings only, with every line of RaceAi.java kept in its place: the jar
+built from the final tree is the same file byte for byte as the first tree's, so the identity races and the fleet,
+which are the jar's, stand for it; the box verify, the Java suite and the browser engine's build and tests were run
+on each of the three trees, and the final tree's are the ones quoted above. The corrections made after the second
+reading, in this entry and the next, and the identity, fleet and check sentences, which were written after it, were
+checked against the logs and the digests by their author alone.
+
+## Measured beside round 349 (2026-12-03): the margin in duels gains on a handful of courses and is not promoted; a sparring league's trial
+
+No engine change beyond round 349's. The owner's answers of 2026-11-30 also asked for two measurements: "2 measure"
+(round 348's margin in duels, arm 377 on round 347) and "5 create it to test and see (trial)" (a league of sparring
+partners). Both ran in waves 0402 and 0403 on round 348's code, on the same 83 courses; places are candidate minus
+champion, errors corrected for repeated races, with the error by course in brackets. The 11 point-to-point courses
+race the same race at either length, so a one-lap screen's own evidence is its 72 lap courses.
+
+**The margin in duels (arm 381).** Round 348 asks the margin of equal forecasts only with more than two cars live.
+Arm 381 (E:/tmp-claude/arm381_duelmargin.py, jar a381 e34bc925; arm 377's rule on round 348's code) lets a candidate
+ask it with two: at a top-level decision among the landings round 314's re-roll leaves tied, in a nested call
+directly. Against round 348:
+
+| Screen | a381, all 83 courses | the 72 lap courses | crashes |
+|---|---|---|---|
+| Duels, three laps, random starts, seeds 1-20 (arm 377's races) | -0.0211 +- 0.0047 [0.0136] | -0.0139 +- 0.0045 [0.0103] | 260:149 |
+| Duels, three laps, random starts, seeds 21-40 (arm 377's races) | -0.0265 +- 0.0049 [0.0149] | -0.0187 +- 0.0047 [0.0111] | 268:167 |
+| Duels, three laps, computed starts, seeds 1-20 (arm 377's races) | -0.0349 +- 0.0054 [0.0167] | -0.0299 +- 0.0053 [0.0141] | 255:148 |
+| Duels, one lap, random starts, seeds 1-20 | -0.0157 +- 0.0042 [0.0122] | -0.0076 +- 0.0037 [0.0077] | 204:137 |
+| Duels, one lap, random starts, seeds 21-40 | -0.0169 +- 0.0043 [0.0133] | -0.0076 +- 0.0039 [0.0078] | 203:130 |
+| Duels, one lap, computed starts, seeds 1-20 | -0.0295 +- 0.0051 [0.0160] | -0.0236 +- 0.0049 [0.0128] | 172:129 |
+| 4 cars, three laps, random starts, seeds 1-20 | -0.0003 +- 0.0003 | +0.0000 | 7:7 |
+| 4 cars, one lap, random starts, seeds 1-20 | -0.0003 +- 0.0003 | +0.0000 | 7:7 |
+| 4 cars, one lap, computed starts, seeds 1-20 | +0.0003 +- 0.0003 | +0.0000 | 16:16 |
+| 8 cars, three laps and one lap, random starts, seeds 1-10 | +0.0000 | +0.0000 | 32:32, 23:23 |
+| The first row's races, each car against the all-champion duel (the lone check in duels) | -0.0105 +- 0.0023 [0.0068] | -0.0069 +- 0.0022 [0.0052] | 260 against 230 |
+| Lone candidate among three champions, three laps, seeds 1-10 | +0.0000 | +0.0000 | no seat race differs |
+
+What is new here and what is not. The three three-lap duel rows are arm 377's races again, race for race: round 348's
+rule is not asked with two live cars, so its duels are round 347's, and all 9,960 races of the three screens carry
+the digests of arm 377's screens of 2026-11-20 to 22, whose readings stand in round 348's entry. They show that the
+rule carries over to round 348's code unchanged; they are the November races and no replication of them. The lone
+check in duels is the first row's races too, with the all-champion duel raced beside them: a lone candidate in a duel
+is the candidate of a mirrored duel, and its reading is half the first row's by construction. New in wave 0402 are
+the cut to the lap courses with the errors by course, the one-lap duels on the 72 lap courses, the four- and
+eight-car screens, the all-champion duel and the lone check among three champions.
+
+What the rule changes. In 1,183, 1,193 and 1,074 of the 1,660 three-lap pairs the two races differ, and 1,289 of the
+first screen's 3,320 races differ from the all-champion duel, 1,048 with the candidate in slot 1 and 241 with it in
+slot 2. Three four-car pairs differ, all on point-to-point courses (Slalom s13 and s17 at either length, Chicane s7
+on computed starts: five of the 4,980 pairs raced), and no eight-car race. The gain shows in both seed windows and on
+computed starts, and at one lap it is smaller: on the lap courses -0.008, -0.008 and -0.024, against -0.014, -0.019
+and -0.030 at three laps. It sits on a handful of courses. Candidate minus champion place by course in the three
+three-lap screens: Spiral -0.85, -0.95 and -0.95 (a point-to-point course, so in the first column only), the
+Nurburgring -0.45, -0.50 and -0.70, Rand2 -0.50, -0.60 and -0.45 (at three laps only), on computed starts also
+Hybrid12 -0.50 and Hybrid7 -0.35; against it Ugly_bump +0.10 to +0.15, Lobe4 +0.25 on seeds 1-20 (-0.05 on seeds
+21-40, level on computed starts) and Hybrid4 +0.10 and +0.05 on random starts; 69, 68 and 72 of the 83 courses are
+tied. Without Spiral the three-lap readings are -0.011, -0.015 and -0.024. By course the lap-course gains are 1.3,
+1.7 and 2.1 errors at three laps and 1.0, 1.0 and 1.8 at one lap; by track-seed they are 3.1, 4.0 and 5.6 at three
+laps and 2.0, 2.0 and 4.8 at one lap: the gain holds on these courses and is less settled for a course outside the
+fleet. The candidate crashes more often than a champion does in its seat (260 against 230) and its opponent far less
+(149), so a duel with a candidate has fewer crashes than a duel of champions (409 in 3,320 duels against 230 in
+1,660); the place prices both.
+
+The criterion (2026-12-01): three-lap duels ahead on random and on held-out seeds by more than two corrected errors
+on the lap courses, and no one-lap duel screen, no field screen and no lone check behind by more than two. Every part
+is met. The first part was written with arm 377's readings of the same races known, the share of Spiral among them,
+so it was no test; the parts that new races could have failed are the other three. The arm is a proposal on that
+footing. It is not promoted: every promotion needs the owner's go, and the owner has it to decide.
+
+**A sparring league, a trial.** The champion has only ever been measured against close variants of its own code: its
+predecessor and candidate arms. The trial build (E:/tmp-claude/p349/league348.py, scratch jar lg348 7462a65e; not in
+the repository) seats league cars in a race's candidate slots and changes only their real moves; every forecast, a
+league car's own too, still models every car as round 348. A blind car takes the landing that the single-player map
+puts nearest the finish among those the referee allows at that moment, and predicts nobody (where none had a value,
+in 3,003 of its 924,390 decisions, round 348's decision ran). A hunter is round 348 with three changes: it takes
+every forced crash of a rival still to move in the round, its top-level chooser ranks forecasts by rivals crashed
+before place and time, and that chooser neither prunes by branch and bound nor re-rolls its ties (round 314). An old
+champion is asked for each move by a board query to its own jar. With no league named the build races as round 348,
+and with round 348's own jar as the old champion it races round 348's races byte for byte (7 of 7). Mirrored screens
+on the 83 courses, positive = round 348 ahead; crashes are the share of the league's cars and of round 348's:
+
+| Opponent | Duels, three laps, random starts | 4 cars, three laps, random starts | 4 cars, one lap, computed starts | 8 cars, three laps, random starts |
+|---|---|---|---|---|
+| Blind | +0.400 +- 0.024 (37.5 : 0.0 percent) | +1.092 +- 0.033 (16.8 : 0.7) | +0.924 +- 0.037 (12.0 : 0.8) | +2.623 +- 0.072 (30.3 : 2.0) |
+| Hunter | +0.043 +- 0.012 (6.9 : 6.9) | +0.013 +- 0.013 (1.6 : 2.8) | +0.010 +- 0.011 (0.5 : 1.6) | +0.304 +- 0.061 (4.4 : 6.6) |
+| Round 335, through its jar | +0.058 +- 0.014 (8.2 : 7.7) | +0.112 +- 0.030 (0.4 : 0.9) | +0.088 +- 0.022 (0.2 : 0.5) | +0.303 +- 0.060 (0.9 : 1.2) |
+| Round 303, through its jar | +0.197 +- 0.026 (6.0 : 16.5) | +0.244 +- 0.044 (0.3 : 0.6) | +0.190 +- 0.036 (0.0 : 0.8) | +0.711 +- 0.095 (1.2 : 1.5) |
+
+Seeds 1-5 (8 cars: 1-2); round 303, whose races took longer (four times the CPU in two test duels), seeds 1-3, 1-2,
+1-2 and 1. Round 348 never crashes in a duel with a blind car and wins seven in ten. A hunter does take cars out. In
+the three field screens round 348's cars crash 46, 26 and 88 times beside hunters; among themselves, in fields of the
+same size on the same seeds, they crash 2, 1 and 5 times (the other slots of wave 0402's screens: 1,660, 1,660 and
+1,328 car-races each time). The hunters crash less often than the cars they race (26, 9 and 59 times) and gain
+nothing by it: half a field of hunters finishes level with four cars and 0.30 places behind with eight (42, 21 and
+116 forced crashes taken and 582, 267 and 1,678 picks decided by forecast crashes). A hunter's forced crash takes any
+rival still to move, a hunter too: with eight cars 116 were taken and 88 of round 348's cars crashed in all. No lone
+hunter was raced, so what one hunter among champions gains or loses is not measured. The duel cell is not a price of
+hunting. No forced crash was taken in duels and 130 picks were decided by forecast crashes; 213 of the 830 hunter
+duels differ from the all-champion duel, and by the second reader's count 101 of them, with 14 of the reading's 18
+net units, lie on courses where the hunter made no such pick (Hungaroring and Serpentine2 five units each). The
+likely cause is the re-roll the hunter lacks: round 314 found its duel gain on the Hungaroring.
+
+The old champions' rows carry a caveat. The referee's verdict on the nine moves was the same in both old jars as
+today on every board asked (1,122,310 and 514,746), but that an old jar's answer to a board query is the move it
+makes in a race of its own has been shown only for round 348's jar. In fields round 335's deficit lies on the lap
+courses alone (on the 11 point-to-point courses it reads -0.073 +- 0.076, +0.018 +- 0.069 and -0.034 +- 0.034); in
+duels it is behind on both kinds. The hunter, which asks no jar, shows the same split with eight cars (lap courses
++0.349 +- 0.068, point-to-point +0.011 +- 0.067), so the split needs no fault of the query to explain it. Beside
+round 335's bridged cars round 348's cars crash 15, 8 and 16 times in the three field screens, more than among
+themselves. Until an old jar has raced its own bridged self, those two rows describe the bridged cars, not the old
+rounds. The league stays a scratch build; the owner has it to decide whether it is kept.
+
 ## After round 348 (2026-12-01): the two-nearest margin measured against it and closed, the fleet's complete totals, the pack comparison's specimen pinned again
 
 No engine change: the champion is round 348. This entry records what was measured after the landing, what the owner
