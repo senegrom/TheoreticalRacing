@@ -225,7 +225,7 @@ public final class OwnerRuleTests {
      *  twice the rounds between them, plus one for a rival in a later slot and minus one for one in an earlier slot,
      *  so 1 for a rival less than a round behind and 3 for one to two rounds behind; each share clipped to five
      *  either way, summed. A finished rival, one never projected and the mover's own entry have no share. The
-     *  first two boards are the two forecasts of the decision specimen in tests/ai1_margin_regression.py. */
+     *  first two boards are the two forecasts of MARGIN_SPECIMEN in tests/ai1_margin_regression.py. */
     private static void testMargin() throws Exception {
         final Method margin = RaceAi.class.getDeclaredMethod("ppMargin", int.class, long.class, int[].class);
         margin.setAccessible(true);

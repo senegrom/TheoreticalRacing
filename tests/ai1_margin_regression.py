@@ -1,14 +1,23 @@
 #!/usr/bin/env python3
-"""Pin round 348's margin by a decision specimen.
+"""Pin the margin of equal forecasts by decision specimens (rounds 348 and 350).
 
-Round 348: where the deciding car races a small group -- more than two cars
-live, at most three live rivals within twenty cells of it -- chooser landings
-whose forecast verdicts are equal go to the larger margin (RaceAi.ppMargin: how
-far the forecast leaves the rivals behind the mover, or the mover behind them),
-and only equal margins to the score's order. The goldens and the outcome pins
-hold races the rule changes; this pin holds one real decision in which the
-margin takes the tie (MARGIN_SPECIMEN below), as tests/decision_specimen.py
-describes: the race's summary, its trajectory digest and the decision's line.
+Round 348: where the deciding car races a small group -- at most three live
+rivals within twenty cells of it; until round 350 also more than two cars live
+-- chooser landings whose forecast verdicts are equal go to the larger margin
+(RaceAi.ppMargin: how far the forecast leaves the rivals behind the mover, or
+the mover behind them), and only equal margins to the score's order. The
+goldens and the outcome pins hold races that rule changes; this pin holds one
+real decision in which the margin takes the tie (MARGIN_SPECIMEN below), as
+tests/decision_specimen.py describes: the race's summary, its trajectory digest
+and the decision's line.
+
+Round 350 (2026-12-07): the margin is asked with two live cars too. A top-level
+decision with two live cars keeps round 314's re-roll of its tied landings;
+among those that share the re-roll's best live verdict, the one whose first
+forecast left the larger margin takes the pick. At its promotion the rule
+moved no golden and no pin (the corpus job of 2026-12-07), so its decision
+specimen, a race of two cars (DUEL_MARGIN_SPECIMEN below), was then the only
+race of the corpus that told round 350 from round 349.
 """
 
 from pathlib import Path
@@ -39,12 +48,33 @@ MARGIN_SPECIMEN = decision_specimen.Specimen(
     "390 p6 AI W v(9,1)→(8,1) (82,75)→(90,76) ok",
 )
 
+# Spiral s1, the live course (point-to-point), two AI2 cars: at turn 17 p1, on its ninth move, stands at (107,32)
+# with v(-4,-7); p2, its one rival, stands two cells from it on (105,32). Three of p1's landings carry the same
+# verdict, no rival projected to finish before it and its own finish projected 76 rounds on (its 85th move), in the
+# chooser's forecasts and again in round 314's re-roll. Among them the score puts SW first, to (102,26) at v(-5,-6),
+# 75.69 against 75.76 for S, to (103,26) at v(-4,-6). In SW's first forecast p2's projected finish lies less than a
+# round behind p1's, in S's one to two rounds behind: the margins are 1 and 3, no tied landing has a larger one, and
+# the chooser takes S. A print build of the promoted round (2026-12-07) races the promoted jar's race and prints the
+# decision, SW to S, margin 1 to 3, the only one of its kind in the race; its twin, the margin not asked in the
+# re-roll (forecasts keep it), races that race through turn 16 and plays SW at turn 17. The race has no finisher: p2
+# crashes at turn 60, on its 30th move, and p1 is the car still running, after 30 moves. In the twin's race nobody
+# crashes and p2 wins, finishing at turn 170 on its 85th move. One race shows that the margin acts, not what it
+# pays: the screens measure that (racing-memory.md, round 350).
+DUEL_MARGIN_SPECIMEN = decision_specimen.Specimen(
+    "spiral", 1, (0, 1, []),
+    "682b6d8cca47c32dd1bacbcde19f63790a9c823464cf9f3c41a5410ac03543c2",
+    "17 p1 AI S v(-4,-7)→(-4,-6) (107,32)→(103,26) ok",
+    cars=2,
+)
+
 
 def main() -> int:
     if not Path(bench_ai.JAR).is_file():
         raise SystemExit("theoreticRacing.jar not found; run build_main.sh first")
     decision_specimen.check("margin", MARGIN_SPECIMEN)
-    print("AI1MarginRegression: OK (decision specimen pinned on Zandvoort s1)")
+    decision_specimen.check("margin with two live cars", DUEL_MARGIN_SPECIMEN)
+    print("AI1MarginRegression: OK (decision specimens pinned on Zandvoort s1 and, in a race of two cars, on "
+          "Spiral s1)")
     return 0
 
 

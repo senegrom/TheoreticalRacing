@@ -3160,8 +3160,9 @@ final class RaceAi {
 	 *  field's (two live cars or more), the same for every car deciding at one moment, and
 	 *  maintainUpgradedMemo empties both generations when it changes (upgradedDuel). Nor does
 	 *  round 348's margin: every car's nested choosers order their equal verdicts by it from
-	 *  the installed board alone -- the cars live and those within AI1_MARGIN_RADIUS cells of
-	 *  the decider -- whoever decides at the top. */
+	 *  the installed board alone -- the live rivals within AI1_MARGIN_RADIUS cells of the
+	 *  decider (until round 350 also the count of live cars) -- whoever decides at the top.
+	 *  Round 350's use of the margin in the tie re-roll runs only at simDepth 0, as the re-roll. */
 	private boolean upgradedMemoOn() {
 		return !PERF_NO_UPMEMO && suppressedMovesOn();
 	}
@@ -4862,7 +4863,8 @@ final class RaceAi {
 	 *  Round 314: at a top-level decision with exactly two live cars, the landings
 	 *  that share the best live verdict exactly are forecast again with
 	 *  AI1_TIE_SELF_MOVES own moves by the full policy (tieRerollVerdict); the best
-	 *  verdict wins, and a further tie goes to the earliest in score order.
+	 *  verdict wins, and a further tie goes to the earliest in score order (since
+	 *  round 350: to the larger margin first, see below).
 	 *  Round 316: a top-level call with any number of live cars ranks its forecasts by
 	 *  projected place (ppPlaceKey) where a whole-race distance exists: rivals
 	 *  finished ahead, then rivals projected to finish ahead, then time -- round
@@ -4874,11 +4876,15 @@ final class RaceAi {
 	 *  (chooserDuel, chooserRounds). Rounds 303-334 (aware): at a top-level call the forecast
 	 *  plays the mover's and the rivals' first moves by the full policy instead of the scorer
 	 *  (round 334: every live rival's; see the loop's note and simOutcomeCore). Round 348: where
-	 *  the deciding car races a small group -- more than two cars live, at most AI1_MARGIN_NEAR
-	 *  live rivals within AI1_MARGIN_RADIUS cells of it -- and the call ranks by projected place,
-	 *  landings whose verdicts are equal go to the larger margin (ppMargin), and only equal
-	 *  margins to the score's order; the round-34 pace swap still takes a pace landing the window
-	 *  held that ties the pick's verdict, by its map time (round 301a'). */
+	 *  the deciding car races a small group -- at most AI1_MARGIN_NEAR live rivals within
+	 *  AI1_MARGIN_RADIUS cells of it; until round 350 also more than two cars live -- and the call
+	 *  ranks by projected place, landings whose verdicts are equal go to the larger margin
+	 *  (ppMargin), and only equal margins to the score's order; the round-34 pace swap still takes
+	 *  a pace landing the window held that ties the pick's verdict, by its map time (round 301a').
+	 *  Round 350: the margin is asked with two live cars too. A nested call then orders its equal
+	 *  forecasts by it; a top-level call keeps round 314's re-roll, and among the landings that
+	 *  share the re-roll's best live verdict the one whose first forecast left the larger margin
+	 *  wins, equal margins going to the score's order. */
 	private Direction jointChooser(final int[] pos, final int[] vel, final int playerNum,
 			final Direction best, final double[] scoreByDir, final double bestScore,
 			final Direction pace) {
@@ -4941,9 +4947,9 @@ final class RaceAi {
 		// margin (ppMargin) reads the same forecasts for what the verdict leaves out: how far each
 		// landing leaves the rivals behind the mover, or the mover behind them. Place first and time
 		// second are untouched: only landings with EQUAL verdicts are ordered, and equal margins keep
-		// the score's order. It is asked where the call ranks by projected place (ppOn), more than two
-		// cars are live (two keep round 314's re-roll) and at most AI1_MARGIN_NEAR live rivals stand
-		// within AI1_MARGIN_RADIUS cells of the deciding car, on the board it decides on. The bound is
+		// the score's order. It is asked where the call ranks by projected place (ppOn) and at most
+		// AI1_MARGIN_NEAR live rivals stand within AI1_MARGIN_RADIUS cells of the deciding car, on the
+		// board it decides on; until round 350 also only with more than two cars live. The bound is
 		// the forecast census's, which held top-level forecasts against the races that followed, by the
 		// rivals near. A nested call follows the same rule on its own board, though its forecast runs
 		// without aware's upgraded moves, so that a forecast plays each car by the rule that car races
@@ -4962,7 +4968,21 @@ final class RaceAi {
 		// top-level forecast held for its twelve rounds in half of the decisions, with at most three near in four of
 		// five (the forecast census, 2026-11). At one lap no gain shows: on the 73 lap courses four cars read -0.008 +-
 		// 0.011 on random starts and +0.002 +- 0.011 computed (fewer wins, more seconds), eight cars +0.005 +- 0.003.
-		final boolean marginTie = ppOn && liveRivalsRemaining(playerNum) >= 2
+		// Round 350 (the owner, 2026-12-06: "1 promote"): the margin is asked with two live cars too: in a duel, in a
+		// larger field once it is down to two, and in a forecast whose board is down to two (the count is the board's
+		// that the call decides on). The count of live cars leaves the condition: a chooser call always has a live rival
+		// (the caller's gate, one within AI1_CHOOSER_MAXDIST cells). A nested call with two live cars has no re-roll and
+		// orders its equal forecasts in the loop below, as a small group does. A top-level call with two live cars keeps
+		// round 314's re-roll, which forecasts the landings that share the best verdict again and decides among them
+		// whatever the loop's order; among those that share the re-roll's best live verdict the one whose first forecast
+		// left the larger margin takes the pick (marginByCand), and equal margins keep the score's order.
+		// Arms 381 and 383 (candidate cars against rounds 348 and 349: the same races by digest), mirrored duels, 83
+		// courses. Three laps: -0.021 +- 0.005 places on random starts, -0.027 +- 0.005 held-out, -0.035 +- 0.005
+		// computed (arm 377's November races again) and, arm 383 alone, -0.0018 +- 0.0010 scattered. One lap: -0.016 +-
+		// 0.004, -0.017 +- 0.004 and -0.030 +- 0.005; on the 72 lap courses -0.008, -0.008 and -0.024, and -0.014,
+		// -0.019 and -0.030 at three laps. Most of it sits on Spiral, the Nurburgring and (three laps) Rand2; about 70
+		// of the 83 are tied. Three of 4,622 distinct four-car pairs change, all point-to-point; no eight-car race does.
+		final boolean marginTie = ppOn
 				&& countRivalsWithinCheb(pos[0], pos[1], playerNum, AI1_MARGIN_RADIUS) <= AI1_MARGIN_NEAR;
 		long pickMargin = 0, bnbPickMargin = 0;
 		// perf_bnb (exact, tie-preserving; bnbPotential): a later landing whose lower bound
@@ -4978,11 +4998,12 @@ final class RaceAi {
 		if (PERF_BNB_STATS)
 			bnbCount(boundPot != null ? BNB_CALLS : BNB_OFF, 1L);
 		// Round 314: at a top-level decision with two live cars, keep each landing's verdict
-		// and forecast rival for the tie re-roll below.
+		// and forecast rival for the tie re-roll below; round 350: and its margin.
 		final boolean tieBreak = simDepth == 0 && !inScorerSim
 				&& liveRivalsRemaining(playerNum) == 1;
 		final long[] verdictByCand = tieBreak ? new long[cands.length] : null;
 		final int[] rivalByCand = tieBreak ? new int[cands.length] : null;
+		final long[] marginByCand = tieBreak ? new long[cands.length] : null; // round 350
 		for (int k = 0; k < cands.length; k++) {
 			final Direction d = cands[k];
 			final int nvx = vel[0] + d.dx, nvy = vel[1] + d.dy;
@@ -5069,8 +5090,10 @@ final class RaceAi {
 			awareDepth = outerAwareDepth;
 			awareRival = outerAwareRival;
 			final long verdict = outcome >= 0 && key >= 0 ? key : outcome;
-			if (tieBreak)
+			if (tieBreak) {
 				verdictByCand[k] = verdict;
+				marginByCand[k] = margin; // round 350
+			}
 			// perf_bnb: the pruned loop's verdict (dead where the rollout passed the cutoff;
 			// outside check mode it stopped there and is dead already), with the stats and
 			// check mode's verification of every bound against the verdict.
@@ -5120,6 +5143,10 @@ final class RaceAi {
 		// (84 of 84 boards tied), on scattered starts and in four-car fields; +0.000 +- 0.000 (84/84
 		// tracks tied) as a lone entrant. With any number of live cars it lost (+0.049 +- 0.017 in
 		// eight-car fields): the shallow judge is good only for the ties of a two-car race.
+		// Round 350: among the landings that share the re-roll's best live verdict, the one whose first forecast (the
+		// loop's) left the larger margin wins, and equal margins go to the first in score order; a re-roll whose
+		// forecasts all die keeps the first in score order, as before. Here marginTie is ppOn (the one live rival
+		// cannot exceed AI1_MARGIN_NEAR): a call that does not rank by projected place keeps round 314's order.
 		if (tieBreak && pickVerdict >= 0) {
 			int tied = 0;
 			for (int k = 0; k < cands.length; k++)
@@ -5129,6 +5156,7 @@ final class RaceAi {
 				final long loopKey = placeKey;
 				Direction tiePick = null;
 				long tiePickVerdict = -1;
+				long tiePickMargin = 0; // round 350
 				for (int k = 0; k < cands.length; k++) {
 					if (verdictByCand[k] != pickVerdict)
 						continue;
@@ -5138,9 +5166,11 @@ final class RaceAi {
 					if (PP_DEBUG && ppOn)
 						System.err.println("AIDBG PP TIE p=" + playerNum + " turn=" + game.turnCount() + " d=" + d
 								+ " pp=" + verdict + " ctrl=" + (verdict >= 0 && ppControlKey >= 0 ? ppControlKey : verdict));
-					if (tiePick == null || verdict >= 0 && (tiePickVerdict < 0 || verdict < tiePickVerdict)) {
+					if (tiePick == null || verdict >= 0 && (tiePickVerdict < 0 || verdict < tiePickVerdict
+							|| marginTie && verdict == tiePickVerdict && marginByCand[k] > tiePickMargin)) { // round 350
 						tiePick = d;
 						tiePickVerdict = verdict;
+						tiePickMargin = marginByCand[k];
 					}
 				}
 				placeKey = loopKey;

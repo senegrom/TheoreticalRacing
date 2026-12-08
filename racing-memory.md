@@ -1,5 +1,249 @@
 # racing-memory.md — full working state for continuing the AI campaign
 
+## Round 350 promoted (2026-12-08): with two live cars too, the chooser's equal forecasts go to the landing that leaves the rival further behind
+
+A racecraft rule, on measurement: round 348's margin of equal forecasts is asked with two live cars too. The owner
+was given arm 381's readings (the entry below) with the question whether to promote the rule, and answered on
+2026-12-06: "1 promote". In mirrored duels the cars with the rule finish 0.021 to 0.035 places ahead of the
+champion's over three laps and 0.016 to 0.030 over one lap, on the 72 lap courses alone 0.014 to 0.030 and 0.008 to
+0.024, most of it on a handful of courses; on scattered starts, raced for this round, they read -0.0018 +- 0.0010,
+within two errors of level; three pairs of four-car races change, and no eight-car race. Those readings but the
+scattered one are the entry below's: against round 349 the arm's thirteen screens came out race for race as they had
+against round 348, so the promotion's measurement added the scattered duels and showed that the rest carries over,
+and it is no second sample of the gain. Only src/tr/logic/RaceAi.java changes in the engine (the browser build copies
+it byte for byte): 45 lines enter and 15 leave.
+
+**The rule.** Since round 348 a chooser call (jointChooser) orders the landings whose forecast verdicts are equal by
+the margin (ppMargin: how far the forecast leaves the rivals behind the mover, or the mover behind them), where the
+call ranks by projected place and at most three live rivals stand within twenty cells of the deciding car, on the
+board it decides on. Round 348 asked it only with more than two cars live; two kept round 314's re-roll alone. Round
+350 drops that condition. No count of live cars is left in it: the chooser's one call sits behind the single-player
+rule's gate, a live rival within twenty cells, so every call has a live rival. What changes with two live cars
+depends on the call:
+
+- A nested call, a forecast's car choosing by its own chooser, has no re-roll. It orders its equal forecasts by the
+  margin in its loop, exactly as a small group does since round 348; no statement is new there.
+- A top-level call keeps round 314's re-roll: the landings that share the best live verdict are forecast again with
+  one continuation move of the mover's by its full policy instead of eight, and the best of those verdicts wins. A
+  further tie went to the first landing in score order. Now, among the landings that share the re-roll's best live
+  verdict, the one whose first forecast (the loop's) left the larger margin wins, and only equal margins go to the
+  score's order. A re-roll whose forecasts all die keeps the first tied landing in score order, as before.
+
+With one rival the margin is that rival's share alone: 1 where its projected finish lies less than a round behind the
+mover's, 3 for one to two rounds behind, 5 for two rounds or more, and -1, -3 and -5 likewise for a rival ahead. A
+forecast that ends with the mover finished or doomed has margin 0, and so has one that ends by a classification which
+a rival's forecast crash reopens, as since round 348. The count of live cars is the board's that the call decides on.
+So the rule acts in a duel, in a larger field once it is down to two live cars, and inside a larger field's forecasts
+whose board is down to two; the screens below price all three together, and the field screens show how seldom the
+last two change a race. Place first and time second are untouched (the rank-first rule): the margin orders exact ties
+only. The branch-and-bound stays exact (a tied landing is always forecast in full), check mode's twin loop reads the
+same condition, and a course whose chooser does not rank by projected place (the Nordschleife) keeps round 314's
+order.
+
+**The measurement (wave 0405, 2026-12-06 to 2026-12-07).** Arm 383 is arm 381's script unchanged
+(E:/tmp-claude/arm381_duelmargin.py), applied to round 349's code (jar a383 82c1315a): a candidate's chooser asks the
+margin with two live cars, every other car keeps round 348's condition. Its candidates raced the jar's other cars,
+which are round 349's (with no candidate the jar races as p349f c9fa1b8f: 25 check races; check mode on the arm
+printed no PERF-AWARE line), on 83 courses, 72 lap courses and 11 point-to-point ones (the Nordschleife was left out
+as in wave 0402). Fourteen screens: the thirteen that arm 381 raced against round 348, with their shapes and seeds,
+and a new one, three-lap duels on scattered starts. Places are candidate minus champion; errors are corrected for
+repeated races, with the error by course in brackets (boards favouring candidate / champion / tied; crashes
+candidate:champion; mirrored pairs whose two races differ, or seat races that differ from the all-champion race):
+
+| Screen | a383, all 83 courses | the 72 lap courses | crashes | races the rule changes |
+|---|---|---|---|---|
+| Duels, three laps, random starts, seeds 1-20 | -0.0211 +- 0.0047 [0.0136] (10/4/69) | -0.0139 +- 0.0045 [0.0103] | 260:149 | 1,183 of 1,660 pairs |
+| Duels, three laps, random starts, seeds 21-40 | -0.0265 +- 0.0049 [0.0149] (10/5/68) | -0.0187 +- 0.0047 [0.0111] | 268:167 | 1,193 of 1,660 |
+| Duels, three laps, computed starts, seeds 1-20 | -0.0349 +- 0.0054 [0.0167] (8/3/72) | -0.0299 +- 0.0053 [0.0141] | 255:148 | 1,074 of 1,660 |
+| Duels, three laps, scattered starts, seeds 1-20 (new) | -0.0018 +- 0.0010 [0.0010] (3/0/80) | -0.0014 +- 0.0010 [0.0010] | 29:22 | 55 of 1,660 |
+| Duels, one lap, random starts, seeds 1-20 | -0.0157 +- 0.0042 [0.0122] (9/3/71) | -0.0076 +- 0.0037 [0.0077] | 204:137 | 1,134 of 1,660 |
+| Duels, one lap, random starts, seeds 21-40 | -0.0169 +- 0.0043 [0.0133] (8/6/69) | -0.0076 +- 0.0039 [0.0078] | 203:130 | 1,144 of 1,660 |
+| Duels, one lap, computed starts, seeds 1-20 | -0.0295 +- 0.0051 [0.0160] (7/3/73) | -0.0236 +- 0.0049 [0.0128] | 172:129 | 1,034 of 1,660 |
+| 4 cars, three laps, random starts, seeds 1-20 | -0.0003 +- 0.0003 (1/0/82) | +0.0000 | 7:7 | 2 of 1,660 |
+| 4 cars, one lap, random starts, seeds 1-20 | -0.0003 +- 0.0003 (1/0/82) | +0.0000 | 7:7 | the same 2 |
+| 4 cars, one lap, computed starts, seeds 1-20 | +0.0003 +- 0.0003 (0/1/82) | +0.0000 | 16:16 | 1 of 1,660 |
+| 8 cars, three laps, random starts, seeds 1-10 | +0.0000 (0/0/83) | +0.0000 | 32:32 | 0 of 830 |
+| 8 cars, one lap, random starts, seeds 1-10 | +0.0000 (0/0/83) | +0.0000 | 23:23 | 0 of 830 |
+| Lone candidate in a duel, three laps, random starts, seeds 1-20 | -0.0105 +- 0.0023 [0.0068] (10/4/69) | -0.0069 +- 0.0022 [0.0052] | 260 against 230 | 1,289 of 3,320 seat races |
+| Lone candidate among three champions, three laps, random starts, seeds 1-10 | +0.0000 (0/0/83) | +0.0000 | 5 against 5 | 0 of 3,320 seat races |
+
+Thirteen of the fourteen are no new races. Round 349's removal changed four of the 9,960 mirrored pairs it was
+measured on, all eight-car races, on seeds (12, 15, 16 and 26) that this wave's eight-car screens do not hold, so the
+arm's races against round 349 were expected to be arm 381's against round 348 again, and they are: all 42,330 races
+of the thirteen screens carry the digests of arm 381's screens of wave 0402, race for race, and each screen's cut is
+that screen's word for word. Their readings are those of the entry below, where the three three-lap rows on random,
+held-out and computed starts were already arm 377's races of November. They stand as recorded; they are neither a
+replication nor a new test. What the rule changes in them is told there too: the gain sits on a handful of courses
+(Spiral, the Nurburgring, at three laps only Rand2, on computed starts also Hybrid12 and Hybrid7), about seventy of
+the 83 are tied in each duel screen, and it is smaller at one lap. Beside the 220 point-to-point pairs, 51, 62 and 54
+lap-course pairs of the three one-lap duel screens are the three-lap screen's pairs again: duels that a crash ends
+before a lap is done. The four-car screens change three of the 4,622 pairs that are distinct by digest (of the 4,980
+raced, 220 are a point-to-point pair raced at both lengths and 138 on computed starts are another seed's pair or a
+random-start pair again): Slalom s13 and s17 on random starts and Chicane s7 on computed starts, all on
+point-to-point courses. They price little: Slalom s13 moves half a place to the candidates, Chicane s7 half a place
+to the champions, and Slalom s17 changes no place. The eight-car screens change none of 1,550 distinct pairs. The
+lone check in duels is the first row's races with the all-champion duel beside them, and its reading is half that
+row's by construction.
+
+New are the duels on scattered starts, 3,320 races. There the cars start apart and meet seldom: 55 of the 1,660 pairs
+differ, and in 52 of them each car keeps its place in both races. In three (Coil s15, Hybrid20 s15 and Rand2 s10) the
+car with the rule wins both races, whichever slot it starts in. The reading is those three pairs, -0.0018 +- 0.0010
+on all 83 courses, and on the lap courses two of them (Coil is point-to-point), -0.0014 +- 0.0010: 1.7 and 1.4 errors
+on the candidates' side of level, no gain shown and no loss. The candidates crash 29 times and the champions 22.
+
+**The criterion** was written before any result of the wave (2026-12-06), in three parts. (a) A screen whose races
+carry the digests of arm 381's screen of the same shape, race for race, is that screen again: its reading stands as
+recorded and it is no new test. All thirteen are. (b) Where races differ or the screen is new, the reading must not
+be behind round 349 by more than two corrected standard errors, on the 72 lap courses or on all 83, in any screen or
+lone check; and the three-lap duels on random starts, seeds 1-20 and 21-40, must still be ahead on the lap courses by
+more than two. No race differs from arm 381's; the new screen reads on the candidates' side, by 1.7 and 1.4 errors;
+the one reading behind is four cars at one lap on computed starts, +0.0003 +- 0.0003, one pair on a point-to-point
+course; and the two three-lap screens are ahead on the lap courses by 3.1 and 4.0 errors, which, being the same races
+as before, could not have come out otherwise. (c) The promoted jar must race the arm's races with every slot a
+candidate, check mode must print no PERF-AWARE line, and the corpus must end with every pin and golden passing after
+re-freezes from measurement, a specimen never re-frozen: met, in the sections that follow (no race of the corpus
+moved, so nothing was re-frozen). The criterion is met. Once the thirteen screens had come out race for race as arm
+381's, only the scattered duels, the identity, check mode and the corpus could still fail; the evidence for the gain
+is the entry below's, on which the owner decided, and the wave shows that it carries over to round 349's code
+unchanged.
+
+**The promoted jar** (p350t 1718a54d; master d9ae409 with E:/tmp-claude/p350/promote350.py, exact-text edits that
+assert what they replace). javap, line tables and constant-pool indices aside: one method of RaceAi differs from the
+champion's, jointChooser (its listing grows from 873 lines to 898), no member is added or gone, and no other of the
+84 classes differs. On the box it races exactly as the arm with every slot a candidate in 65 runs: at three laps
+duels on random (12), held-out (6), computed (6) and scattered (4) starts, the Nordschleife in the first and the
+third set, 4 cars on random (6) and computed (3) starts and 8 cars on random (6), computed (3) and scattered (2)
+starts; at one lap duels on random (6) and computed (3) starts, 4 cars on random (3) and computed (2) starts and 8
+cars on random starts (3). Six of the one-lap runs are a point-to-point race of the three-lap sets again, and a
+seventh, the Monza s1 duel, is its three-lap run's race too (a crash ends it before a lap is done: one digest at
+either length), so the 65 runs are at most 58 distinct races; four more one-lap runs on lap courses stand beside a
+three-lap run and print no digest. Its CPU is the arm's: 0.95x to 1.07x by set, 0.99x over the 65. Check mode printed
+no PERF-AWARE line in eleven races, each identical to the arm's: four three-lap duels on random starts, the
+Nordschleife among them, two on computed starts, two one-lap duels on random starts, two four-car races and one
+eight-car race. Against the champion with no candidate (description): of 24 runs 15 are the champion's race and 9 are
+another: four of eight three-lap duels on random starts, two of four on computed starts, two of four one-lap duels,
+one of four four-car races (Slalom s13) and none of four eight-car races. Spiral s1 and Hairpin s1, point-to-point
+races, are in the three-lap set and again in the one-lap set: 22 distinct comparisons, 14 the champion's race and 8
+another.
+
+**The field with every car on round 350's code** (three laps; the champion's own fleet raced again with the promoted
+jar on its four slices and profiles, and three duel slices raced for this round with both jars; field totals describe
+and never veto). With eight cars every one of the 2,520 races is the champion's field race, by the digest of the move
+lines: 840 each on random, computed and scattered starts (84 courses, the Nordschleife among them, seeds 1-10). With
+four cars on random starts (seeds 1-20) 1,678 of 1,680 are; the two others are Slalom s13 (places by slot 2 1 4 3
+against the champion's 1 3 4 2, its three finishers one move more in sum, 170 against 169) and Slalom s17 (every
+car's place and moves the champion's, on another trajectory), on a point-to-point course. The totals over the 73 lap
+courses are therefore round 349's to the move: 730 races with 31 crashes and 1,751,464 moves, 730 with 46 and
+1,744,569, 730 with 6 and 1,421,416, and 1,460 with 6 and 1,745,177. The champion's fleet held no duels. Three duel
+slices, 1,680 races each (84 courses, seeds 1-20), were raced with the promoted jar and with the champion's:
+
+| Duels, both cars on one code | Races that differ | Another winner | Same winner, the loser crashes under round 349 only | Same winner, the loser crashes under round 350 only | Crashes, round 350 : round 349 | On the 73 lap courses: crashes | On the 73 lap courses: moves |
+|---|---|---|---|---|---|---|---|
+| Random starts | 1,183 of 1,680 | 47 | 120 | 70 | 178 : 230 | 172 : 228 | 808,438 : 777,068 |
+| Computed starts | 1,074 of 1,680 | 61 | 119 | 82 | 182 : 216 | 182 : 214 | 804,323 : 786,676 |
+| Scattered starts | 55 of 1,680 | 3 | 3 | 9 | 28 : 22 | 26 : 20 | 663,309 : 665,191 |
+
+In the other differing races (946, 812 and 40) both cars keep their places and their fates and the moves differ. The
+races that differ are exactly the track-seeds whose mirrored pair differs in the arm's screen of the same starts
+(1,183, 1,074 and 55), and the Nordschleife's sixty duels, which the screens leave out, are the champion's races. Two
+cars that both race by the rule crash less often than two of round 349's on random and on computed starts and a
+little more often on scattered starts, where few races change at all. Every slice finished at its first attempt with
+no race unusable.
+
+**The corpus.** No race of the corpus moves: with the promoted jar every golden and all 26 pins pass unchanged and
+the browser's parity duel is the same race by its digest (the corpus job of 2026-12-07), so nothing is re-frozen, and
+nothing in the corpus told round 350 from round 349. The round therefore gets a pin of its own, a decision specimen
+(tests/decision_specimen.py: a race in which the mechanism changes a real decision, shown by a print build and its
+twin; never re-frozen): DUEL_MARGIN_SPECIMEN in tests/ai1_margin_regression.py, beside round 348's. It is a race of
+two cars, so a specimen now names its field's size (Specimen.cars, eight unless given);
+tests/test_decision_specimen.py counts two specimens for the margin pin and holds by a unit test that a two-car
+specimen races two cars. The specimen is Spiral s1 at one lap, a point-to-point course. At turn 17 p1, on its ninth
+move, stands at (107,32) with v(-4,-7), and p2, its one rival, two cells from it on (105,32). Three of p1's landings
+carry the same verdict, no rival projected to finish before it and its own finish projected 76 rounds on (its 85th
+move), in the chooser's forecasts and again in the re-roll. Among them the score puts SW first (75.69 against 75.76
+for S). In SW's first forecast p2's projected finish lies less than a round behind p1's, in S's one to two rounds
+behind: the margins are 1 and 3, and the chooser takes S. A print build of the promoted code (p350dbg 31990eb0,
+-Dai.mg2.top=true) races the promoted jar's race and prints that decision, the only one of its kind in the race; its
+twin (-Dai.mg2.off=true: the re-roll does not ask the margin, forecasts keep it) races that race through turn 16 and
+plays SW at turn 17. In the promoted race p2 crashes at turn 60, on its 30th move, and p1 is the car still running;
+in the twin's race nobody crashes and p2 wins on its 85th move. One race shows that the margin acts, not what it
+pays.
+
+The specimen came from a scan with the same three builds: the 83 courses of the screens, seeds 1-3, two cars, one
+lap, 249 races. The print build races the promoted jar's race in all 249. In 153 of them at least one top-level
+decision goes to another landing than the first in score order among those that share the re-roll's best verdict, 363
+decisions in all and at most nine in a race, and in each of the 153 the twin's race parts from the promoted race
+exactly at the first of them. In the 363 decisions the pick's margin against that of the first in score order is 3
+against 1 in 276, 5 against 3 in 56, 5 against 1 in 18 and -1 against -3 in 13, and none is 0; the deciding car is
+the first to move in 295 and the second in 68. In 361 of them every landing that the loop left tied still shares the
+re-roll's best verdict, so the re-roll alone decided nothing there and the score's order did until now.
+
+Box verify on the final tree: 32 of 32 (every pin with its specimen races, the goldens, headless smoke, query replay,
+lap progress, compileall and the 125 Python unit tests under timeout). On the box too, on the final tree: the Java
+suite (run_tests.sh under JDK 25.0.4.1: exit 0, 14 OK lines) and the browser engine's build and tests (the strict
+--release 17 compile, the engine identity record, the track catalogue, BrowserTests, three StartupTests and five
+PlayerOrderTests, every exit 0; RaceAi.java is copied byte for byte). The icons, the page files and the site seal
+were left to CI. The pin dates the round 2026-12-07, the day its specimen was raced and the corpus written; the final
+tree was built and checked on 2026-12-08.
+
+**What this does not cover.** Human rivals; fields of three, five, six or seven cars; races of two laps or of more
+than three; the Nordschleife in a mirrored screen or a lone check (it races in the identity sets and in the fleet,
+and its chooser does not rank by projected place, so the rule is not asked there); mirrored screens of duels at one
+lap on scattered starts, of four cars on scattered starts or at three laps on computed starts, and of eight cars on
+computed or scattered starts or beyond seeds 1-10; a lone check in duels other than at three laps on random starts,
+seeds 1-20, among three champions other than at three laps on random starts, seeds 1-10, and in eight-car fields at
+all; a one-lap fleet with every car on round 350's code; and seeds beyond those raced. The fleet races eight cars on
+computed and on scattered starts with every car on round 350's code, and the identity sets race some of the other
+fields so; that shows which races change, and prices nothing. The rule's two other places of action, a larger field
+down to two live cars and a forecast whose board is down to two, are priced only as far as the four- and eight-car
+screens meet them: three pairs of races. The lone check among three champions and both eight-car screens stop at seed
+10, and the two four-car pairs that change on random starts lie on seeds 13 and 17: "no seat race differs" and "no
+eight-car pair differs" do not reach the races that the four-car screens show changing. And the gain sits on a
+handful of courses: it holds on these 83 and is less settled for a course outside the fleet (the entry below).
+
+**The reviews.** An independent code review (2026-12-07), given the diff and the two trees and not the conclusion,
+found no behavioural defect. It confirmed by reading that jointChooser has one call site, behind the gate of a live
+rival within twenty cells, and that the gate and the two counts the chooser reads count the same cars, so the dropped
+term was true at every call; that the re-roll's arrays are indexed by the loop's landing and no skipped or dead
+landing's slot is read; that both check-mode loops read the one condition and no pruned landing can enter a tie; that
+the key of the nested choosers' memo holds everything the changed condition reads; and that the specimen's comment
+agrees with the scan's output and its digest recomputes. Two points of wording were taken up. The comments said that
+the re-roll's equal verdicts go to the larger margin, where the clause holds for live verdicts only: they now say
+"the landings that share the re-roll's best live verdict", and that an all-dead re-roll keeps the score's order
+(reachable in principle; no such board was found). And the count of live cars is the board's, so the rule also acts
+inside forecasts of larger fields; the comment says so now. Its note for this entry: the duel specimen is the only
+automated guard of the new behaviour, and no Java test exercises the margin in the re-roll (OwnerRuleTests holds the
+margin's arithmetic alone). A second independent reader (2026-12-07), given this entry's draft, the trees and the
+pulled files and no conclusion, recomputed the sections on the rule, the promoted jar, the fleet and the corpus with
+code of its own and held the rule's text against the code. The numbers stood but one: the fleet's one extra
+finisher's move with four cars is Slalom s13's and not Slalom s17's. Its other corrections: the duel table had
+counted a crash mark as a change of classification and is split now; the identity's 65 runs and the champion
+comparison's 24 hold point-to-point races twice; the specimen's "round 76" counts from the deciding move, and the
+pin's comment says so now; the re-roll plays one continuation move of the mover's by the full policy instead of
+eight, not "only the first"; and javap's 873 and 898 are lines of the listing (its own reader of the class files
+counts 868 and 893 instructions in jointChooser and finds no other difference in the 84 classes). It could not check
+from the files: javap itself, the print build's logs and check mode's error files. A third independent reading
+(2026-12-08) took what was written after the screens: the introduction, the measurement with its table, the
+criterion, the final tree's checks, what is not covered, the six measurement lines of the code's comment and the
+commit message. It recomputed every cell of the table from the per-race digests with code of its own, and the cells,
+the 42,330 equal digests, the scattered duels, the fleets' equal sets and the criterion's numbers reproduced. Its
+corrections: the four-car pairs that are distinct by digest are 4,622 and not 4,760, a count that had left out only
+the point-to-point repeats (the comment's line was corrected in place); a seventh identity run is a race again, the
+Monza s1 duel, so the 65 runs are at most 58 distinct races; Rand2 gains at three laps only; the lap-course reading
+on scattered starts is two of the three pairs; the criterion's part (c) is rendered whole, and the sentence on what
+could still fail names check mode and its condition; and what is not covered gained the seeds that the lone check and
+the eight-car screens do not reach. By the same count round 349's entry, which calls 9,630 of its wave's 9,960 pairs
+distinct, leaves out only the point-to-point repeats: by digest they are 9,560, the four changed pairs among them
+(the code's comment and the two pins' docstrings say "four of 9,630 mirrored pairs", the same count, and stand as
+they are). The third reading could not check from the files: the owner's question and answer, which stand in the
+campaign's notes alone, the code review's record, the Java suite's output behind its summary line, and whether four
+further one-lap identity runs are their three-lap runs' races. After each review the fixes changed comments and
+docstrings only, with every line of RaceAi.java kept in its place: the jar built from the final tree is the same file
+byte for byte as the first tree's, so the identity races, the fleet and the scan, which are the jar's, stand for it.
+The box verify ran on the second of the five trees and on the last two, the Java suite and the browser engine's build
+and tests on the first and on the last two; the final tree's are the ones quoted above. The corrections made after
+the third reading were checked against the digests and the identity report by their author alone.
+
 ## Round 349 promoted (2026-12-05): round 117's admission and round 133's speed leg leave the code
 
 A deletion, on measurement. Round 347 kept these two of the specimen entry's five mechanisms: removed at every depth

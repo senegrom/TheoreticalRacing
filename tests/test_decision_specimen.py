@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SPECIMENS = {
     "ai1_early_round_trap_regression": 1,
     "ai1_graduated_field_accel_regression": 1,
-    "ai1_margin_regression": 1,
+    "ai1_margin_regression": 2,  # round 350: the second one is a race of two cars
     "ai1_pace_regression": 3,
     "ai1_staged_pace_regression": 2,
 }
@@ -88,6 +88,11 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(["AI2"] * 8, call["kinds"])
         self.assertFalse(call["runtime"].exists())
         self.assertEqual(self.before, (self.bench.JAR, self.bench.LOG, self.bench.PROPS))
+
+    def test_a_specimen_that_names_its_field_races_that_many_cars(self):
+        with self.race():
+            self.assertIsNone(decision_specimen.check("a pin", self.specimen(cars=2)))
+        self.assertEqual([["AI2"] * 2], [call["kinds"] for call in self.calls])
 
     def test_a_changed_summary_stops(self):
         changed = (7, 0, [3, 3, 3, 3, 3, 3, 4])
