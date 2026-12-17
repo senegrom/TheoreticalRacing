@@ -559,7 +559,6 @@ final class RaceAi {
 	private final static int		AI1_AWARE_SECOND_MOVES	= 2;	// round 329: the second-heaviest rival's when one is in contact with the mover (one; round 331: beside those; round 335: two)
 	private final static int		AI1_AWARE_THIRD_MOVES	= 2;	// round 330: the third-heaviest rival's when one is in contact with the mover, beside those (one; round 335: two)
 	private final static int		AI1_AWARE_OTHER_MOVES	= 2;	// round 334: every other live rival's forecast moves played by its full policy, beside those (one; round 335: two)
-	private final static int		AI1_TIE_SELF_MOVES	= 1;	// round 314: the mover's forecast continuation moves played by its full policy when the chooser re-rolls an exact tie with two live cars (round 303's depth)
 	private final static int		AI1_CHOOSER_WIDTH	= 3;	// round 256/259: at most this many close calls are rolled
 	private final static int		AI1_MARGIN_NEAR	= 3;	// round 348: the margin orders a chooser's equal forecasts where at most this many live rivals stand within AI1_MARGIN_RADIUS cells of the deciding car
 	private final static int		AI1_MARGIN_RADIUS	= 20;	// round 348: that distance (Chebyshev). The forecast census counted the rivals near at twenty cells, the value of AI1_CHOOSER_MAXDIST; it is a constant of its own so that a change of the owner's rule constant does not move this gate unmeasured
@@ -2932,7 +2931,7 @@ final class RaceAi {
 			if (PERF_UPMEMO_STATS)
 				countUpgradedLookup(i == ss, upKnown, upFromOld);
 			if (upKnown != RaceAiMoveMemo.MISS && !PERF_CHECK) {
-				if (upFromOld && !movesMemoFrozen) // round 314: no refresh during a tie re-roll
+				if (upFromOld)
 					storeUpgraded(RaceAiMoveMemo.move(upKnown));
 				return replayScorerMove(i, px, py, vx, vy, out, RaceAiMoveMemo.move(upKnown));
 			}
@@ -3124,10 +3123,9 @@ final class RaceAi {
 	 *  recomputed hit with its stored move. */
 	private void recordSuppressedMove(final int i, final int turns, final int known,
 			final Direction direction) {
-		if (known == RaceAiMoveMemo.MISS) {
-			if (!movesMemoFrozen) // round 314: a tie re-roll stores nothing
-				suppressedMoves.store(direction);
-		} else if (RaceAiMoveMemo.move(known) != direction)
+		if (known == RaceAiMoveMemo.MISS)
+			suppressedMoves.store(direction);
+		else if (RaceAiMoveMemo.move(known) != direction)
 			System.err.println("PERF-AWARE MEMO MISMATCH slot=" + i + " turns=" + turns + " memo="
 					+ RaceAiMoveMemo.move(known) + " computed=" + direction);
 	}
@@ -3152,17 +3150,16 @@ final class RaceAi {
 	 *  it is read (placeKey, placeMargin, chooserJudgedPace, the workspaces), compared only at deeper
 	 *  rollouts (allScorerRolloutDepth, awareDepth) or a pure cache. Off with the kill
 	 *  switch and wherever a suppressed decision prints. An arm that makes
-	 *  nested behaviour depend on the top-level decider must turn it off. Round 314's tie
-	 *  re-roll does not: it runs only at simDepth 0, an upgraded move does not depend on
-	 *  the forecast's depth, and it serves both memos without storing (movesMemoFrozen).
-	 *  Round 326's nested projected place does not either: every car's nested choosers rank
+	 *  nested behaviour depend on the top-level decider must turn it off. Round 326's
+	 *  nested projected place does not: every car's nested choosers rank
 	 *  by it, whoever decides at the top. Nor does round 327's horizon: it is the real
 	 *  field's (two live cars or more), the same for every car deciding at one moment, and
 	 *  maintainUpgradedMemo empties both generations when it changes (upgradedDuel). Nor does
 	 *  round 348's margin: every car's nested choosers order their equal verdicts by it from
 	 *  the installed board alone -- the live rivals within AI1_MARGIN_RADIUS cells of the
 	 *  decider (until round 350 also the count of live cars) -- whoever decides at the top.
-	 *  Round 350's use of the margin in the tie re-roll runs only at simDepth 0, as the re-roll. */
+	 *  Round 314's tie re-roll, which ran only at simDepth 0 and stored in neither memo, left
+	 *  with round 351. */
 	private boolean upgradedMemoOn() {
 		return !PERF_NO_UPMEMO && suppressedMovesOn();
 	}
@@ -3207,7 +3204,7 @@ final class RaceAi {
 	 *  is suppressed), so the key it left pending is still the move's. */
 	private void recordUpgradedMove(final int i, final int turns, final int known, final boolean fromOld,
 			final Direction direction) {
-		if ((known == RaceAiMoveMemo.MISS || fromOld) && !movesMemoFrozen) // round 314: nor in a tie re-roll
+		if (known == RaceAiMoveMemo.MISS || fromOld)
 			storeUpgraded(direction);
 		if (known != RaceAiMoveMemo.MISS && RaceAiMoveMemo.move(known) != direction)
 			System.err.println("PERF-AWARE UPMEMO MISMATCH upgraded slot=" + i + " turns=" + turns
@@ -3777,24 +3774,15 @@ final class RaceAi {
 	 *  the rollout started at simDepth == placeKeyDepth. */
 	private static final long PLACE_KEY_STRIDE = VERDICT_PLACE_STRIDE;
 	/** Round 285: the forecast depth whose mover and relevant rival make their
-	 *  first move with the full policy (rounds 305, 314 and 328: the mover's first
-	 *  awareSelfMoves, the rival's first AI1_AWARE_RIVAL_MOVES; round 329: a second
+	 *  first move with the full policy (rounds 305 and 328: the mover's first
+	 *  AI1_AWARE_SELF_MOVES, the rival's first AI1_AWARE_RIVAL_MOVES; round 329: a second
 	 *  rival in contact plays AI1_AWARE_SECOND_MOVES, taken from those until round 331;
 	 *  round 330: a third in contact plays AI1_AWARE_THIRD_MOVES; round 334: every other
 	 *  live rival its first AI1_AWARE_OTHER_MOVES; all three one each until round 335); -1 for none. */
 	private int awareDepth = -1, awareRival = -1;
-	/** Round 314: the mover's continuation moves an aware forecast plays by its full
-	 *  policy -- AI1_AWARE_SELF_MOVES, or AI1_TIE_SELF_MOVES while the chooser's tie
-	 *  re-roll runs (tieRerollVerdict). */
-	private int awareSelfMoves = AI1_AWARE_SELF_MOVES;
-	/** Round 314: while a tie re-roll runs, the suppressed and the upgraded move memos
-	 *  serve their stored moves but store none (nor refresh old entries), so both are left
-	 *  exactly as the chooser's own rollouts left them. */
-	private boolean movesMemoFrozen;
 	/** Round 316: the forecast depth whose rollout ranks by projected place (-1: none); every
 	 *  chooser call sets it per landing beside placeKeyDepth -- to its rollouts' depth where it
-	 *  ranks by projected place (round 326: nested calls too), else -1 -- and puts it back, and so
-	 *  does round 314's tie re-roll of a top-level call (tieRerollVerdict). */
+	 *  ranks by projected place (round 326: nested calls too), else -1 -- and puts it back. */
 	private int ppDepth = -1;
 	/** Round 327: the running top-level decision began with exactly two live cars -- a duel, or the
 	 *  last two cars of a bigger field -- so its chooser forecasts, nested ones too, run
@@ -4143,9 +4131,8 @@ final class RaceAi {
 		}
 		// Round 285: in an aware forecast the mover's and the relevant rival's first
 		// moves use the full policy. Round 305: the mover's first AI1_AWARE_SELF_MOVES
-		// continuation moves do (eight since rounds 332-333). Round 314: AI1_TIE_SELF_MOVES of them in
-		// the chooser's tie re-roll (awareSelfMoves). Round 328: the rival's first AI1_AWARE_RIVAL_MOVES,
-		// in the tie re-roll too.
+		// continuation moves do (eight since rounds 332-333; one in round 314's tie re-roll, which left
+		// with round 351). Round 328: the rival's first AI1_AWARE_RIVAL_MOVES.
 		// Against the round-327 champion: duels -0.035 +- 0.005 places on random starts, -0.033 +-
 		// 0.005 held-out, -0.010 +- 0.005 computed; eight-car fields -0.060 +- 0.024 (seeds 1-10),
 		// +0.011 +- 0.022 (11-20), +0.016 +- 0.023 (21-30), +0.003 +- 0.020 computed, -0.006 +- 0.003
@@ -4165,14 +4152,13 @@ final class RaceAi {
 		// Eleven own moves read the same as eight with four cars (-0.002 +- 0.005) and lost in duels
 		// (+0.010 +- 0.003).
 		final boolean awareRollout = simDepth == awareDepth;
-		int awareSelfLeft = awareRollout ? awareSelfMoves : 0;
+		int awareSelfLeft = awareRollout ? AI1_AWARE_SELF_MOVES : 0;
 		int awareRivalLeft = awareRollout && awareRival >= 0 ? AI1_AWARE_RIVAL_MOVES : 0;
 		final int awareRivalIdx = awareRival;
 		// Round 329 (IR2 split): when another live rival is in two-cycle contact with the mover at the
 		// landing, the next-heaviest one (ChooserTraffic.relevantExcept, read here from the forecast's
 		// arrays, the landing's state) plays its first AI1_AWARE_SECOND_MOVES moves by its full policy
-		// (one until round 335; until round 331 the relevant rival one fewer). A tie re-roll has no
-		// second rival.
+		// (one until round 335; until round 331 the relevant rival one fewer).
 		// Against the round-328 champion: eight-car fields -0.037 +- 0.022 places (seeds 1-10), -0.044
 		// +- 0.023 (11-20), -0.024 +- 0.023 (21-30), -0.018 +- 0.022 computed, -0.001 +- 0.001
 		// scattered; four-car fields -0.016 +- 0.009, -0.011 +- 0.008 held-out; -0.053 +- 0.021 as a
@@ -4860,19 +4846,17 @@ final class RaceAi {
 	 *  places, saturating); round 259 found ranking by projected place and a
 	 *  wider vote both within noise of this. Round 292b: the pace landing the
 	 *  round-34 swap would take is rolled out too when the window left it out.
-	 *  Round 314: at a top-level decision with exactly two live cars, the landings
-	 *  that share the best live verdict exactly are forecast again with
-	 *  AI1_TIE_SELF_MOVES own moves by the full policy (tieRerollVerdict); the best
-	 *  verdict wins, and a further tie goes to the earliest in score order (since
-	 *  round 350: to the larger margin first, see below).
+	 *  Rounds 314 to 350: at a top-level decision with exactly two live cars, the landings
+	 *  that shared the best live verdict exactly were forecast again with one own move by
+	 *  the full policy, and the best of those verdicts won (the tie re-roll; round 351
+	 *  removed it, see below).
 	 *  Round 316: a top-level call with any number of live cars ranks its forecasts by
 	 *  projected place (ppPlaceKey) where a whole-race distance exists: rivals
 	 *  finished ahead, then rivals projected to finish ahead, then time -- round
 	 *  259's place ranker, which washed against that chooser, rebuilt on the
-	 *  rank-first key with round 309's rule (a forecast crash is no win); round
-	 *  314's re-roll of such a call ranks on the same key. Round 326: every call ranks
-	 *  so, nested ones too (aware's upgraded moves; true confirms until round 349). Round 327: a
-	 *  decision taken with two live cars forecasts AI1_CHOOSER_DUEL_ROUNDS (16) rounds
+	 *  rank-first key with round 309's rule (a forecast crash is no win). Round 326: every
+	 *  call ranks so, nested ones too (aware's upgraded moves; true confirms until round 349).
+	 *  Round 327: a decision taken with two live cars forecasts AI1_CHOOSER_DUEL_ROUNDS (16) rounds
 	 *  (chooserDuel, chooserRounds). Rounds 303-334 (aware): at a top-level call the forecast
 	 *  plays the mover's and the rivals' first moves by the full policy instead of the scorer
 	 *  (round 334: every live rival's; see the loop's note and simOutcomeCore). Round 348: where
@@ -4881,10 +4865,9 @@ final class RaceAi {
 	 *  ranks by projected place, landings whose verdicts are equal go to the larger margin
 	 *  (ppMargin), and only equal margins to the score's order; the round-34 pace swap still takes
 	 *  a pace landing the window held that ties the pick's verdict, by its map time (round 301a').
-	 *  Round 350: the margin is asked with two live cars too. A nested call then orders its equal
-	 *  forecasts by it; a top-level call keeps round 314's re-roll, and among the landings that
-	 *  share the re-roll's best live verdict the one whose first forecast left the larger margin
-	 *  wins, equal margins going to the score's order. */
+	 *  Round 350: the margin is asked with two live cars too. Round 351: round 314's re-roll is
+	 *  gone; a call with two live cars, top-level or nested, orders its equal forecasts by the
+	 *  margin where it ranks by projected place, equal margins going to the score's order. */
 	private Direction jointChooser(final int[] pos, final int[] vel, final int playerNum,
 			final Direction best, final double[] scoreByDir, final double bestScore,
 			final Direction pace) {
@@ -4930,8 +4913,8 @@ final class RaceAi {
 		// in four-car fields, -0.059 +- 0.022 in eight-car fields on random starts.
 		// Round 326: every chooser call ranks by projected place, nested ones too -- the full-policy
 		// moves inside a forecast (aware's upgraded moves; true confirms until round 349) rank on the key the cars they
-		// model use since round 316; their own forecasts still run without aware's upgraded moves and
-		// round 314's tie re-roll, which stay top-level. Against the round-316 champion: duels -0.051
+		// model use since round 316; their own forecasts still run without aware's upgraded moves, which
+		// stay top-level (as round 314's tie re-roll did until round 351). Against the round-316 champion: duels -0.051
 		// +- 0.008 places on random starts, -0.049 +- 0.008 held-out, -0.043 +- 0.007 computed;
 		// four-car fields -0.047 +- 0.010; eight-car fields -0.105 +- 0.024 on random starts, -0.113 +-
 		// 0.023 held-out, -0.104 +- 0.022 computed, -0.013 +- 0.003 scattered; -0.076 +- 0.019 (54
@@ -4971,17 +4954,33 @@ final class RaceAi {
 		// Round 350 (the owner, 2026-12-06: "1 promote"): the margin is asked with two live cars too: in a duel, in a
 		// larger field once it is down to two, and in a forecast whose board is down to two (the count is the board's
 		// that the call decides on). The count of live cars leaves the condition: a chooser call always has a live rival
-		// (the caller's gate, one within AI1_CHOOSER_MAXDIST cells). A nested call with two live cars has no re-roll and
-		// orders its equal forecasts in the loop below, as a small group does. A top-level call with two live cars keeps
-		// round 314's re-roll, which forecasts the landings that share the best verdict again and decides among them
-		// whatever the loop's order; among those that share the re-roll's best live verdict the one whose first forecast
-		// left the larger margin takes the pick (marginByCand), and equal margins keep the score's order.
+		// (the caller's gate, one within AI1_CHOOSER_MAXDIST cells). A call with two live cars orders its equal
+		// forecasts in the loop below, as a small group does. Until round 351 a top-level call with two live cars then
+		// ran round 314's re-roll, which forecast the landings that shared the best verdict again and decided among
+		// them whatever the loop's order, the larger margin of the first forecasts taking the re-roll's own ties.
 		// Arms 381 and 383 (candidate cars against rounds 348 and 349: the same races by digest), mirrored duels, 83
 		// courses. Three laps: -0.021 +- 0.005 places on random starts, -0.027 +- 0.005 held-out, -0.035 +- 0.005
 		// computed (arm 377's November races again) and, arm 383 alone, -0.0018 +- 0.0010 scattered. One lap: -0.016 +-
 		// 0.004, -0.017 +- 0.004 and -0.030 +- 0.005; on the 72 lap courses -0.008, -0.008 and -0.024, and -0.014,
 		// -0.019 and -0.030 at three laps. Most of it sits on Spiral, the Nurburgring and (three laps) Rand2; about 70
 		// of the 83 are tied. Three of 4,622 distinct four-car pairs change, all point-to-point; no eight-car race does.
+		// Round 351 (the owner, 2026-12-14: "remove it"): round 314's tie re-roll is gone. From round 314 a top-level
+		// decision with two live cars forecast the landings that shared the loop's best live verdict again, with one
+		// own move by the full policy where the loop's forecasts play eight (five until rounds 332-333), and took the
+		// best of those verdicts (since round 350 the larger loop margin among them). Now such a decision takes the
+		// loop's pick, as a nested call and a decision in a small group do: equal verdicts to the larger margin, equal
+		// margins to the score's order. A call that does not rank by projected place (the Nordschleife) asks no margin
+		// and keeps the score's order, as before round 314. The record is racing-memory.md, round 351.
+		// Arm 384 (candidate cars without the re-roll against round 350), mirrored duels, 83 courses, in places,
+		// negative where the cars without it are ahead. Three laps: -0.0042 +- 0.0036 on random starts, -0.0114 +-
+		// 0.0037 held-out, -0.0060 +- 0.0033 computed, +0.0006 +- 0.0010 scattered. One lap: -0.0060 +- 0.0036, -0.0133
+		// +- 0.0036 and -0.0048 +- 0.0033. On the 72 lap courses +0.0014, -0.0056, -0.0049 and +0.0007 at three laps
+		// and -0.0007, -0.0076 and -0.0035 at one: most of the all-course readings is one point-to-point course,
+		// Serpentine2. No four-car or eight-car race changed. Seat for seat the cars without it crash more often than round
+		// 350's on random starts (193 to 178), not on computed starts (180 to 182), nearly always when running second,
+		// where a crash costs no place; against the league's blind car the car without it is 0.0127 +- 0.0026 places ahead
+		// of the car with it (0.0065 by course). In the fleet, both cars without it, the car behind takes the one cell the
+		// Hungaroring's leader can reach and the leader crashes near move 61 in 31 of 40 duels. The re-roll showed no gain.
 		final boolean marginTie = ppOn
 				&& countRivalsWithinCheb(pos[0], pos[1], playerNum, AI1_MARGIN_RADIUS) <= AI1_MARGIN_NEAR;
 		long pickMargin = 0, bnbPickMargin = 0;
@@ -4997,15 +4996,7 @@ final class RaceAi {
 		long bnbPickVerdict = -1, bnbPaceVerdict = Long.MIN_VALUE;
 		if (PERF_BNB_STATS)
 			bnbCount(boundPot != null ? BNB_CALLS : BNB_OFF, 1L);
-		// Round 314: at a top-level decision with two live cars, keep each landing's verdict
-		// and forecast rival for the tie re-roll below; round 350: and its margin.
-		final boolean tieBreak = simDepth == 0 && !inScorerSim
-				&& liveRivalsRemaining(playerNum) == 1;
-		final long[] verdictByCand = tieBreak ? new long[cands.length] : null;
-		final int[] rivalByCand = tieBreak ? new int[cands.length] : null;
-		final long[] marginByCand = tieBreak ? new long[cands.length] : null; // round 350
-		for (int k = 0; k < cands.length; k++) {
-			final Direction d = cands[k];
+		for (final Direction d : cands) {
 			final int nvx = vel[0] + d.dx, nvy = vel[1] + d.dy;
 			final int nx = pos[0] + nvx, ny = pos[1] + nvy;
 			// A finish is already decided by the precedence rules above; a crossing
@@ -5033,8 +5024,6 @@ final class RaceAi {
 				if (boundSkip && !PERF_CHECK) {
 					if (d == pace)
 						paceVerdict = -1;
-					if (tieBreak) // round 314: dead, so never tied with the pick
-						verdictByCand[k] = -1;
 					continue;
 				}
 			}
@@ -5063,8 +5052,6 @@ final class RaceAi {
 				awareRival = relevantRival(playerNum, pos, nx, ny, nvx, nvy);
 			} else
 				awareDepth = -1;
-			if (tieBreak)
-				rivalByCand[k] = awareRival;
 			// Round 281: every live rival plays its scorer in this rollout, at any
 			// distance -- not only the three nearest within AI1_SCORER_NEAR, the rest
 			// by the smom proxy (-0.172 places on held-out seeds, CPU 1.32x).
@@ -5090,10 +5077,6 @@ final class RaceAi {
 			awareDepth = outerAwareDepth;
 			awareRival = outerAwareRival;
 			final long verdict = outcome >= 0 && key >= 0 ? key : outcome;
-			if (tieBreak) {
-				verdictByCand[k] = verdict;
-				marginByCand[k] = margin; // round 350
-			}
 			// perf_bnb: the pruned loop's verdict (dead where the rollout passed the cutoff;
 			// outside check mode it stopped there and is dead already), with the stats and
 			// check mode's verification of every bound against the verdict.
@@ -5131,113 +5114,11 @@ final class RaceAi {
 						+ " pos=(" + pos[0] + "," + pos[1] + ") vel=(" + vel[0] + "," + vel[1] + ") pick="
 						+ pick + " bnb=" + bnbPick + " judged=" + judged + " bnbJudged=" + bnbJudged);
 		}
-		// Round 314: a robustness tie-break when only two cars are live. When two or more landings
-		// share the best live verdict exactly, re-roll exactly those with AI1_TIE_SELF_MOVES own moves
-		// by the full policy and take the one that forecast ranks best, place first; a tie there too
-		// goes to the first of them in score order. Dead ties are not re-rolled. Every tied landing has
-		// the pick's verdict, so pickVerdict -- and with it the pace judgement below, unchanged -- is
-		// the loop's. perf_bnb pruned no tied landing: a pruned landing's full verdict is dead or
-		// strictly above its cutoff, a live incumbent's verdict, which pickVerdict can only equal or
-		// undercut. Against the round-310 champion it read in duels -0.014 +- 0.003 places on random
-		// starts, -0.015 +- 0.003 held-out and -0.012 +- 0.003 computed, and +0.000 in eight-car fields
-		// (84 of 84 boards tied), on scattered starts and in four-car fields; +0.000 +- 0.000 (84/84
-		// tracks tied) as a lone entrant. With any number of live cars it lost (+0.049 +- 0.017 in
-		// eight-car fields): the shallow judge is good only for the ties of a two-car race.
-		// Round 350: among the landings that share the re-roll's best live verdict, the one whose first forecast (the
-		// loop's) left the larger margin wins, and equal margins go to the first in score order; a re-roll whose
-		// forecasts all die keeps the first in score order, as before. Here marginTie is ppOn (the one live rival
-		// cannot exceed AI1_MARGIN_NEAR): a call that does not rank by projected place keeps round 314's order.
-		if (tieBreak && pickVerdict >= 0) {
-			int tied = 0;
-			for (int k = 0; k < cands.length; k++)
-				if (verdictByCand[k] == pickVerdict)
-					tied++;
-			if (tied >= 2) {
-				final long loopKey = placeKey;
-				Direction tiePick = null;
-				long tiePickVerdict = -1;
-				long tiePickMargin = 0; // round 350
-				for (int k = 0; k < cands.length; k++) {
-					if (verdictByCand[k] != pickVerdict)
-						continue;
-					final Direction d = cands[k];
-					// Round 316: under ppOn the landings tied on projected place; the re-roll ranks on it.
-					final long verdict = tieRerollVerdict(pos, vel, playerNum, d, rivalByCand[k], ppOn);
-					if (PP_DEBUG && ppOn)
-						System.err.println("AIDBG PP TIE p=" + playerNum + " turn=" + game.turnCount() + " d=" + d
-								+ " pp=" + verdict + " ctrl=" + (verdict >= 0 && ppControlKey >= 0 ? ppControlKey : verdict));
-					if (tiePick == null || verdict >= 0 && (tiePickVerdict < 0 || verdict < tiePickVerdict
-							|| marginTie && verdict == tiePickVerdict && marginByCand[k] > tiePickMargin)) { // round 350
-						tiePick = d;
-						tiePickVerdict = verdict;
-						tiePickMargin = marginByCand[k];
-					}
-				}
-				placeKey = loopKey;
-				pick = tiePick;
-			}
-		}
 		// Round 301a', the rank-first rule (the owner, 2026-10-06): a pace landing the
 		// window held and the faithful world ranked strictly worse than the pick is
 		// refused too; only an exact tie still goes to the swap's map time.
 		chooserJudgedPace = addPace || paceInSet && paceVerdict != pickVerdict;
 		return pick == null ? best : pick;
-	}
-
-	/** Round 314: the chooser's forecast of one tied landing again, with AI1_TIE_SELF_MOVES own
-	 *  moves by the full policy instead of AI1_AWARE_SELF_MOVES. Otherwise
-	 *  the same forecast: chooserRounds() rounds, every live rival by its scorer, the relevant
-	 *  rival the chooser recorded for this landing playing its first AI1_AWARE_RIVAL_MOVES moves
-	 *  by its full policy (round 328; with two live cars there is no second or third rival,
-	 *  rounds 329 and 330, and round 334 gives the one rival AI1_AWARE_OTHER_MOVES (one until
-	 *  round 335) when the chooser recorded none), round 309's rule (simDepth == placeKeyDepth)
-	 *  and the rank-first verdict. Both move memos serve the moves they hold and store none: an
-	 *  upgraded move does not depend on the forecast's depth (awareSelfMoves is read only by
-	 *  this depth's own rollout), so the memos stay exact and later decisions meet them as the
-	 *  chooser's own rollouts left them. The caller puts placeKey back. The forecast runs in
-	 *  full: it carries no branch-and-bound cutoff (perf_bnb). Round 316: ppOn is the calling
-	 *  chooser's gate. When it holds, the loop ranked and tied its landings by projected place,
-	 *  and so does this forecast (ppDepth, set beside placeKeyDepth and put back); a call
-	 *  without it sets -1, which ppDepth already is at a top-level decision. */
-	private long tieRerollVerdict(final int[] pos, final int[] vel, final int playerNum,
-			final Direction d, final int rival, final boolean ppOn) {
-		final int nvx = vel[0] + d.dx, nvy = vel[1] + d.dy;
-		final int nx = pos[0] + nvx, ny = pos[1] + nvy;
-		final int outerKeyDepth = placeKeyDepth;
-		final int outerPpDepth = ppDepth; // round 316
-		final int outerAwareDepth = awareDepth, outerAwareRival = awareRival;
-		final int outerSelfMoves = awareSelfMoves;
-		final boolean outerFrozen = movesMemoFrozen;
-		placeKeyDepth = simDepth + 1;
-		placeKey = -1;
-		ppDepth = ppOn ? simDepth + 1 : -1; // round 316: the key the loop tied these landings on
-		if (ppOn)
-			ppControlKey = -1; // debug only: a rollout that writes no key leaves none behind
-		awareDepth = simDepth + 1;
-		awareRival = rival;
-		awareSelfMoves = AI1_TIE_SELF_MOVES;
-		movesMemoFrozen = true;
-		allScorerRolloutDepth = simDepth + 1;
-		// perf_bnb: no bound. simOutcomeCore takes bnbPot at simDepth == placeKeyDepth; the main
-		// loop's finally already left the no-bound values, which are set again here so that no
-		// cutoff of the main loop's (a verdict of the deeper forecast) can reach this one.
-		bnbPot = null;
-		bnbCutoff = Long.MAX_VALUE;
-		final int outcome;
-		try {
-			outcome = simOutcome(nx, ny, nvx, nvy, playerNum, chooserRounds(),
-					true, true, true, true, true, AI1_SCORER_MAXRIVALS, null);
-		} finally {
-			allScorerRolloutDepth = -1;
-			movesMemoFrozen = outerFrozen;
-			awareSelfMoves = outerSelfMoves;
-			awareRival = outerAwareRival;
-			awareDepth = outerAwareDepth;
-			ppDepth = outerPpDepth; // round 316
-			placeKeyDepth = outerKeyDepth;
-		}
-		final long key = placeKey;
-		return outcome >= 0 && key >= 0 ? key : outcome;
 	}
 
 	/** Round 292b: did the last chooser call roll out a pace landing it added
@@ -5276,12 +5157,10 @@ final class RaceAi {
 	 *  AI1_CHOOSER_ROUNDS rounds a rollout, round 327's sixteen-round decisions too; in check mode the cuts and
 	 *  stops it counts are the ones the pruned loop would make). Under PERF_CHECK every
 	 *  landing is rolled in full: every bound is checked against the verdict it bounds and
-	 *  the pruned loop's pick against the real one (PERF-AWARE BNB MISMATCH). Round 314's
-	 *  tie re-roll reads the tied landings' full verdicts (a skipped landing is recorded
-	 *  dead) and runs its own forecasts without a bound. Round 316: a projected-place
-	 *  verdict is at least the round-270/274 key of the same rollout, path by path (n >= 1
-	 *  strides per finished rival, the same time part; a classification a crashed rival's
-	 *  projection reopens needs a rival's finish and n >= 2), so the bound still bounds
+	 *  the pruned loop's pick against the real one (PERF-AWARE BNB MISMATCH). Round 316: a
+	 *  projected-place verdict is at least the round-270/274 key of the same rollout, path by
+	 *  path (n >= 1 strides per finished rival, the same time part; a classification a crashed
+	 *  rival's projection reopens needs a rival's finish and n >= 2), so the bound still bounds
 	 *  it from below and the strict cutoffs keep every tie; the cutoff, a projected-place
 	 *  verdict, only prunes less -- at any depth (round 326's nested calls). */
 	private static final boolean PERF_NO_BNB = Boolean.getBoolean("ai.perf.noBnb");

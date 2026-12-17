@@ -1,5 +1,446 @@
 # racing-memory.md — full working state for continuing the AI campaign
 
+## Round 351 promoted (2026-12-17): round 314's tie re-roll leaves the code
+
+A deletion, on measurement. Since round 314 a real decision taken with two live cars forecast its tied landings a
+second time, more shallowly, and the better of those forecasts took the pick. Since round 350 the margin orders such
+ties in the chooser's loop, and round 350's specimen scan had found the re-roll alone deciding nothing in 361 of the
+363 decisions the margin changed. The owner was told on 2026-12-08 that the league's hunter without the re-roll had
+read level with round 350 in duels, with the proposal to measure the re-roll's removal, and answered on 2026-12-12:
+"measure the removal arm". Arm 384 takes the re-roll from a candidate car and races it against round 350. In none of
+the fourteen screens are the cars without it behind by more than 0.6 standard errors. In duels on random and computed
+starts they finish 0.004 to 0.013 places ahead on all 83 courses, about three quarters of that on one point-to-point
+course, and between 0.001 behind and 0.008 ahead on the 72 lap courses; on scattered starts they are level (0.0006
+behind); no four-car or eight-car race changes at all. Against the league's blind car, an opponent that crashes, the
+car without the re-roll is 0.013 places ahead of the car with it and crashes less (wave 0408, a description). On the
+criterion written before the wave the re-roll shows no gain on round 350's code. The owner was given these readings
+with the question whether to remove it, and answered on 2026-12-14: "Racing: remove it, run on aws." Only
+src/tr/logic/RaceAi.java changes in the engine (the browser build copies it byte for byte): 175 lines leave and 54
+enter, RaceAi.java 7,002 to 6,881 lines. With every car on the round's code the fleet's four-car and eight-car races
+are round 350's, all 4,200, and its duels crash about as often as round 350's (376 times against 388). The fleet also
+shows what no mirrored screen could: on one course, the Hungaroring, the car behind takes the one cell that a leader
+without the re-roll can still reach, and the leader crashes, in 31 of the 40 duels on random and computed starts,
+where round 350's leader, with the same car behind it, wins as the one left running. That changes no place reading
+and was no part of the criterion; it is told under the fleet, and it was reported for the owner on 2026-12-17, before
+the landing.
+
+**What leaves** (E:/tmp-claude/p351/promote351.py on master 54e7426; the code that commit 0dc1cb5 brought, with what
+later rounds added to it):
+
+- The re-roll. At a top-level decision with exactly two live cars, when two or more landings shared the loop's best
+  live verdict, exactly those were forecast again (tieRerollVerdict) with one continuation move of the mover's by its
+  full policy where the loop's forecasts play eight, the move memos frozen and no branch-and-bound cutoff; the best
+  of those verdicts took the pick, and since round 350 the larger margin of the loop's forecast decided among the
+  re-roll's best. The block after the loop (46 lines), the forecast (56 lines) and the constant AI1_TIE_SELF_MOVES
+  go.
+- What the loop kept for it: each landing's verdict, forecast rival and margin (tieBreak, verdictByCand, rivalByCand,
+  marginByCand). The loop iterates its landings directly again, as before round 314.
+- Two fields that only the re-roll wrote: awareSelfMoves, the mover's own full-policy moves in an aware forecast,
+  which is the constant AI1_AWARE_SELF_MOVES again, and movesMemoFrozen, whose three tests in the suppressed and the
+  upgraded move memos return to their form before round 314.
+
+What a decision with two live cars does now: it takes the loop's pick, as a nested call and a decision in a small
+group already did. Equal verdicts go to the larger margin where the call ranks by projected place (every course but
+the Nordschleife), and equal margins to the first landing in score order. On the Nordschleife, whose chooser asks no
+margin, a two-car tie goes to the score's order alone, as before round 314. Round 350's rule is untouched: it is the
+margin, and it now orders a top-level duel's ties in the loop where it had ordered the re-roll's. The
+branch-and-bound and check mode's twin loop sit in the loop and are untouched. Ten comment lines still name the
+re-roll, each as history.
+
+**The arm.** On round 350's code the re-roll runs at a real decision with two live cars, as described above. Arm 384
+(E:/tmp-claude/p351/arm384_noreroll.py on master 54e7426, jar a384 8d5edeec) adds one condition, `&&
+!candidate(playerNum)`: a candidate's chooser runs no re-roll, so its decision with two live cars takes the loop's
+pick, equal verdicts to the larger margin and equal margins to the score's order, exactly as a nested call does. On
+the Nordschleife, whose chooser does not rank by projected place and asks no margin, that is the score's order alone,
+as before round 314. The re-roll runs only at real decisions, so no forecast ever modelled it and the arm changes a
+candidate's real moves only. Against the champion's classes one method differs, jointChooser (898 to 902 listing
+lines); no member is added or gone. With no candidate named the jar races as p350f 1718a54d in 33 races (8 of the
+verify set, 25 identity races with eight, four and two cars on random, computed and scattered starts, the
+Nordschleife among them); in check mode, with every slot a candidate, it printed no PERF-AWARE line in six races. As
+a second implementation the league build's hunter without the re-roll (league350.py, wave 0406) is this arm wherever
+its own pick does not act: a candidate in slot 1 of the three-lap duels Hungaroring s13 and Serpentine2 s1 raced that
+hunter's races, digest for digest.
+
+**The measurement (wave 0407, 2026-12-12).** The fourteen shapes of round 350's wave on the 83 courses (72 lap
+courses, 11 point-to-point; the Nordschleife apart), against round 350, 45,650 races, and three Nordschleife-alone
+duel screens of 40 races each. The candidates are the cars WITHOUT the re-roll; places are candidate minus champion,
+errors corrected for repeated races with the error by course in brackets (boards favouring candidate / champion /
+tied; crashes candidate:champion; mirrored pairs whose two races differ, or seat races that differ from the
+all-champion race):
+
+| Screen | a384, all 83 courses | the 72 lap courses | crashes | races the removal changes |
+|---|---|---|---|---|
+| Duels, three laps, random starts, seeds 1-20 | -0.0042 +- 0.0036 [0.0071] (5/9/69) | +0.0014 +- 0.0029 [0.0037] | 193:174 | 750 of 1,660 pairs |
+| Duels, three laps, random starts, seeds 21-40 | -0.0114 +- 0.0037 [0.0076] (10/6/67) | -0.0056 +- 0.0033 [0.0043] | 202:180 | 744 of 1,660 |
+| Duels, three laps, computed starts, seeds 1-20 | -0.0060 +- 0.0033 [0.0065] (7/4/72) | -0.0049 +- 0.0025 [0.0034] | 180:164 | 642 of 1,660 |
+| Duels, three laps, scattered starts, seeds 1-20 | +0.0006 +- 0.0010 [0.0010] (1/2/80) | +0.0007 +- 0.0012 [0.0012] | 32:27 | 33 of 1,660 |
+| Duels, one lap, random starts, seeds 1-20 | -0.0060 +- 0.0036 [0.0069] (5/7/71) | -0.0007 +- 0.0030 [0.0034] | 154:149 | 690 of 1,660 |
+| Duels, one lap, random starts, seeds 21-40 | -0.0133 +- 0.0036 [0.0074] (10/4/69) | -0.0076 +- 0.0032 [0.0039] | 137:132 | 681 of 1,660 |
+| Duels, one lap, computed starts, seeds 1-20 | -0.0048 +- 0.0033 [0.0065] (6/5/72) | -0.0035 +- 0.0025 [0.0035] | 140:127 | 579 of 1,660 |
+| 4 cars, three laps, random starts, seeds 1-20 | +0.0000 (0/0/83) | +0.0000 | 7:7 | 0 of 1,660 |
+| 4 cars, one lap, random starts, seeds 1-20 | +0.0000 (0/0/83) | +0.0000 | 7:7 | 0 of 1,660 |
+| 4 cars, one lap, computed starts, seeds 1-20 | +0.0000 (0/0/83) | +0.0000 | 16:16 | 0 of 1,660 |
+| 8 cars, three laps, random starts, seeds 1-10 | +0.0000 (0/0/83) | +0.0000 | 32:32 | 0 of 830 |
+| 8 cars, one lap, random starts, seeds 1-10 | +0.0000 (0/0/83) | +0.0000 | 23:23 | 0 of 830 |
+| Lone candidate in a duel, three laps, random starts, seeds 1-20 | -0.0021 +- 0.0018 [0.0035] (5/9/69) | +0.0007 +- 0.0015 [0.0018] | 193 against 178 | 827 of 3,320 seat races |
+| Lone candidate among three champions, three laps, random starts, seeds 1-10 | +0.0000 (0/0/83) | +0.0000 | 5 against 5 | 0 of 3,320 seat races |
+
+What is new and what is not. Seeds 1-5 of the first row were in effect known when the criterion was written: 765 of
+their 830 races are the league hunter's races of wave 0406, the other 65 change no pair's outcome, and they read as
+that screen did (-0.0072 +- 0.0080, on the lap courses +0.0000 +- 0.0068); seeds 6-20 alone read -0.0032 +- 0.0039
+and +0.0019 +- 0.0032. The lone check in duels holds no race of its own: its seat races are the first row's 3,320
+races and its all-champion duels are round 350's fleet duels, digest for digest, so it reads half the first row by
+construction. The 3,320 four-car and 1,660 eight-car races at three laps are round 350's fleet races, every one. Each
+one-lap duel screen repeats its three-lap screen's 220 point-to-point pairs and 67, 58 and 59 lap-course pairs that a
+crash ends before a lap is done. Of the 11,620 duel pairs raced 9,402 are distinct by digest, and 3,361 of those
+differ in their two races.
+
+**What the removal changes.** Nothing outside duels. No pair of the 6,640 four-car and eight-car pairs differs (6,172
+distinct by digest) and no seat race of the lone check among three champions: with the fields measured, the last two
+live cars of a larger race never meet a tie that the re-roll would have decided otherwise. In duels it changes many
+races and few results. 827 of the first screen's 3,320 races differ from the all-champion duel, 184 with the car in
+slot 1 and 643 with it in slot 2, and the seat still decides nearly every pair: the car without the re-roll wins both
+races of a pair 21, 28, 19 and 1 times in the four three-lap screens and loses both 14, 9, 9 and 2 times (at one lap
+23, 29 and 18 against 13, 7 and 10). Pooled, the three-lap duels on random starts (seeds 1-40) read -0.0078 +- 0.0026
+[0.0071] on all 83 courses and -0.0021 +- 0.0023 [0.0034] on the lap courses; all seven duel screens -0.0065 +-
+0.0016 [0.0056] and -0.0029 +- 0.0011 [0.0025].
+
+Most of the reading on all 83 courses is one course's: of the net 76 pairs for the cars without the re-roll (pairs
+won from both seats less pairs lost from both, the six screens on random and computed starts) Serpentine2 holds 58.
+On Serpentine2, point-to-point, the champion's first car finishes on its 177th move with the second one move short;
+without the re-roll the second car finishes on its 177th move and the champion ahead of it has made 177 without
+finishing. It wins both races of 10, 11 and 8 of the 20 pairs on random, held-out and computed starts and loses both
+in none (-0.500, -0.550, -0.400). Without that course the three-lap duels on random starts read -0.0015 +- 0.0022
+[0.0032]. Silverstone shows the same turn in 4, 2 and 4 of 20 pairs; against the removal stand Spiral (both races
+lost in 2, 1 and 5 of 20, both won in 1 on the held-out seeds), Lobe4 (2 and 2 of 20 on random starts at three laps;
+level at one lap, 2 and 1 lost against 2 and 1 won) and Monza (one pair each on random and held-out seeds at three
+laps). Round 314 had found its gain on the Hungaroring: there 17, 16 and 16 of the 20 pairs still differ and every
+one is decided by the seat. By course no screen is beyond two errors either way (the largest, one-lap duels on seeds
+21-40 on the lap courses, 1.95); by track-seed two screens are, both on seeds 21-40 (3.1 and 3.7 errors on all
+courses, 2.4 on the lap courses at one lap).
+
+Whether the cars without the re-roll crash more often needs the same seat as its reference: round 350's car in that
+seat of the all-champion duel (round 350's fleet, seeds 1-20; the held-out seeds and the one-lap screens have no such
+reference). On random starts they do, 193 crashes against 178, 53 new ones and 38 avoided; on computed starts they do
+not, 180 against 182, 43 new and 45 avoided; on scattered starts 32 against 28, four new and none avoided. A new
+crash is nearly always a car running second that crashes early where round 350's second car follows the winner home:
+on Hybrid12 18 against 2 and 20 against 5 (random, computed), on the Hungaroring 17 against 1 and 18 against 2 (the
+race ends near move 63 instead of 333), on Spielberg 8 against 1 on random starts. The other way go Monza (10 against
+15 and 0 against 18), Circle (2 against 8 and 2 against 12), Fractal3 (1 against 3 and 6 against 12) and, on random
+starts, Fractal4 (2 against 8). Second of two is last either way, so the place does not see most of it: of the 96 new
+crashes on random and computed starts 92 stand where round 350's car had finished second, and the 4 where it had won,
+all on random starts, are in the reading (4 of the 14 seat races the car loses against the all-champion duel); of the
+four on scattered starts one, Monza s4, stands where it had won. The table's crash column counts something else, the
+candidates against their opponents in the same races, and the opponents change too: round 350's car crashes less
+often beside a car without the re-roll than beside its own kind (174 against 178 on random starts, 164 against 182 on
+computed starts). Interlagos is all of that kind: the car without the re-roll crashes there exactly as round 350's
+does in its seat (11 and 18 times), and the car behind it crashes 8 times against 11 and never against 18. Round
+314's entry counted as the table does and had the same sign: its candidates, the cars with the re-roll, crashed less
+than their opponents in duels (238:307).
+
+**The Nordschleife alone** (description; 20 pairs a screen). Its chooser asks no margin, so there the removal returns
+equal forecasts to the score's order. 20, 20 and 15 of the 20 pairs differ in their moves at three laps on random and
+computed starts and at one lap, and at three laps all 80 races differ from round 350's own duel of the same seed; yet
+the same seat wins both races of every one of the 60 pairs, at three laps it is the all-champion duel's winner in the
+all-champion duel's number of moves, and one champion car crashes at one lap.
+
+**Against an opponent that makes mistakes (wave 0408, 2026-12-13; a description that enters the criterion nowhere).**
+Most of the new crashes above cost no place against round 350's own cars, whose car ahead does not crash; against an
+opponent that does, a crashed car could not inherit the win. So the sparring league's blind car (the single-player
+optimum among the legal moves, predicting nobody) raced round 350's car with the re-roll and without it: mirrored
+duels, three laps, random starts, seeds 1-20, 83 courses, 3,320 races each, on the scratch build lg351 0473d483
+(league350.py and league_switch.py on master 54e7426; its switch RACING_NOREROLL=1 takes the re-roll from every car).
+With the switch off and no league car the build raced as p350f (6 races), with it on as arm 384's jar with every slot
+a candidate (9 races), and its blind car with the switch off raced the league build lg350's races (5 duels). The two
+screens are compared race by race, the unit a track-seed: the place of round 350's car without the re-roll minus its
+place with it reads -0.0127 +- 0.0026 [0.0065 by course] on all 83 courses (16 courses for the car without the
+re-roll, 4 against, 63 level) and -0.0139 +- 0.0030 [0.0075] on the 72 lap courses (14, 4 and 54). It wins 2,373 of
+the 3,320 races where the car with the re-roll wins 2,331, and it crashes once where that car crashes five times
+(four of them on Hybrid4 at move 17): the caveat does not appear against this opponent. The blind car crashes 1,145
+times in each screen, in 22 races of each that it survives in the other.
+
+827 of the 3,320 races differ and 72 change the place of round 350's car, 57 for the car without the re-roll and 15
+against it; all but three of them have the blind car moving first (round 350's car wins 1,578 and 1,577 of its 1,660
+races from slot 1 and 753 and 796 from slot 2). 54 of the 57 gains are finishes that turn with no crash in either
+race: on Hybrid7 the blind car finishes on move 312 with round 350's car one move short, and without the re-roll the
+car finishes on its 312th move while the blind car has made 312 without finishing -- wave 0407's Serpentine2 again;
+on Weave4 the blind car finishes on move 463 with the car one move short, and without the re-roll the car finishes on
+its 464th while the blind car has made 464 without finishing. Weave4 (13 of 20 seeds), Hybrid7 (11) and Hybrid12 (8)
+carry 32 of the net 42 races; without those three courses the reading is -0.0031 +- 0.0021 [0.0036]. Against the
+removal stands Lobe2 (+0.225): in 9 of its 40 races the blind car crashes near move 48 against the car with the
+re-roll and survives to win against the car without it. Without Lobe2 the reading is -0.0155 +- 0.0025 [0.0059], and
+leaving out any one course it stays between -0.0155 and -0.0088.
+
+The terms were written before the screens ran (2026-12-13 18:25 UTC): had the car without the re-roll been behind by
+more than two corrected errors on either cut, the re-roll would earn places against an opponent that makes mistakes
+and keeping it (or first curing the crash) would be the recommendation. It is ahead on both, by 4.9 and 4.7 errors by
+track-seed and by 1.94 and 1.85 by course; one finish repeats over a course's seeds, so the error by course is the
+one to read, and it stays under two. The caveat is priced at nothing here too. One opponent and one shape: a crude
+car, random starts, three laps. The switch also reaches the blind car itself, which takes the champion's decision
+when no legal landing of its own can still finish (0.3 percent of its decisions, a car already lost).
+
+**The criterion** was written before any result (2026-12-12 13:00 UTC), with seeds 1-5 of the first screen named as
+known. (a) The re-roll shows a gain, and no removal is proposed, if the cars without it are behind round 350's by
+more than two corrected errors in any of the fourteen screens, on the lap courses or on all 83: none is; the readings
+on the champions' side are the scattered duels (+0.0006 and +0.0007, 0.6 errors: one pair for the candidates, two
+against) and the lap courses of the first row (+0.0014, 0.5 errors). (b) Then the re-roll shows no gain on round
+350's code and its removal is a simplification for the owner to decide; promoting it needs his go and its own
+package. (c) The removal counts as a measured gain itself only if the three-lap duels on random starts are ahead on
+the lap courses by more than two errors on seeds 1-20 and on seeds 21-40: they read +0.0014 +- 0.0029 and -0.0056 +-
+0.0033, so it does not. (d) The Nordschleife screens are description. Fourteen screens in two cuts are many chances
+for one excursion beyond two errors where nothing is there; (a) was to be applied as written all the same, because it
+errs toward keeping what is in the code; nothing came near it. What wave 0407 does not show: anything about an
+opponent other than round 350 (wave 0408 adds one, as description), and every-car-without-it fields beyond the
+twenty-two check races (sixteen with eight and four cars, all round 350's races; six duels, three of which differ).
+
+**The package's criterion** was written before any result of the promotion's wave (wave 0409, 2026-12-15 14:30 UTC).
+No new screen is raced: the champion is still round 350, and the promoted jar must be the arm with every slot a
+candidate, so the measurement above is the round's. The package is clean if (a) every identity set and every
+check-mode set reads OK with no PERF-AWARE line; (b) all seven slices of the fleet end at their 84 markers with no
+race unusable and no slice failed (totals and the comparison with round 350's fleet describe and never veto); (c) the
+corpus ends with every golden and every pin passing, an outcome that moved re-frozen from measurement with the
+round's note and a decision specimen that moved shown again by a print build and a twin, never re-frozen; (d) the box
+verify, the Java suite and the browser engine pass on the final tree; (e) an independent code review finds no
+behavioural defect and an independent reader recomputes this entry's numbers, their findings applied or answered
+before the landing. Four hold as written and one with a second run. (a) fails as it was written, "every PROMO line of
+promo351id.txt reads OK": that file holds one set that reads FAILED, a run of the arm's own JVM that left no log;
+raced again whole, the set reads OK, and with it every set does (told under the promoted jar). The owner was told of
+the failed run and of the second run on 2026-12-15, before the round went on. (b) Seven of seven slices at their
+first attempt, 84 markers each, no race unusable. (c) Nothing in the corpus moved. (d) and (e) as told below.
+
+**The promoted jar** (p351t 61091d9d; master 54e7426 with E:/tmp-claude/p351/promote351.py, exact-text edits that
+assert what they replace). javap, line tables and constant-pool indices aside: RaceAi has 492 members where the
+champion's has 496. One method is gone, tieRerollVerdict, and three fields, AI1_TIE_SELF_MOVES, awareSelfMoves and
+movesMemoFrozen; none is added; six members differ, the constructor (a field's initial value), scorerMoveOverState,
+recordSuppressedMove, recordUpgradedMove, simOutcomeCore and jointChooser (its listing shrinks from 898 lines to
+709); no other of the 84 classes differs. Against the arm's classes the same members are gone and the same six
+differ. On the box it races exactly as the arm with every slot a candidate in 65 runs: at three laps duels on random
+(12), held-out (6), computed (6) and scattered (4) starts, the Nordschleife in the first and the third set, 4 cars on
+random (6) and computed (3) starts and 8 cars on random (6), computed (3) and scattered (2) starts; at one lap duels
+on random (6) and computed (3) starts, 4 cars on random (3) and computed (2) starts and 8 cars on random starts (3).
+One of the fourteen sets needed a second run. In the first run of the computed-start duels the arm's own JVM ended
+without a log and without a word on stderr in the set's sixth race, Serpentine2 s2 (2026-12-15 15:37 UTC; the box's
+journal noted memory pressure in that second, and its swap stood nearly full, 1.3 to 2.0 GB of 10 free at the
+governor's two beats around it, beside another workflow's jobs; the kernel killed nothing), so the set read FAILED
+where the criterion asks for OK. That run of the arm repeated by hand gave the promoted jar's digest, and the set was
+raced again whole: six of six identical. So every set reads OK, thirteen in the first run and the fourteenth in its
+second. By digest the 65 runs are 58 distinct races: the Nordschleife s1 duel is one race on random and on computed
+starts, five one-lap runs are a point-to-point race of the three-lap sets again (Hairpin s1, Serpentine2 s1, Slalom
+s13 and s17, Chicane s7), and the Hungaroring s13 duel is one race at either length (a crash ends it before a lap is
+done). Its CPU is the arm's: 0.92x to 1.03x by set, 1.01x for the set raced again, 0.98x over the 65. Check mode
+printed no PERF-AWARE line in eleven races, each identical to the arm's and each a race of the identity sets: four
+three-lap duels on random starts, the Nordschleife among them, two on computed starts, two one-lap duels on random
+starts, two four-car races and one eight-car race. Against the champion with no candidate (description): of 24 runs
+12 are the champion's race and 12 are another: six of eight three-lap duels on random starts (Serpentine2 s1,
+Hungaroring s13, Hybrid12 s1, Silverstone s1, Monaco s9 and Monza s1; Interlagos s1 and Hairpin s1 are the
+champion's), three of four on computed starts (Interlagos s10, Hybrid12 s1 and Monza s1), three of four one-lap duels
+(Serpentine2 s1, Hungaroring s13 and Monza s1), none of four four-car races and none of four eight-car races.
+Serpentine2 s1 and Hairpin s1, point-to-point, stand in the three-lap set and again in the one-lap set: 22 distinct
+comparisons, 11 the champion's race and 11 another.
+
+**The field with every car on round 351's code** (three laps; the champion's own fleet raced again with the promoted
+jar on its seven slices and profiles, the profiles compared byte for byte; field totals describe and never veto).
+With four and with eight cars every race is the champion's field race, by the digest of the move lines: 1,680 with
+four cars on random starts (84 courses, the Nordschleife among them, seeds 1-20) and 840 each with eight cars on
+random, computed and scattered starts (seeds 1-10), 4,200 races. The totals over the 73 lap courses are therefore
+round 350's to the move: 1,460 races with 6 crashes and 1,745,177 moves, 730 with 31 and 1,751,464, 730 with 46 and
+1,744,569, and 730 with 6 and 1,421,416. The three duel slices, 1,680 races each (84 courses, seeds 1-20), against
+round 350's fleet duels:
+
+| Duels, both cars on one code | Races that differ | Another winner | Same winner, the loser crashes under round 350 only | Same winner, the loser crashes under round 351 only | Crashes, round 351 : round 350 | On the 73 lap courses: crashes | On the 73 lap courses: moves |
+|---|---|---|---|---|---|---|---|
+| Random starts | 770 of 1,680 | 48 | 38 | 31 | 185 : 178 | 178 : 172 | 801,609 : 808,438 |
+| Computed starts | 662 of 1,680 | 36 | 63 | 25 | 160 : 182 | 159 : 182 | 815,000 : 804,323 |
+| Scattered starts | 34 of 1,680 | 4 | 0 | 3 | 31 : 28 | 29 : 26 | 661,980 : 663,309 |
+
+In the other differing races (653, 538 and 27) both cars keep their places and their fates and the moves differ. On
+the screens' 83 courses the races that differ are exactly the track-seeds whose mirrored pair differs in the arm's
+screen of the same starts (750, 642 and 33); the Nordschleife adds 20, 20 and 1 of its 20 duels, and in every one of
+them each car keeps its place, its number of moves and its fate. Every slice finished at its first attempt with no
+race unusable.
+
+Two cars without the re-roll crash about as often as two of round 350's: a little more on random starts, less on
+computed starts, 376 times against 388 over the three slices. Up go Hybrid12 (18 against 2 on random starts, 20
+against 5 on computed starts), the Hungaroring (16 against 1, 18 against 2) and, on random starts, Spielberg (8
+against 1); down go Interlagos (8 against 11, 0 against 18), Monza (9 against 15, 0 against 18), Circle (2 against 8,
+2 against 12), Fractal3 (1 against 3, 6 against 12) and, on random starts, Fractal4 (2 against 8). A crash that round
+350's race does not have takes round 350's loser in 31, 25 and 3 races and round 350's winner in 17 and 16, all but
+two of those on the Hungaroring (Hybrid1 s13 and Rand16 s10); in two more races, Monza s19 on random starts and Monza
+s4 on scattered starts, the crash passes from round 350's loser to its winner. Where the winner changes, the second
+car to move gains in 37 of the 48, 33 of the 36 and 3 of the 4: the car that moves first wins 1,456 of the 1,680
+duels on random starts where it won 1,482 under round 350, 1,630 against 1,660 on computed starts and 849 against 851
+on scattered starts. Two courses hold 49 of the 84 changed winners on random and computed starts. On Serpentine2 (10
+and 8 of its 20 duels) the second car finishes on its 177th move while the first has made 177 without finishing, the
+turn the screens showed.
+
+The Hungaroring (15 and 16 of its 20 duels) shows what the screens could not. With one car without the re-roll, the
+screens' case, that car crashes there on its 63rd to 65th move when it runs second (16 of the 20 pairs in each of the
+two screens) and wins as before when it leads, and no place moves. With two, the fleet's case, it is the leader that
+crashes: in 15 of the 20 duels on random starts and 16 of 20 on computed starts round 350's winner, home there in 333
+or 334 moves, crashes on its 61st or 62nd move, and the car behind it wins as the one left running. All 31 races end
+alike, at one cell. The leader comes through (81,8) at three cells a move, and from there only one of its nine
+landings lies on the track, (82,6) (a polygon test on the course's two boundaries; in the forty logs each of the 36
+moves from that cell that nothing contests goes there). The car behind lands on (82,6) first, at six cells a move. It
+could not have driven on from there itself: at that speed every one of its landings lies above the track. But the
+leader moves next, has no cell left and crashes, to (80,4), and a duel ends at its first crash. A car comes through
+that cell at that speed in 37 of the 40 duels; in 31 the car behind takes its one way on.
+
+Seed 13 on random starts was read move by move in three races: round 350's own duel and round 351's own (both from
+the identity's champion comparison) and the mirrored duel with round 350's car leading, raced again for this (its
+digest is the screen's). All three are one race up to the second car's 38th move, which a car without the re-roll
+plays differently; the two races with such a car behind stay one race until the leader's 47th move. Round 350's
+leader takes the corner by (82,11). In its own field it runs on through (83,8) and (85,6). With the car without the
+re-roll behind it, it goes by (82,8), from where three landings lie on the track, and slows through (83,6) to one
+cell a move, onto (83,5) and (84,5); it never stands on (81,8). The car behind it does, with nothing to contest the
+cell, and reaches (82,6), from where its one way on is (84,5): a move to (83,5) or to (84,4) runs along the boundary,
+which the referee refuses, and in the fleet's logs each of the 36 moves from (82,6) at that speed goes to (84,5).
+Round 350's leader steps onto (84,5) the turn before, and the car behind has no cell left and crashes, to (84,4).
+Round 351's leader comes by (81,11) and (81,8) itself, and the car behind it does not follow: it speeds up, to seven
+cells a move where it had done six, and is on (82,6) first.
+
+So the line that a car without the re-roll takes through that corner has one way on for two moves, by (81,8), (82,6)
+and (84,5), and a rival close by can take a cell of it. Round 350's leader does so from in front, on seed 13 at
+least, stepping onto (84,5) before the car behind can; a car without the re-roll does so from behind, by a move it
+could not have survived itself. With the same car behind, the result turns on the leader's code in every one of the
+31 track-seeds: behind round 350's leader, which has the re-roll, the car without it crashes, three moves after the
+move on which it shuts out a leader that has none. (On seed 18 on random starts it crashes behind round 350's leader
+and follows a leader without the re-roll home.) With round 350's car behind, neither leader is troubled there: round
+350's fleet, and the screens' halves in which the car without the re-roll leads. Why the leader's code decides it is
+not shown: no decision was traced, and of the screens' races only seed 13 was raced again. The re-roll's own choice
+may make the line that round 350's leader takes, off the cells with one way on and, on seed 13, onto the cell the car
+behind needs. Or the car behind may foresee a leader without the re-roll better than one with it: no forecast ever
+modelled the re-roll, so at a tie a car with it could make another move than the one the forecasts of the car behind
+gave it. The files do not tell these apart. The mirrored screens could show none of the fleet's case: round 350's car
+does not try that cell from behind, so in them a car without the re-roll never led a car that does.
+
+In places it is level, as the screens read: against round 350's car the car without the re-roll loses there only
+races that round 350's car loses in its seat, and in round 351's own field one car's loss is the other's win. By the
+owner's rule forcing a rival into a crash is legitimate racecraft, the burden being on every car never to enter a
+state a rival can close, and a field's crashes never veto. Nor is the course alone of its kind in the other
+direction: on Interlagos and on Monza round 350's second car crashes in 18 of the 20 duels on computed starts, on its
+15th or 16th move and on its 47th, and round 351's in none.
+
+**The corpus.** No race of the corpus moves: with the promoted jar every golden and all 26 pins pass unchanged (the
+corpus job of 2026-12-15: 0 of 26 pins fail its probe; the two-car golden hairpin-s1-2p keeps its 31 turns, the
+number the browser's end-to-end test holds by hand; the browser's parity duel is the same race by its digest), so
+nothing is re-frozen, and nothing in the corpus tells round 351 from round 350. The round adds no pin. What it
+removes had none of its own (round 314's entry: the corpus did not move), and round 349's deletion added none either;
+a duel in which the removal changes the race could be pinned as an outcome, and is not. One file's words change,
+tests/ai1_margin_regression.py: its docstring and the comment of round 350's duel specimen described the re-roll as
+the live rule. The specimen itself, Spiral s1 with two cars, did not move: its race is the same race by summary,
+digest and decision line, so the pin's numbers stand. The path that carries its decision did change -- the margin
+took the re-roll's tie there, and now takes the loop's -- so the mechanism was shown again on round 351's code, by a
+print build and a twin as a specimen asks (tests/decision_specimen.py; a specimen is never re-frozen, and this one
+needed no re-freeze). The print build (p351dbg 5a484417: promote351.py with E:/tmp-claude/p351/dbg351.py,
+-Dai.mg3.top=true) races the promoted jar's race and prints the decision at turn 17, SW to S, margins 1 and 3, three
+landings sharing the best verdict of 76, the only line of its kind in the race; its twin (-Dai.mg3.off=true: the
+margin not asked at top-level decisions with two live cars, forecasts keep it) races that race through turn 16 and
+plays SW at turn 17, and in its race nobody crashes and p2 wins at turn 170 on its 85th move, as in the race of round
+350's twin, on another trajectory. The scan around it was raced again with the three builds: the 83 courses of the
+screens, seeds 1-3, two cars, one lap, 249 races. The print build races the promoted jar's race in all 249. In 150 of
+them at least one top-level decision with two live cars goes to another landing than the first in score order among
+those that share the loop's best verdict, 348 decisions in all and at most seven in a race, and in each of the 150
+the twin's race parts from the promoted race exactly at the first of them. In the 348 decisions the pick's margin
+against that of the first in score order is 3 against 1 in 268, 5 against 3 in 52, 5 against 1 in 15 and -1 against
+-3 in 13, and none is 0; the deciding car is the first to move in 288 and the second in 60; two, three and four
+landings share the verdict in 106, 197 and 45. Round 350's scan of the same 249 track-seeds had 363 such decisions in
+153 races.
+
+Box verify on the final tree (the fifth tree, r351_wt4.tgz 0081fcbb71c8ce01, jar 61091d9d): 32 of 32 (every pin with
+its specimen races, the goldens, headless smoke, query replay, lap progress, compileall and the 125 Python unit tests
+under timeout). On the box too, on the final tree: the Java suite (run_tests.sh under JDK 25.0.4.1: exit 0, 14 OK
+lines) and the browser engine's build and tests (the strict --release 17 compile, the engine identity record, the
+track catalogue, BrowserTests, three StartupTests and five PlayerOrderTests, every exit 0; RaceAi.java is copied byte
+for byte). The icons, the page files and the site seal were left to CI. Five trees were built: the first; a second
+with the code review's wording fix and the pin's words; a third with the first reading's wording fixes; a fourth,
+whose comment in the code names the fleet's Hungaroring; and the fifth, in which the last reading put two lines of
+that comment right. Every change after the first kept each line of RaceAi.java in its place, so the jar built from
+each tree is the same file byte for byte, and the identity races, the fleet, the corpus job and the scan, which are
+the jar's, stand for the final tree. The Java suite and the browser engine ran on the first, third, fourth and fifth
+trees, the box verify on the third, fourth and fifth, each with the same result. The pin dates the round 2026-12-15,
+the day its corpus job ran and the specimen was shown again; the fleet ended on 2026-12-16, and the round landed on
+2026-12-17.
+
+**What this does not cover.** Human rivals; fields of three, five, six or seven cars; races of two laps or of more
+than three; the Nordschleife beyond three duel screens of twenty pairs, the identity sets and the fleet; mirrored
+screens of duels at one lap on scattered starts, of four cars on scattered starts or at three laps on computed
+starts, and of eight cars on computed or scattered starts or beyond seeds 1-10; a lone check in duels other than at
+three laps on random starts, seeds 1-20 (the first screen's races again), among three champions other than at three
+laps on random starts, seeds 1-10, and in eight-car fields at all; a one-lap fleet with every car on round 351's
+code; and seeds beyond those raced. The crashes are compared seat for seat only where round 350's fleet holds the
+same duel: three laps, seeds 1-20, on random, computed and scattered starts. The one opponent other than round 350's
+car is the league's blind car, in one shape. A field in which every car is without the re-roll races only in the
+fleet and in the identity sets, and those price nothing. What the Hungaroring shows there is priced only as far as
+these two codes reach: a car with the re-roll is not shut out at that cell as leader and shuts nobody out from
+behind, a car without it the reverse, and that is level. Why the leader's code decides it is not known. A car that
+did both, keeping the re-roll while it leads and going for the cell without it from behind, would be an arm of its
+own; it was not built or raced. Whether the same happens on a course outside the fleet is not known. The removal acts
+wherever a field is down to two live cars: no four-car or eight-car race changed in 6,640 mirrored pairs, 3,320 seat
+races and 4,200 fleet races, which says how seldom that meets a tie the re-roll decided on these seeds, not that it
+never does. The CPU the removal saves was not measured: twelve of the champion comparison's sixteen duel runs are
+other races than the champion's. And "no gain" is the criterion's word for one thing, that in no screen are the cars
+without the re-roll behind by more than two errors. It does not say that the two codes race alike: by track-seed two
+screens have the cars without it ahead by more than three errors, by course none is beyond 1.95, and most of that
+lead is one point-to-point course.
+
+**The reviews.** An independent code review (2026-12-15), given the diff, the two trees and the stated intent and not
+the conclusion, found no behavioural defect: by its reading the changed RaceAi.java is round 350's with the re-roll
+never running. It recomputed the diff (175 lines out and 54 in; comments aside and by its count, 90 lines of code
+leave and 6 enter, what round 314 had changed back in its earlier form). It found that the loop's index is used
+nowhere else; that movesMemoFrozen and awareSelfMoves were written only inside tieRerollVerdict, which was entered
+only at a top-level decision and never from itself; that nothing the re-roll wrote outlives a call in a way later
+code reads (the place key is put back, the margin and the traffic fronts are reset before they are read, both memos
+were frozen, the pace judgement is assigned after the block); that only the pick differs, and through it what the
+pace swap sees; that none of the removed names is left in the tree outside this ledger's history, that nothing reads
+the removed debug print and that the browser build copies RaceAi.java without anchors; and that nothing is newly
+dead. Its points were taken up: the margin pin's words described the re-roll as the live rule (they are in the past
+tense now, and the specimen was shown again); the other two-car pins had to be raced on the final jar (the corpus job
+raced them: both unchanged); the new comment cites this entry, which lands in the same commit; and the comment had
+the loop's forecasts play eight own moves from round 314 on, where they played five until rounds 332-333 (corrected
+in place). It compiled and raced nothing.
+
+A second independent reader (2026-12-15), given the sections of this entry written by then, the code's comment, the
+pin's words, the commit message's draft and the pulled files, and no conclusion, recomputed wave 0408 from the
+digests with code of its own: every number of its three paragraphs stood, its error formula reproducing both screens'
+own cuts to eight decimals. It held wave 0407's numbers against the independent recomputation of 2026-12-13 and each
+screen's own cut: the table, the pools and the counts stood, and so did every number then in the code's comment and
+in the pin's words. Its corrections, each checked by the author before it was applied: the crashes. The draft had
+counted Interlagos among the courses where the car without the re-roll crashes more; seat for seat it crashes there
+exactly as round 350's car does, and it is the car behind it that crashes less, so on computed starts the cars
+without the re-roll crash no more often than round 350's in the same seats (180 against 182), which the table's crash
+column, candidates against their opponents, does not show. The owner had been told the larger caveat on 2026-12-13
+and 2026-12-14 and was told the correction on 2026-12-15. Further: Spiral's pairs lost from both seats are 2, 1 and 5
+and Lobe4 is level at one lap; "in none of the screens behind" became "behind by more than 0.6 errors"; Serpentine2
+holds about three quarters of the all-course lead, not nearly all; the criterion's sentence on its many screens had
+the relation backwards; "at no cost in place" in the comment and the commit message contradicted the four crashes
+that do cost a place; the commit message and the pin's docstring name the condition under which the margin is asked;
+and five points of wording. It could not check from the files: the like-for-like crashes on seeds 21-40 and at one
+lap, which have no all-champion reference; javap itself; and the owner's question and answers, which stand in the
+campaign's notes alone.
+
+A third independent reader (2026-12-17), given what was written after the package's results -- the promoted jar's
+races, the fleet, the scan, the corpus, what is not covered, the criterion's outcome, the comment's fleet clause and
+the commit message -- with the pulled files, the forty Hungaroring logs and no conclusion, recomputed it with code of
+its own. No number was wrong: the fleet's table and paragraphs, the identity's counts and CPU, the scan, the corpus
+and the comment's numbers all reproduced, and it rebuilt the digest of the move lines, so the logs are the fleets'
+races. Its findings were about what the numbers were made to say, and each was checked by the author before it was
+applied. The draft had the car behind "pass" the leader on the Hungaroring, had round 350's leader hold "against the
+same attack" and called the re-roll the leader's "defence". The reader showed by a polygon test of its own that the
+leader's cell has one way on and that the car which takes it could not have driven on itself; that "the same attack"
+is excluded, round 350's leader having moved otherwise before it; and that the files carry an outcome, the leader's
+code deciding in 31 of 31 track-seeds, and no mechanism, a car behind that mispredicts a leader with the re-roll
+fitting as well as a defence. The fleet's paragraphs, the introduction, two lines of the code's comment (the fifth
+tree) and the commit message say so now. It also held the criterion to its letter: part (a) names a file in which one
+set reads FAILED, and the entry now says that it fails as written and holds with the second run. Further: the
+scattered duels have a seat-for-seat reference too (32 crashes against 28); the two Monza races in which a crash
+passes from loser to winner; what the box's log shows of the memory around 15:37; and that four of the champion
+comparison's sixteen duel runs are the champion's race. In a second pass it read the passages as rewritten and the
+seed-13 duel raced again by the author, whose digest it matched to the screen's: every cell, speed and move number
+reproduced, and it found what the rewritten text still left out, that on seed 13 round 350's leader shuts the car
+behind out in its turn, one cell further on; that is told now. It could not check from the files: the moves of the
+screens' other races, which were not kept; the fifth tree's checks; javap; what the journal and stderr showed around
+15:37 and the run repeated by hand; what the owner was told; and the earlier reviewers' accounts.
+
 ## Round 350 promoted (2026-12-08): with two live cars too, the chooser's equal forecasts go to the landing that leaves the rival further behind
 
 A racecraft rule, on measurement: round 348's margin of equal forecasts is asked with two live cars too. The owner
