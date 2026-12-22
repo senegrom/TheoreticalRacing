@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pin the mirror of the duel tactic by two decision specimens (round 352).
+"""Pin the mirror of the duel tactic by two decision specimens (rounds 352, 353).
 
 The exact duel tactic (RaceAiTactics.winNow) lets a car with one live rival
 play a proven win: it finishes, takes the rival's one landing, or plays the
@@ -8,13 +8,15 @@ real decision, three or four of its own moves. Round 352 asks that question
 from the other seat. At a real decision with one live rival a landing after
 which that rival, which moves next, would hold such a certified win is closed
 (RaceAiDuelSearch.closedAfter), and the car takes no closed landing while an
-open one is priced (its own wins and its solo descent come first). The goldens
-and the outcome pins hold races; this pin holds two real decisions in which the
-car refuses the landing it took before, as tests/decision_specimen.py
+open one is priced (its own wins and its solo descent come first). Round 353
+asks it of the pick alone: the decision is taken without the mirror first, and
+where its pick is closed it is taken again with the closed landings out. The
+goldens and the outcome pins hold races; this pin holds two real decisions in
+which the car refuses the landing it took before, as tests/decision_specimen.py
 describes: the race's summary, its trajectory digest and the decision's line.
-In the first (MIRROR_SPECIMEN below) the candidate loop does not price the
-closed landing; in the second (CONFIRM_SPECIMEN) the kinematic confirm, which
-lists the nine moves itself, is kept from switching to one.
+In the first (MIRROR_SPECIMEN below) the second pass's candidate loop does not
+price the closed landing; in the second (CONFIRM_SPECIMEN) its kinematic
+confirm, which lists the nine moves itself, is kept from switching to one.
 """
 
 from pathlib import Path
@@ -38,7 +40,9 @@ import decision_specimen  # noqa: E402
 # the print build with the mask never asked races round 351's race. This is the corner the round began with: in
 # round 351's fleet the leader of 31 of the 40 Hungaroring duels on random and computed starts crashed there on its
 # 61st or 62nd move. One race shows that the rule acts, not what it pays: the screens measure that
-# (racing-memory.md, round 352).
+# (racing-memory.md, round 352). Round 353 races the same race. Its print build (2026-12-22) shows the decision taken
+# twice: first SW, closed in three, then S among the open landings. Of the race's 217 real decisions that reach the
+# mirror four more are taken twice, p2's last four, where every landing is closed and the first pick stands.
 MIRROR_SPECIMEN = decision_specimen.Specimen(
     "hungaroring", 1, (1, 0, [111]),
     "542c09dae1605af112eb9c83bd1cc83c2245adae1495ab0c841d3d5465121e66",
@@ -54,7 +58,8 @@ MIRROR_SPECIMEN = decision_specimen.Specimen(
 # arm 385's, whose confirm did not know them. Round 352's confirm does, and p2 plays SW, to (97,57) at v(0,-7), an open
 # landing: p1 wins, finishing at turn 113 on its 57th move, and p2 is the car still running, after 56 moves. A print
 # build (2026-12-22) races the promoted jar's race and prints the decision; the same build with only the confirm not
-# told which landings are closed races it through turn 19 and plays NONE at turn 20.
+# told which landings are closed races it through turn 19 and plays NONE at turn 20. Round 353 races the same race:
+# first NONE, closed in four, then SW; of 108 such decisions its other four taken twice are p2's last four.
 CONFIRM_SPECIMEN = decision_specimen.Specimen(
     "lobe1", 20, (1, 0, [57]),
     "b47065d713cba25b4251266b93515a7659428ebefd8cfacbbd574804c2cbc7b2",

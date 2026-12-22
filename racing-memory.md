@@ -1,5 +1,101 @@
 # racing-memory.md — full working state for continuing the AI campaign
 
+## Round 353 promoted (2026-12-22): the mirror of the duel tactic asks about the pick alone
+
+Round 352 asked of all nine moves, at every real decision with one live rival, whether the rival would hold a
+certified win after them, and left the landings where it would out of the comparison. That cost 11 to 12 percent more
+computing in duels, nearly all of it for landings the car never wanted, and it changed decisions in which nothing was
+refused: with a closed landing out of the comparison the pick among the open ones can be another. Now a decision is
+taken without the mirror first and only its pick is asked about. A pick that hands the rival a certified win is taken
+again with the closed landings out, as round 352 takes it. The guarantee is the same: no closed landing is taken
+while an open priced one stands. Measured as arm 393, the cost falls to 1.6 percent, on random and on computed
+starts, and the duels keep their results: with every car on the new form 92 of the fleet's 5,040 duels are another
+race than round 352's, each with round 352's winner, and raced car against car all their pairs are level. 78 duels
+end by a crash where 88 did; the ten that no longer do are all on Circle, where round 352 had sent the second car off
+a line that runs to the end of the race. The owner had been told, in the report on round 352 of 2026-12-22, of "a
+cheaper form of the new rule: I'll propose it if today's measurement holds up", and answered the same day: "1-2: do
+it".
+
+**What enters** (E:/tmp-claude/p353/promote353.py on master 3e377d6; one engine file, which the browser build copies
+byte for byte: RaceAi.java 6,943 to 6,961 lines):
+
+- RaceAi.computeAiMove, the real decision. A first pass runs without the mirror. mirrorReached tells whether it came
+  to the mirror's place with one live rival: then its pick is neither one of the car's own wins (its tactic, the
+  finish, the seal, the endgame solver) nor the solo descent, which stay ahead of the rule. Such a pick is asked of
+  RaceAiDuelSearch.closedAfter. If it is closed, closedLandings asks the nine moves and a second pass takes the
+  decision with the closed ones out: the candidate loop skips them, the kinematic confirm takes none as its
+  alternative, as in round 352.
+- Where the second pass prices no landing, the first pick stands. Round 352 took the decision once more without the
+  rule there, which gives the same pick; that pass, and the field mirrorOff, are gone. The measured arm still had it,
+  so the build is not the arm's code; the package races the two against each other.
+
+**Which races can change at all.** The first pass is round 351's decision and the second is round 352's. So on a
+board where those two rounds play the same move this one plays it too: if they play a closed move alike, the second
+pass gives that move again. It follows that every race which is the same with all cars on round 351 and with all cars
+on round 352 is this round's race as well, and so is every race with any mix of these codes on that track-seed,
+because the rule is asked at real decisions only and never in a forecast. Of the fleet's 9,240 track-seeds that
+leaves 578 open, 569 of them duels (499 distinct within their kind of start, 476 over all three as round 352's entry
+counted). The fleet bears it out: all 8,662 track-seeds that rounds 351 and 352 race alike are this round's race too.
+
+**The measurement** (arm 393, a393 c465094e and o393 713b4bbd, 2026-12-22; its criterion was written before its first
+race). Arm 393 puts the new form on candidate cars, on round 352's code; o393 on every car. The criterion: not behind
+round 352's cars by more than two corrected errors over the fleet's 5,040 duels, and at most 1.04 of round 351's
+computing on the sixty duels of the timing list. The 499 distinct open duels were raced with every car on the form.
+92 of the 5,040 track-seeds (78 distinct within a kind of start, 68 over all) are then another race than round 352's,
+44 on random and 48 on computed starts, 81 of them round 351's again and 11 a race of their own: 36 on Interlagos, 26
+on Spielberg, 10 each on Circle and Silverstone, 3 each on Monza, Lobe2 and Fractal26 and one on Cog. Each of the 78
+was raced once more in both mirrored halves, the new form against round 352's cars: every pair is level, none for and
+none against. The other 477 open duels are round 352's race with every car on the form, so on all their boards the
+two codes play alike and any mix is that race; the 4,471 that rounds 351 and 352 share cannot differ by the argument
+above. So over the 5,040 duels the reading is 0.0000 with no pair either way. The winner is round 352's in every
+duel. A crash ends 78 of them, each of which ends by one under round 352 too, where 88 do (376 under round 351); the
+ten that no longer do are seven distinct races. What round 352 had won is kept against round 351's cars too: the 65
+distinct pairs (109 with repeats) that round 352's cars had won from them in its six three-lap duel screens were
+raced again with cars on the new form (arm 399, a399 373d46a7), and all 65 are won again, 64 of them in the very
+races of round 352. Four race runs of these sets left no log at first (two duels, and Le Mans s1 with both builds of
+the timing) and were raced again, as the rule for a race without a log says; what stopped them is not known.
+
+**The cost.** On the thirty three-lap duels of the timing list on random starts arm 393 for every car needs 1.016
+times round 351's computing, on the thirty on computed starts 1.016 times; that set was raced again whole because Le
+Mans s1 had left no log with either build, and its first run read 1.019 over the other 29. By race the ratio lies
+between 0.92 and 1.16, and each set's error is about 0.01. Round 352 needed 1.12 and 1.11 on the same sixty duels. A
+decision asks one question where round 352 asked nine; only where the pick is closed does it ask the nine and decide
+again.
+
+**The package** (wave 0418; its criterion was written on 2026-12-22 at 12:11 UTC, two minutes after its first fleet
+races had begun and before any was read; the owner's go of that day: "1-2: do it"). It came out clean: every part of
+the criterion holds. The final tree passes its 33 checks on the box (headless smoke, query replay, lap progress, the
+goldens, 27 pins, compileall, the unit tests), the Java suite and every step of the browser engine's test.
+
+- The build. The promoted jar (p353t 6aee1dc7) differs from round 352's in RaceAi's classes only. On the box it raced
+  exactly as arm 393 with every slot a candidate in 84 runs (77 distinct races): at three laps 41 duels on random
+  starts (both sets of seeds), computed and scattered starts, 9 four-car and 11 eight-car races, at one lap 13 duels,
+  5 four-car and 3 eight-car races, and the Nordschleife twice; its computing time is the arm's (0.98 over all).
+  Check mode printed no PERF-AWARE line in 17 more runs, 14 of them races of these sets. Against round 352 with no
+  candidate (description) 3 of 22 duel runs (3 of 18 distinct) are another race and none of 8 with four or eight cars
+  is.
+- Four and eight cars need no screen of their own: where rounds 351 and 352 race a track-seed alike, every mix of the
+  codes races it alike, and that holds for all 4,150 one-lap races of four and eight cars in round 352's package. Of
+  the fleet's 4,200 larger races, over three laps, it leaves nine open, and in each of them this round's race is
+  round 352's again, so every mix of the two is that race.
+- The fleet. Seven slices (two cars on the three kinds of start, four cars on random starts, eight cars on the
+  three), 84 of 84 courses each, 9,240 races, none unusable. The 499 distinct duels of the measurement are arm 393's
+  race for race. 92 races are not round 352's, the 92 duels named above; the 4,200 races of four and eight cars all
+  are. Duels end by a crash 31, 32 and 15 times on random, computed and scattered starts (35, 38 and 15 under round
+  352).
+- The corpus. No golden and none of the 27 pins moves, and the browser's parity duel is the same race. The round has
+  no pin of its own: ai1_mirror_regression holds the two decisions of round 352, and both are now taken twice, first
+  with the closed landing and then without it.
+
+**What this does not cover.** What round 352's entry names as not covered is not covered here either: human rivals,
+against whom the mirror asks what an AI's tactic would find; opponents other than round 352's cars, and round 351's
+in the 65 pairs above; outside those pairs, duels over one lap or on seeds beyond 1-20; fields of three, five, six or
+seven cars; the duels in which every priced landing is closed; the solo descent's own landings; and forecasts, whose
+cars do not know the rule. New is that a refused pick costs a second full pass: in the races of the two pins and of
+the margin pin one decision each, of 491 real decisions that reach the mirror. The last four or three moves of the
+car that has lost, where every landing it prices is closed and the first pick stands, were taken twice under round
+352 as well.
+
 ## Round 352 promoted (2026-12-22): a car takes no landing that hands its one live rival a certified win
 
 A racecraft rule in the owner's own words: "the burden is on every car never to enter a state a rival can close"
