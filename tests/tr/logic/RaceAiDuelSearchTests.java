@@ -31,6 +31,7 @@ public final class RaceAiDuelSearchTests {
         testPhysicalReplies();
         testRandomSoundness();
         testThreeMoveSoundness();
+        testMirror();
         System.out.println("RaceAiDuelSearchTests: OK (64 setup variants; 12,000 sampled positions)");
     }
 
@@ -265,6 +266,80 @@ public final class RaceAiDuelSearchTests {
         check(additional > 0, "three-move search adds no verified certificates");
         System.out.println("Three-move checks: " + valid + " valid, " + proofs
                 + " certificates, " + additional + " beyond two moves");
+    }
+
+    /** Round 352: closedAfter is the tactic from the other seat. On sampled boards, for each of the
+     * mover's nine moves, the mirror must answer what the ORIGINAL tactic code answers for the other car
+     * on the board after that move: -1 exactly where the move is outside the planning cap, illegal or
+     * finishing; otherwise the first leg that finds a win there -- 1 the immediate win, 2, 3, 4 the proof
+     * within that many own moves -- or 0 for none. Each win found is replayed by the slow verifier. The
+     * second pass has lap gates, so that the lap and gate a move leaves reach the proof.
+     */
+    private static void testMirror() {
+        final Random random = new Random(20261221);
+        int valid = 0, asked = 0;
+        final int[] legs = new int[5];
+        for (int pass = 0; pass < 2; pass++) {
+            final RaceGame g = game(null);
+            if (pass == 1) {
+                g.lapGates = new Line2D[]{g.finishLine,
+                        new Line2D.Double(25,3,25,12),new Line2D.Double(65,25,75,25)};
+                set(g,"lapCrossGate",g.finishLine);
+                set(g,"lapFwdY",1.0);
+            }
+            for (int trial = 0; trial < 2500; trial++) {
+                final int x = 4 + random.nextInt(73), y = 4 + random.nextInt(23);
+                final Player me = car(1,x,y,random.nextInt(27)-13,random.nextInt(27)-13);
+                final Player rival = car(2,x+random.nextInt(13)-6,y+random.nextInt(13)-6,
+                        random.nextInt(27)-13,random.nextInt(27)-13);
+                if (pass == 1) {
+                    me.setNextGate(random.nextInt(3));
+                    rival.setNextGate(random.nextInt(3));
+                }
+                g.players[0] = me;
+                g.players[1] = rival;
+                if (!onTrack(g,me) || !onTrack(g,rival)
+                        || Arrays.equals(me.getPosition(),rival.getPosition())) continue;
+                valid++;
+                final String before = snapshot(g);
+                for (final Direction d : DIRECTIONS) {
+                    final int leg = RaceAiDuelSearch.closedAfter(g,1,d);
+                    check(before.equals(snapshot(g)), "the mirror mutated its board");
+                    final RaceGame.MoveResult mine = move(g,me,rival,d);
+                    final boolean playable = !RaceGame.aiVelocityOutOfRange(
+                            me.getVelocity()[0]+d.dx,me.getVelocity()[1]+d.dy)
+                            && mine.legal() && !mine.finishes();
+                    check((leg == -1) == !playable,
+                            "the mirror's domain is not the mover's legal, non-finishing moves");
+                    if (!playable) continue;
+                    asked++;
+                    // The board after the move: the mover on its landing, the other car to move, one turn on.
+                    g.players[0] = advance(me,d,mine);
+                    g.setQueryTurnCounter(1);
+                    Direction reply = RaceAiTactics.immediateWin(g,2);
+                    int expected = reply != null ? 1 : 0;
+                    if (reply == null && (reply = RaceAiDuelSearch.winWithinTwoMoves(g,2)) != null)
+                        expected = 2;
+                    if (reply == null && (reply = RaceAiDuelSearch.winWithinThreeMoves(g,2)) != null)
+                        expected = 3;
+                    if (reply == null && (reply = RaceAiDuelSearch.winWithinFourMoves(g,2)) != null)
+                        expected = 4;
+                    check(leg == expected, "the mirror answers " + leg + " where the other car's tactic answers "
+                            + expected + " (pass " + pass + ", trial " + trial + ", " + d + ")");
+                    check(RaceAiTactics.winNow(g,2) == reply, "the production tactic left the original's answer");
+                    if (reply != null)
+                        check(winsAfter(g,rival,g.players[0],reply,1,expected),
+                                "a closed landing's certificate has a physical refutation (pass " + pass
+                                + ", trial " + trial + ", " + d + ")");
+                    legs[expected]++;
+                    g.players[0] = me;
+                    g.setQueryTurnCounter(0);
+                }
+            }
+        }
+        check(legs[1] > 0 && legs[2] > 0 && legs[3] + legs[4] > 0, "mirror checks were vacuous");
+        System.out.println("Mirror checks: " + valid + " valid boards, " + asked + " landings asked, closed by leg "
+                + legs[1] + "/" + legs[2] + "/" + legs[3] + "/" + legs[4] + ", open " + legs[0]);
     }
 
     /** Slow independent verifier: replay each branch into detached PLAYERS,

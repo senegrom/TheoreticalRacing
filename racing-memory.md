@@ -1,5 +1,243 @@
 # racing-memory.md — full working state for continuing the AI campaign
 
+## Round 352 promoted (2026-12-22): a car takes no landing that hands its one live rival a certified win
+
+A racecraft rule in the owner's own words: "the burden is on every car never to enter a state a rival can close"
+(2026-09-07). The exact duel tactic lets a car with one live rival play a proven win, within at most four of its own
+moves. No car asked, before it moved, whether it was handing its rival such a proof: in round 351's fleet the loser
+of 375 of the 376 duels that end by a crash had done so, in 301 of them with an open landing priced beside it. (A
+landing is closed when the rival holds a certified win after it, open when it holds none.) Now, at a real decision
+with one live rival, a closed landing is not taken while an open priced one stands. In mirrored duels the cars with
+the rule finish 0.010 to 0.016 places ahead of round 351's on random and computed starts and level on scattered
+starts, with not one pair of 9,960 against them; in the fleet, duels that end by a crash fall from 376 to 88. The
+gain sits on four courses, more than three quarters of it on the Hungaroring, and most of it gives back what round
+351 had opened: of the 70 pairs won in the first four screens 56 are level against round 350's cars. A third of the
+races used seeds 41-60, which no duel screen had raced, read by a rule written beforehand: on random starts they
+confirm the gain, on computed starts every pair won is an earlier screen's race again. Races of four and eight cars
+stay the champion's but for nine of 4,200, and in those nine every car keeps its place. The price is 11 to 12 percent
+more computing in duels. The owner, given arm 386's duel readings, the crashes of a field that all runs it and its
+cost on 2026-12-21: "Go 352".
+
+**What enters** (E:/tmp-claude/p352/promote352.py on master 50a9a11; two engine files, which the browser build copies
+byte for byte: RaceAi.java 6,881 to 6,943 lines, RaceAiDuelSearch.java 673 to 722):
+
+- RaceAiDuelSearch.closedAfter(game, mover, d) is the duel tactic from the other seat. Once the mover has played d,
+  does the other live car, which moves next, hold a certified win by the tactic of a real decision? It returns the
+  leg that finds one: 1 the immediate win (a finish, or the blockade of the mover's one landing), 2 to 4 the proof
+  within that many of the other car's own moves, in winNow's order, each search with a budget of its own; 0 none; -1
+  where the move is illegal, finishes or passes the AI's speed limit, where the live cars are not exactly two, or at
+  the turn limit. The proofs are the tabled ones on the two car states after the move. They read the grid world of
+  the mover's decision, not of the other car's.
+- The rule, in RaceAi.optimalMoveAI1. At a real decision with exactly one live rival, after the car's own wins and
+  before the candidate loop, closedLandings asks closedAfter for the nine moves. A closed landing is skipped in the
+  loop, ahead of the gate precedences and of the pricing, so the score, the chooser, the pace landing, the overrides
+  and the finish sprint never see it: they read the loop's per-landing values, which hold nothing for a landing the
+  loop did not price. The kinematic confirm (round 232, dangerJointSearch) lists the nine moves itself; it gets the
+  mask and takes no closed landing as its alternative. So a decision changes in two ways: the car refuses a closed
+  landing it would have taken, or, a closed landing not being priced, its pick among the open ones is another
+  (Interlagos s3 at one lap parts that way, at move 212, and so do the ten Circle duels below).
+- The way back. Where no landing the rule left is priced, the decision is taken again without the rule and is then
+  round 351's. That is so when every priced landing is closed, as in a race's last moves when the rival's finish is
+  certain, or when nothing is priced at all.
+
+Ahead of the rule and unchanged: the car's own wins (its tactic, the finish, the seal, the endgame solver) and the
+solo descent with no rival within AI1_CHOOSER_MAXDIST cells, the owner's single-player rule. A lap course with no
+exact potential (in the fleet the Nordschleife) has no such descent; there the tactic, and now its mirror, are asked
+at any distance. A forecast's cars never ask the mirror, as they never run the three- and four-move proofs, and with
+three or more live cars nothing is asked.
+
+**Where it came from.** Round 351's fleet had shown its leader shut out near move 61 in 31 of the 40 Hungaroring
+duels on random and computed starts, and the entry below left open why. The owner, given that finding with the
+recommendation to keep the round, trace the leader's line and measure a follow-up, answered on 2026-12-20: "as you
+recommend, for racing". A trace build that only prints raced those duels again, each the fleet's race by digest. In
+all 31 the leader stands on (84,20) at v(-1,-6) with the other car close behind. Two landings are priced, SW and S,
+with the same forecast and the same margin, 0.006 apart in score, and the score's order takes SW. After SW the car
+behind holds a win within three of its own moves, after S none, and it plays the proof. The forecasts did not show
+the difference: in them the rival proves two moves, at a real decision four. What kept round 350's leader off that
+board is traced on seed 13 only. On its 47th move, eleven moves earlier, three landings tie; the re-roll forecast the
+leader's own crash after the two the score puts first and took the third, where round 351 takes the first. So the
+re-roll did defend there, on that seed. On the losing board it does not help: round 350's code, asked there, plays SW
+too.
+
+The same build on all 376 duels of round 351's fleet that end by a crash (323 distinct by digest; counted three
+times, twice with new code on 2026-12-22): in 375 (322) the loser had played a closed landing, in 301 (258) of them
+beside an open landing it had priced; in 70 every landing it had priced was closed, and in 4 the landing was a solo
+descent's. Of the 301 landings so played the rival's tactic followed at once after 299. On random starts Gear (20 of
+its 20 duels), Hybrid15 (20), Hybrid12 (18), Lobe3 (18) and the Hungaroring (16) hold 92 of the 185 crashes. So the
+hole is no matter of one corner, and by the code it is older than round 351: real decisions have proved three and
+four moves since rounds 239 and 240 (round 350's fleet has 388 duels that end by a crash; they were not traced).
+
+The Hungaroring's share is round 351's own. With both cars on round 350's code the first car wins 15 and 20 of the
+twenty duels on random and on computed starts, under round 351 8 and 4, under this rule 15 and 20 again, and the 31
+winners that round 351 changed are all changed back. In round 351's own mirrored screens (wave 0407) its cars were
+neither ahead of nor behind round 350's there, all 80 pairs level: a leader is shut out at that corner only where it
+races round 351's code and the car behind does not race round 350's. Raced against round 350's cars themselves on the
+four courses that hold the gain (2026-12-22; three laps, mirrored; random starts, seeds 1-40, computed and scattered
+starts, seeds 1-20), 56 of this round's 70 pairs are level (40 of the 53 distinct by digest): 53 of the 54 on the
+Hungaroring, and on Monza the three that round 351 had lost to round 350. So four fifths of the measured gain gives
+back what round 351 had opened. The other 14 pairs are a gain on round 350 too. Six more show against round 350's
+cars only: five on Interlagos, and Nurburgring s4 on random starts, which round 351 had won already. One pair of the
+320 goes against this round's cars, Nurburgring s11 on random starts; it went against round 351's as well. Over these
+four courses, picked because they hold the gain, the readings are -0.1062 +- 0.0287 [0.0710] on random, -0.0125 +-
+0.0126 [0.0125] on computed and -0.0125 +- 0.0125 [0.0125] on scattered starts; they do not compare with the 83
+courses of the table below.
+
+**The arms.** Arm 385 (a385 0539568c) was the rule with a distance test, a landing further than twenty cells from the
+rival not counted as closed, and with a kinematic confirm that did not know the mask. The trace of its own-kind field
+found both leaking: in four duels (three distinct races, all on Lobe1) the confirm switched the pick to a landing the
+rule had refused, in two a rival 21 cells away drove its solo move, which was the proof's first (Monza). Arm 386
+(a386 5f03acac; for every car o386 feae5d6f) has neither, and tests ahead of the gate precedences. It is this round's
+rule.
+
+**The measurement** (wave 0411, 2026-12-20 and 21). Cars with arm 386's rule against round 351's in the same races,
+mirrored, on 83 courses (72 lap courses, 11 point-to-point; the Nordschleife apart). A pair is one track-seed raced
+twice with the slots exchanged; with two cars its value is one place or nothing. Readings are the mean place of the
+cars with the rule minus round 351's, negative where they are ahead; the first error counts repeated races once, the
+one in brackets clusters by course.
+
+| Duels | All 83 courses | Without the Hungaroring | Pairs for : against, of 1,660 | Pairs whose races differ | Crashes, rule : round 351 |
+|---|---|---|---|---|---|
+| Three laps, random starts, seeds 1-20 | -0.0139 +- 0.0031 [0.0100] | -0.0043 +- 0.0016 [0.0030] | 23 : 0 | 280 | 34 : 189 |
+| Three laps, random starts, seeds 21-40 | -0.0157 +- 0.0030 [0.0118] | -0.0043 +- 0.0016 [0.0030] | 26 : 0 | 283 | 24 : 196 |
+| Three laps, computed starts, seeds 1-20 | -0.0114 +- 0.0042 [0.0109] | -0.0006 +- 0.0006 [0.0006] | 19 : 0 | 262 | 38 : 162 |
+| Three laps, scattered starts, seeds 1-20 | -0.0012 +- 0.0009 [0.0008] | -0.0006 +- 0.0006 [0.0006] | 2 : 0 | 26 | 14 : 32 |
+| One lap, random starts, seeds 1-20 | -0.0120 +- 0.0029 [0.0099] | -0.0024 +- 0.0012 [0.0024] | 20 : 0 | 219 | 41 : 148 |
+| One lap, random starts, seeds 21-40 | -0.0139 +- 0.0029 [0.0116] | -0.0024 +- 0.0012 [0.0019] | 23 : 0 | 202 | 35 : 130 |
+| One lap, computed starts, seeds 1-20 | -0.0114 +- 0.0042 [0.0109] | -0.0006 +- 0.0006 [0.0006] | 19 : 0 | 204 | 44 : 122 |
+| Three laps, random starts, seeds 41-60, fresh | -0.0139 +- 0.0030 [0.0100] | -0.0043 +- 0.0016 [0.0028] | 23 : 0 | 275 | 21 : 183 |
+| Three laps, computed starts, seeds 41-60, fresh | -0.0096 +- 0.0048 [0.0096] | 0.0000 | 16 : 0 | 253 | 32 : 158 |
+
+How strong that is depends on the question. On these 83 courses the gain is not in doubt: 70 of the 6,640 pairs of
+the first four screens go to the cars with the rule (53 distinct by digest; on computed starts the 19 are 9) and none
+against. But they lie on four courses, the Hungaroring 54, Monza 8, Interlagos 7 and the Nurburgring 1, so for a
+course outside the fleet the evidence is thin: clustered by course the first two readings are 1.4 and 1.3 errors, not
+4.5 and 5.1, and all four screens pooled are 1.3. Without the Hungaroring the four pooled read -0.0024 +- 0.0006
+[0.0016]. The criterion, written before the races, asked for a lead of more than two errors on both sets of random
+starts at three laps (4.5 and 5.1), for the same over the four pooled without the Hungaroring, said either way (3.8
+errors, so it holds by its letter; 1.5 by course), and for no screen more than two errors behind (none is behind at
+all). The report to the owner of 2026-12-21 named the concentration but not that error; that followed on 2026-12-22.
+The one-lap screens race the three-lap screens' starts and repeat their values in all but six pairs, so they are no
+second sample. The lone check in duels is the first screen's races again. Arm 385's screens (wave 0410: -0.0133,
+-0.0139, -0.0114 and -0.0006 at three laps) are these races but for 33 of 23,240, so they are no second sample
+either; the five pairs arm 386 has more are all on Monza, two of them on the seeds where the leak was found. On the
+Nordschleife no pair of twenty differs in three screens.
+
+**Fresh seeds.** Seeds 21-40 were held out from the arm's design, not from the campaign, whose screens had raced them
+before. So two duel screens on seeds 41-60, which no duel screen had raced, were added on 2026-12-22, their reading
+written before their first race: more than two corrected errors behind in either, no landing; more than two ahead on
+random starts, confirmed; neither, the owner is asked. On random starts the cars with the rule are ahead by 4.6
+corrected errors, so by that rule the gain is confirmed; on computed starts by 2.0. The 39 pairs won, none against,
+lie on the same four courses. But new seeds are not all new races: a starting grid has only so many cells, and 1,043
+of the 3,320 track-seeds draw a start that an earlier screen had raced and repeat its races. 26 of the 39 pairs won
+are such repeats, all 16 on computed starts among them; the 13 new ones, all on random starts, are ten on the
+Hungaroring and three on Interlagos. On the 1,364 new pairs of the random starts the reading is -0.0095 +- 0.0028
+[0.0077], 3.4 errors, so it holds there too; the 913 new pairs on computed starts read 0.0000. In all the six
+three-lap screens have 109 pairs for the rule (65 distinct) and none against, 86 of them (47) on the Hungaroring.
+What other courses would show no new seed can say: by course the two fresh readings are 1.4 and 1.0 errors.
+
+**Seat by seat the rule costs no place and no move of the car's own** (worked out on 2026-12-22; the screens' tools
+print own time, no entry had quoted it). Each car with the rule is held against round 351's car in the same seat of
+the all-champion race, three laps, seeds 1-20 on random, computed and scattered starts, 9,960 seats (seeds 21-60 have
+no all-champion race). None finishes in a worse place. 256 that crashed as the second car are still running at the
+end, 44 win instead. 10 go the other way, all on Circle (seven distinct races): still running second at the end of
+round 351's race, they crash on their 26th move under the rule. That costs no place, and it comes from the second
+effect, not from a refusal: with the closed landings out of the comparison the pick among the open ones is another,
+and it leads into a dead end. Where both win by a finish (4,604 seats) their own number of moves is the same in every
+one. Round 351's car on the other side needs one move more in 41 of its wins, all on Fractal1.
+
+**With every car on the rule** (o386, the three duel slices of the champion's fleet, 84 courses, seeds 1-20, three
+laps; totals describe and never veto):
+
+| Duels, both cars on one code | Races that differ | Another winner | Ended by a crash, rule : round 351 | Moves on the 73 lap courses |
+|---|---|---|---|---|
+| Random starts | 280 of 1,680 | 20 | 35 : 185 | 855,084 : 801,609 |
+| Computed starts | 262 of 1,680 | 17 | 38 : 160 | 852,739 : 815,000 |
+| Scattered starts | 27 of 1,680 | 2 | 15 : 31 | 666,636 : 661,980 |
+
+Of the 376 and 88 duels that end by a crash 323 and 75 are distinct. On the Hungaroring none does (35 of 60 did), and
+the first car to move wins 15 and 20 of 20 on random and computed starts where it won 8 and 4. Moves rise because the
+cars drive on where one used to crash. Of the 88 crashes left, traced, the loser found every priced landing closed in
+83, so the rule stood down; 4 are a solo descent's landing with no rival within twenty cells, all on scattered
+starts; 1 has no tactic before it. None is a closed landing taken beside an open priced one.
+
+**Does the mirror say what the rival then does?** In 687 traced races (437 distinct) the mirror's answer for the
+landing each real decision played was held against the tactic the other car really held on its next turn, by the
+untabled original code in its own decision frame: 127,756 of 127,756 agree, down to the leg. 2,205 of them are
+closures; after every one the rival played the tactic's move and won within the leg. The unit test
+(RaceAiDuelSearchTests.testMirror) does the same on sampled boards, 7,432 landings, and replays every certificate.
+
+**The package** (wave 0412; its criterion was written on 2026-12-21 at 08:12 UTC, before its first race; the owner's
+go of that day, on arm 386's readings: "Go 352"). It came out clean: every part of the criterion holds. Its part on
+four and eight cars was written for six raced screens; five of them are read from one race a track-seed with every
+car on the rule instead, a change written down on 2026-12-22 before the one-lap races were started and explained
+below. The final tree passes its 33 checks on the box (headless smoke, query replay, lap progress, the goldens, 27
+pins, compileall, the unit tests), the Java suite and every step of the browser engine's test.
+
+- The build. The promoted jar (p352t 8289f9a1) holds arm 386's bytecode for every car in all 84 classes; against
+  round 351 only RaceAi and RaceAiDuelSearch differ. On the box it raced exactly as the arm with every slot a
+  candidate in 84 runs (77 distinct races): at three laps 41 duels on random starts (both sets of seeds), computed
+  and scattered starts, 9 four-car and 11 eight-car races, at one lap 13 duels, 5 four-car and 3 eight-car races, and
+  the Nordschleife, whose two runs are one race; its computing time is the arm's (0.98 over all). Check mode printed
+  no PERF-AWARE line in 14 more runs, 12 of them races of these sets. Against round 351 with no candidate
+  (description), 14 of 22 duel runs (12 of 18 distinct) are another race and none of 8 with four or eight cars is.
+- Four and eight cars. The rule acts only once two cars are left on the track, so in larger fields it has little to
+  act on, and it changes nothing that counts. Six shapes were held against round 351's cars on 83 courses: four cars
+  (seeds 1-20) and eight cars (seeds 1-10) on random starts, at three laps and at one; four cars on computed starts
+  at one lap (seeds 1-20); and one car with the rule among three of round 351's, in every seat (three laps, seeds
+  1-10). All six read 0.0000 places. The last was raced in full: 4,150 races, every one round 351's own. In the other
+  five, one race a track-seed with every car on the rule stands for the two mirrored ones wherever it is round 351's
+  race: the rule is asked at real decisions only and never in a forecast, so on the same boards both codes then move
+  alike, whichever cars have the rule. (All 6,207 mixed races raced on such track-seeds are round 351's, and so are
+  the lone check's 830 control races.) Of the five shapes' 6,640 track-seeds two are another race, both on Fractal1
+  at three laps, s18 with four cars and s1 with eight; there the two mirrored races were raced too, and every car
+  keeps its place.
+- The fleet. Seven slices (two cars on the three kinds of start, four cars on random starts, eight cars on the
+  three), 84 of 84 courses each, 9,240 races, none unusable. The 5,040 duels are arm 386's own-kind field race for
+  race. 578 races are not round 351's: the 569 duels of the table above, one of the 1,680 four-car races (Fractal1
+  s18), and of the 840 eight-car races a slice one on random starts (Fractal1 s1), none on computed starts and seven
+  on scattered starts (Chicane s7, Fractal1 s1, s4 and s6, Hybrid9 s6, Lobe5 s1, Rand14 s3). In those nine every car
+  keeps its place. On Fractal1 the last car to finish needs one move more, all five times; on Hybrid9 the last car,
+  which used to crash, runs to the end; the other three differ in moves that change no result.
+- The corpus. No golden moves and 25 of the 26 pins pass unchanged; the browser's parity duel is the same race. One
+  decision specimen's race changes: ai1_margin_regression's race of two cars, Spiral s1, is round 351's through turn
+  53, and at turn 54 the second car refuses the landing (closed in four) after which it used to crash. The specimen's
+  decision at turn 17 stands before that. By the specimen rule it was not re-frozen from the race alone: a print
+  build of the margin on this round's code prints the same decision, the only one of its kind in the race, and its
+  twin parts there. The round's own pin, tests/ai1_mirror_regression.py, holds two decisions. On the Hungaroring, s1,
+  the car in front stands on the board that began the round and now takes the open landing: it wins a duel in which
+  round 351's car crashes three moves later. On Lobe1, s20, the kinematic confirm, told which landings are closed, no
+  longer switches to one; with only the confirm not told, the car crashes eight turns later.
+- The cost. In sixty three-lap duels that the rule does not change the build needs 1.12 times round 351's computing
+  on random starts and 1.11 times on computed starts, by race 0.99 to 1.24. With four and with eight cars the
+  identity's comparison reads 1.02 and 0.99 over four races each, within the noise of single runs. A third of the
+  asking is for landings the car never prices, and the nine boards of a decision repeat each other's work on the
+  rival, so the same moves can be had for less; that is not in this round. A form that asks first about the landing
+  the car is about to take, and about the other eight only where that one is closed (arm 393), is being measured; it
+  is not in this round.
+
+**What this does not cover.** Human rivals: the mirror asks what an AI rival's tactic would find, and against someone
+who would not have found it the car gives up a landing it could have had. Any opponent but round 351's car (and round
+350's, in three-lap duels on four courses). Fields of three, five, six or seven cars; races of two laps or of more
+than three; duels over one lap on scattered starts. How often the rule acts in an ordinary race: a count was planned
+as description and not raced before the landing. The duels in which no open priced landing is left: a rule that looks
+one move further is not built. The four solo-descent crashes, which are the owner's rule. The endgame solver's
+proofs, which have no mirror. And what a forecast's cars would do if they knew the rule: they still walk into proofs
+that the real cars now refuse.
+
+**The reviews.** Three agents who had not written the change read it. One reviewed the code (2026-12-21): no defect
+in what it does, six risks and six points of wording, each answered. One read this entry and the commit message
+against the raw data with code of its own (2026-12-22): the tables held, seventeen statements did not and are
+corrected here, among them where the Hungaroring's share comes from, what the re-roll had done there, and that a
+decision can change where no landing was refused. One held the whole decision code against the owner's five rules
+(2026-12-22): nothing it found is in this change; what it found elsewhere is measured apart (wave 0414).
+
+**Threads that entries below leave "in flight", closed.** The headroom studies on the round-329 and round-330
+champions ended on 2026-10-23 and 2026-10-25. Pairs of forced own moves in duels found nothing that single ones do
+not (0 of 85 snapshots). A single other move at a chooser decision gained a place in 2 of 113 snapshots with four
+cars and in 10 of 140 with eight, against 2.8 and 10.2 expected by chance, and no rule fitted on some seeds held on
+others; what little there was lay in the first corners of eight-car races. The planned arms that depended on it (IR4,
+IR6) were not built, and the owner acknowledged the end of that line on 2026-10-25.
+
 ## Round 351 promoted (2026-12-17): round 314's tie re-roll leaves the code
 
 A deletion, on measurement. Since round 314 a real decision taken with two live cars forecast its tied landings a

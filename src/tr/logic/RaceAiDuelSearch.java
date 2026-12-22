@@ -202,6 +202,55 @@ final class RaceAiDuelSearch {
         return game.lapGates != null && turn > (long) game.totalLaps * 750 * game.players.length;
     }
 
+    /** Round 352: the mirror of winNow. Once the mover has played d, does the other live car, which moves
+     *  next, hold a certified win by the tactic of a real decision? Returns the leg that finds it -- 1 the
+     *  immediate win (a finish or the blockade of the mover's sole landing), 2, 3, 4 the proof within that
+     *  many of its own moves, in winNow's order, each search on a Budget of its own -- 0 for none, and -1
+     *  where d is no legal, non-finishing move within the AI's speed limit, the live cars are not two or the
+     *  turn limit is reached. The proofs are the tabled ones on both car states after the move (the mover's
+     *  landing with the lap and gate the referee gives it, the turn after this one); nothing is written but
+     *  this thread's table, and no winNow is running when a decision asks. Where the tabled path would hand
+     *  the call to the original code (a gate or a transition the codes cannot hold) the answer is 0: no
+     *  proof. The board is the mover's: the proofs read the grid world its decision frame set (aiGridLegal),
+     *  where the other car's own decision will set its own, and the turn limit is tested on this turn. */
+    static int closedAfter(final RaceGame game, final int moverNumber, final Direction d) {
+        Player me = null, rival = null;
+        for (final Player player : game.players) {
+            if (player.isFinished())
+                continue;
+            if (player.getNumber() == moverNumber)
+                me = player;
+            else if (rival == null)
+                rival = player;
+            else
+                return -1;
+        }
+        if (me == null || rival == null || game.raceTurnLimitReached())
+            return -1;
+        final State mine = State.of(me), theirs = State.of(rival);
+        if (!inPlanningDomain(mine, d))
+            return -1;
+        final RaceGame.MoveResult first = move(game, mine, theirs, d);
+        if (!first.legal() || first.finishes())
+            return -1;
+        if (((mine.gate | theirs.gate | first.gateAfter()) & ~3) != 0)
+            return 0;
+        final State landed = mine.after(d, first);
+        final Table table = TABLES.get();
+        table.open();
+        final Proof p = new Proof(game, table, rival.getNumber(), theirs, landed, game.turnCount() + 1L);
+        try {
+            if (immediateWinOnRows(p) != null)
+                return 1;
+            for (int moves = 2; moves <= 4; moves++)
+                if (searchOnRows(p, moves, new Budget()) != null)
+                    return moves;
+            return 0;
+        } catch (final Unrepresentable e) {
+            return 0;
+        }
+    }
+
     // ------------------------------------------------------------------------ perf duelproof
     // perf duelproof (exact): RaceAiTactics.winNow with each car state's moves asked of the
     // referee once per call instead of once per visit.
@@ -227,7 +276,7 @@ final class RaceAiDuelSearch {
     // with move() reading a row instead of calling the referee.
 
     /** -Dai.perf.noDuelProof=true: winNow runs the original code above (winNowOriginal), a
-     *  same-jar CPU control. */
+     *  same-jar CPU control. Round 352's closedAfter stays on the table. */
     static final boolean PERF_NO_DUEL_PROOF = Boolean.getBoolean("ai.perf.noDuelProof");
     /** The stage's self-check, -Dai.perf.check=true (the property RaceAi.PERF_CHECK reads):
      *  every table answer is compared with the referee's, every tabled search with the
@@ -246,7 +295,7 @@ final class RaceAiDuelSearch {
     private static final int KNOWN = 1, LEGAL = 2, FINISHES = 4, LAP_STEP_SHIFT = 3, GATE_SHIFT = 4,
             CODE_BITS = 6, CODE_MASK = (1 << CODE_BITS) - 1;
 
-    /** One thread's rows, reused by every winNow it runs: open() starts a new epoch, which
+    /** One thread's rows, reused by every winNow and closedAfter it runs: open() starts a new epoch, which
      *  empties the table in O(1) (a slot belongs to the epoch its stamp names). Open
      *  addressing with linear probing on the packed car state, at most ROW_CAP rows an
      *  epoch (load 3/4); past the cap, and for a state outside the key's range, move() asks
@@ -259,7 +308,7 @@ final class RaceAiDuelSearch {
         private final long[] rows = new long[SLOTS];
         private final int[] stamps = new int[SLOTS];
         private int epoch, used;
-        /** PERF_DUEL_PROOF_STATS only: this winNow's counts, flushed at its end. */
+        /** PERF_DUEL_PROOF_STATS only: the counts flushed at a winNow's end (closedAfter's asks among them). */
         private long searches, nodes, asks, evals, hits, blocked, bypass;
 
         void open() {
@@ -295,7 +344,7 @@ final class RaceAiDuelSearch {
         }
     }
 
-    /** Thread-confined: winNow runs on its game's AI thread and never re-enters itself. */
+    /** Thread-confined: winNow and closedAfter run on their game's AI thread, never one inside the other. */
     private static final ThreadLocal<Table> TABLES = ThreadLocal.withInitial(Table::new);
 
     /** One tabled winNow: the game, the table, the mover, the two roots and the turn. */

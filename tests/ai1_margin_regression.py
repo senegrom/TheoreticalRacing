@@ -25,6 +25,15 @@ chooser's loop, as a nested call does, where the call ranks by projected place
 (every course but the Nordschleife). The removal moved no golden and no pin
 either (the corpus job of 2026-12-15): the specimen's race is the same race,
 and the margin was shown in its decision again on round 351's code.
+
+Round 352 (2026-12-21): the mirror of the duel tactic asks no margin, but it
+changes the two-car specimen's race after the specimen's decision: at turn 54
+the second car refuses a landing that round 351's car took and crashed on six
+turns later. The race is round 351's through turn 53, so the decision at turn
+17 stands, and the margin was shown in it again on round 352's code; the
+specimen's summary and digest are the new race's (a specimen whose race moves
+is shown again and never re-frozen from measurement alone:
+tests/decision_specimen.py).
 """
 
 from pathlib import Path
@@ -60,21 +69,26 @@ MARGIN_SPECIMEN = decision_specimen.Specimen(
 # verdict in the chooser's forecasts, no rival projected to finish before it and its own finish projected 76 rounds
 # on (its 85th move). Among them the score puts SW first, to (102,26) at v(-5,-6), 75.69 against 75.76 for S, to
 # (103,26) at v(-4,-6). In SW's forecast p2's projected finish lies less than a round behind p1's, in S's one to two
-# rounds behind: the margins are 1 and 3, no tied landing has a larger one, and the chooser takes S. The race has no
-# finisher: p2 crashes at turn 60, on its 30th move, and p1 is the car still running, after 30 moves.
-# The margin was shown in this decision twice. On round 350's code (2026-12-07) round 314's re-roll forecast the
+# rounds behind: the margins are 1 and 3, no tied landing has a larger one, and the chooser takes S. Since round 352
+# p1 wins the race, finishing at turn 169 on its 85th move, and p2 is the car still running, after 84 moves. Until
+# then the race had no finisher: p2 crashed at turn 60, on its 30th move, six turns after a landing that handed p1 a
+# certified win within four moves; round 352's car refuses that landing (tests/ai1_mirror_regression.py).
+# The margin was shown in this decision three times. On round 350's code (2026-12-07) round 314's re-roll forecast the
 # three landings again and left them tied, and the margin took that tie: a print build raced the promoted jar's race
 # and printed the decision, SW to S, margin 1 to 3, the only one of its kind in the race; its twin, the margin not
 # asked in the re-roll (forecasts kept it), raced that race through turn 16 and played SW at turn 17. On round 351's
 # code (2026-12-15) the re-roll is gone and the margin takes the tie in the chooser's loop: the promoted jar's race
 # is the same race, a print build prints the same decision, again the only one of its kind in the race, and its
 # twin, the margin not asked at top-level decisions with two live cars (forecasts keep it), parts from the race at
-# turn 17 with SW. In either twin's race nobody crashes and p2 wins, finishing at turn 170 on its 85th move. One
-# race shows that the margin acts, not what it pays: the screens measure that (racing-memory.md, rounds 350 and
-# 351).
+# turn 17 with SW. On round 352's code (2026-12-21) the race is round 351's through turn 53 and another from turn
+# 54, so its summary and digest below are new and the decision is the same: a print build of the margin on round
+# 352's code races the promoted jar's race and prints the decision, SW to S, margin 1 to 3, the only one of its kind
+# in the race, and its twin parts from the race at turn 17 with SW. In each twin's race nobody crashes and p2 wins,
+# finishing at turn 170 on its 85th move. One race shows that the margin acts, not what it pays: the screens measure
+# that (racing-memory.md, rounds 350 and 351).
 DUEL_MARGIN_SPECIMEN = decision_specimen.Specimen(
-    "spiral", 1, (0, 1, []),
-    "682b6d8cca47c32dd1bacbcde19f63790a9c823464cf9f3c41a5410ac03543c2",
+    "spiral", 1, (1, 0, [85]),
+    "c2a47096f538ffb2c35ea235da093871bbc5686242209448ae5e420095491b0d",
     "17 p1 AI S v(-4,-7)→(-4,-6) (107,32)→(103,26) ok",
     cars=2,
 )
