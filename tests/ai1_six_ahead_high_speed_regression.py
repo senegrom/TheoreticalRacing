@@ -140,8 +140,9 @@ PROMOTED_DECISION = (
 )
 # Round 345: the decision specimen. Coil was raced from seed 1 upward on the new grids, with -Dai.debug.djs=true and a scratch build whose FIELD-ACCEL print also names a top-level decision (simDepth == 0, not inScorerSim, trueConfirmDepth == 0); Coil seed 11 is the first race in which the override switches a real decision with six rivals ahead ('FIELD-ACCEL p=7 pos=(36,75) NW -> N ttf 29 -> 28 ahead=6 ... top=true'). At turn 247 p7, on its 31st of 61 moves, stands at (36,75) with v(7,0), seventh on the road, with exactly six live rivals ahead of it by the override's own test ((rival - mover) . velocity > 0): p6 at (41,74), p3 at (45,74), p4 at (45,73), p2 at (46,73), p5 at (46,75) and p1 at (50,70); p8 is behind it, at (30,75). Its pick is NW to v(6,-1), speed-squared 37, and the override switches it to N, v(7,-1), speed-squared 50: a gain of 13 from below 49 into the band at or above 49, round 175's frontier. With the override off in top-level decisions only, a scratch build races the same race through turn 246 and plays NW at turn 247. The race has seven finishers and no crash: p1 to p7 finish in the order of their numbers, p1 on its 58th move, p2 on its 59th, p3 on its 60th and p4 to p7 on their 61st, and p8 is the car still running at the end, after 60 moves (481 turns).
 SPECIMEN = ("coil", 11)
-SPECIMEN_SUMMARY = (7, 0, [58, 59, 60, 61, 61, 61, 61])
-SPECIMEN_SHA256 = "08e31aaefa431013dfc3871d8bfb55b4c82de57bc039e6aef3ae23c5b62aa6cc"
+# Round 354: re-frozen from measurement (place first, time second in the pace overrides and in a lost forecast's time); seven finishers and no crash as before: p8 is sixth on its 61st (the car still running at the end before, after 60 moves); p6 is seventh on its 62nd (sixth on its 61st before); p7 is the car still running at the end, after 61 moves (seventh on its 61st before); p1, p2, p3, p4 and p5 as before. The race parts from round 353's on move 421 (p5's 53rd: NE from (25,49) at v(0,3) to (26,51) at v(1,2) rather than E to (26,52) at v(1,3)). The decision stands, and by the specimen rule it was shown again on round 354's code: a print build races this race and prints the switch at turn 247 (NW -> N, ttf 29 -> 28, six ahead, a top-level decision), and with the override off in top-level decisions only a twin races the same race through turn 246 and plays NW at turn 247.
+SPECIMEN_SUMMARY = (7, 0, [58, 59, 60, 61, 61, 61, 62])
+SPECIMEN_SHA256 = "7ab734cb6e6c9dfca60d3bb50325f7e084e6ea814a42abdcb9763437b96be6bc"
 SPECIMEN_DECISION = "247 p7 {kind} N v(7,0)→(7,-1) (36,75)→(43,74) ok"
 
 # These cases cover every redistribution or slowdown exposed by the historical
@@ -249,7 +250,8 @@ VETO_CASES = {
         # Round 335: re-frozen from measurement (every rival but the relevant one plays its first two forecast moves by its full policy); seven finishers and no crash as before and p5 is still the car running at the end, after 83 moves; p7 (sixth home before, on its 83rd move) now wins on its 79th, p2 is still second, now on its 81st (80th before), p6 (the winner before, on its 78th) third on its 81st, p3 fourth on its 82nd (fifth on its 83rd before), p8 fifth on its 82nd (third on its 81st before), p4 sixth on its 83rd (seventh on its 84th before) and p1 seventh on its 84th (fourth on its 83rd before); the race differs from the round-334 race from turn 3 on, p3's first move from its start cell (NW instead of N, round 329's move again) -- recorded, not vetoed (AGENTS.md).
         # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream); a new grid and a new race: seven finishers and no crash -- p8 wins on its 78th move, p1 is second on its 80th, p2 third on its 81st, p4 and p5 fourth and fifth on their 82nd, p6 sixth on its 83rd and p3 seventh on its 84th -- and p7 is the car still running at the end, after 83 moves.
         # Round 348: re-frozen from measurement (in a small group the chooser's equal forecasts go to the larger margin); seven finishers and no crash as before: p8 still wins, on its 79th move (78th before), p1 and p2 are second and third on their 81st (80th and 81st before), p3 is fourth on its 82nd (seventh on its 84th before), p4 and p5 fifth and sixth on their 82nd (fourth and fifth before, on the same moves), p7 seventh on its 83rd (the car still running at the end before) and p6, sixth home on its 83rd before, is the car still running at the end, after 83 moves. The race parts from round 347's on move 9 (p1's 2nd: NE from (34,22) at v(0,-1) to (35,20) at v(1,-2) rather than NW to (33,20) at v(-1,-2)).
-        (7, 0, [79, 81, 81, 82, 82, 82, 83]),
+        # Round 354: re-frozen from measurement (place first, time second in the pace overrides and in a lost forecast's time); seven finishers and no crash as before: p5 is still sixth, on its 83rd (82nd before); p8, p1, p2, p3, p4, p7 and p6 as before. The race parts from round 353's on move 412 (p4's 52nd: SW from (58,117) at v(-2,3) to (55,121) at v(-3,4) rather than S to (56,121) at v(-2,4)).
+        (7, 0, [79, 81, 81, 82, 82, 83, 83]),
         # Round 278: re-frozen from measurement (the chooser's pick stands).
         # Round 281: re-frozen from measurement (every live rival plays its scorer in the chooser's rollouts).
         # Round 292b: re-frozen from measurement (the chooser judges the pace landing it adds).
@@ -269,7 +271,8 @@ VETO_CASES = {
         # Round 343: re-frozen from measurement (a rival whose simulated move finishes leaves the score's simulated round); seven finishers and no crash, every car in the same place on the same own move as before; the race is the round-342 race through turn 612, the first change is p5's 77th move at turn 613 (NW instead of W).
         # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream); the new race of the summary note above, 653 turns.
         # Round 348: re-frozen from measurement (in a small group the chooser's equal forecasts go to the larger margin); the race of the summary note above, 653 turns.
-        "39de127c9742d1f095fbda9be69d4b1debc75f06f265d6968e4ff623ed7eb9ae",
+        # Round 354: re-frozen from measurement (place first, time second in the pace overrides and in a lost forecast's time); the race of the summary note above.
+        "30f72ec3face2cca7d12c2b57391355e1c8d0e4b9da164235a40b6dbefaa596d",
     ),
     ("spa", 31): (
         # Round 278: re-frozen from measurement (the chooser's pick stands).
@@ -305,7 +308,8 @@ VETO_CASES = {
         # Round 335: re-frozen from measurement (every rival but the relevant one plays its first two forecast moves by its full policy).
         # Round 343: re-frozen from measurement (a rival whose simulated move finishes leaves the score's simulated round); seven finishers and no crash, every car in the same place on the same own move as before; the race is the round-342 race through turn 640, the first change is p4's 81st move at turn 641 (NW instead of W).
         # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream); the new race of the summary note above, 649 turns.
-        "4721798cb77400407b0697a22b5ba6ac23ba86667a528ff47c11998bd85fe25e",
+        # Round 354: re-frozen from measurement (place first, time second in the pace overrides and in a lost forecast's time); the same classification on the same own moves, a different trajectory from move 566 (p6's 71st: SE from (14,131) at v(3,-6) to (18,126) at v(4,-5) rather than S to (17,126) at v(3,-5)).
+        "cbdbf01a49034e4c80af8cd4dfb39d89b0adb036d758070e7533bc9dc1f6b7cd",
     ),
     ("spa", 40): (
         # Round 278: re-frozen from measurement (the chooser's pick stands).
@@ -410,7 +414,8 @@ VETO_CASES = {
         # Round 335: re-frozen from measurement (every rival but the relevant one plays its first two forecast moves by its full policy); the all-AI1 and alternating races of ai1_label_invariance_regression, which takes this digest as its reference, measured it too.
         # Round 343: re-frozen from measurement (a rival whose simulated move finishes leaves the score's simulated round); the all-AI1 and alternating races of ai1_label_invariance_regression, which takes this digest as its reference, measured it too.
         # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream); the new race of the summary note above, 483 turns; the all-AI1 and alternating races of ai1_label_invariance_regression, which takes this digest as its reference, measured it too.
-        "61ec734e315cd07b3f7028844b940111707e740528def2be1914f323502221a1",
+        # Round 354: re-frozen from measurement (place first, time second in the pace overrides and in a lost forecast's time); the same classification on the same own moves, a different trajectory from move 397 (p5's 50th: S from (34,32) at v(-3,2) to (31,35) at v(-3,3) rather than SE to (32,35) at v(-2,3)). The all-AI1 and alternating races of ai1_label_invariance_regression are this race too.
+        "98638d79ec9430beb33988ed575e9281ddb791fef8f54525cf2745e185d2f1f2",
     ),
     ("coil", 22): (
         # Round 292b: re-frozen from measurement (the chooser judges the pace landing it adds).

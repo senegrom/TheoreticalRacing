@@ -234,7 +234,8 @@ RESCUED_DECISION = None
 # Round 334: re-frozen from measurement (every other live rival plays its first forecast move by its full policy).
 # Round 335: re-frozen from measurement (every rival but the relevant one plays its first two forecast moves by its full policy).
 # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream); the race of the note above RESCUED.
-RESCUED_SHA256 = "dfdfe33bb9e8fd652fd982ab7b29c2f2cadcffb780d6548c84f689fe751f4899"
+# Round 354: re-frozen from measurement (place first, time second in the pace overrides and in a lost forecast's time); the same classification on the same own moves, a different trajectory from move 48 (p8's 6th: E from (13,16) at v(1,-3) to (15,13) at v(2,-3) rather than NE to (15,12) at v(2,-4)).
+RESCUED_SHA256 = "169c863cff56499d4865b29cd1bdc82985871efc8ced16cb818858496d38b04e"
 # Round 347: the certificate is gone, and with it the decision specimen held here since 2026-11-13: Rand16 seed 4,
 # where at turn 440 it switched p8's pick NE (101 speed2) to E (82), five moves from home, in a race that did not
 # need it. racing-memory.md keeps the search ("Decision specimens", 2026-11-13) and the removal's measurement

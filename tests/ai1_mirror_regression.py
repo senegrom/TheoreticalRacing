@@ -42,7 +42,8 @@ import decision_specimen  # noqa: E402
 # 61st or 62nd move. One race shows that the rule acts, not what it pays: the screens measure that
 # (racing-memory.md, round 352). Round 353 races the same race. Its print build (2026-12-22) shows the decision taken
 # twice: first SW, closed in three, then S among the open landings. Of the race's 217 real decisions that reach the
-# mirror four more are taken twice, p2's last four, where every landing is closed and the first pick stands.
+# mirror four more are taken twice, p2's last four, where every landing it prices is closed and the first pick
+# stands.
 MIRROR_SPECIMEN = decision_specimen.Specimen(
     "hungaroring", 1, (1, 0, [111]),
     "542c09dae1605af112eb9c83bd1cc83c2245adae1495ab0c841d3d5465121e66",

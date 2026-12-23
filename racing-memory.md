@@ -1,5 +1,137 @@
 # racing-memory.md — full working state for continuing the AI campaign
 
+## Round 354 promoted (2026-12-23): place before time where the AI still put time first, and no more caution beside a person
+
+Two of the owner's rules were not kept everywhere. The rank-first rule (2026-09-23, 2026-10-31) says that wherever
+the AI compares simulated outcomes it ranks the mover's place first and its time second, and a doomed forecast below
+any live one. The racecraft rule (2026-09-07) says that every car races for its own place first and its own time
+second, and that what a move costs another car is no veto; it makes no exception for a person. A rescan of the code
+on 2026-12-22 found time before place in three spots, and the review of the repair found the same fault in two more;
+and it found four overrides that held a faster move back while a rival was a person. The owner was told in the report
+on round 352 ("the AI drives more cautiously when a person is racing, and in three rare spots it doesn't put place
+before time. Both go against Carl's rules. I'll bring this with measurements, probably tomorrow") and answered,
+relayed: "1-2: do it". The two further spots were named to the owner before the landing, with the word that the round
+would land after noon on 2026-12-23 and that the two could be kept out; the answer of that morning, relayed: "Racing:
+keep going."
+
+**What enters** (E:/tmp-claude/p354/promote354.py = place354.py and gates354.py, on round 353; one engine file, which
+the browser build copies byte for byte: RaceAi.java 6,961 to 6,991 lines):
+
+- The finish sprint. It took the fastest landing whose two forecasts reach the finish at the empty map's lower bound,
+  without asking who is home first. Now the pick and each such landing get the places their two forecasts give them,
+  by the chooser's own measure (forecastPlaces): a sprint behind the pick in either forecast, or lost in both, is
+  refused; of two sprints the better placed wins, then the faster.
+- The survival tests. A forecast that ends with the mover doomed passed as survival in the pace tie-break's check,
+  the private lane and the kinematic confirm, because only a negative verdict counted as death. Now a doomed forecast
+  is lost (lost). And in the staged override, the field acceleration and the private lane a pick that dies in its own
+  forecast now yields to a landing that lives; it kept its seat before (in the private lane only in a compressed
+  pack).
+- The staged override took, of several landings better than the pick, the one with the best score. Now it takes the
+  one with the best verdict, place first and then time; the score orders equal verdicts only.
+- The private lane compared its forecast with the pick's in a compressed pack only. Now a lane whose forecast ends
+  behind more finishers than the pick's is refused in any field. At equal places its map gain decides outside a
+  compressed pack, as before; inside one the lane still needs the strictly better forecast.
+- A lost forecast's time. Where the rivals' finishes end a forecast and the mover is classified behind them, the
+  chooser's key took the round of the last rival's finish for the mover's time, so among forecasts that lose it
+  preferred the one where that rival crosses soonest. Now the time is the mover's own: the round of its last move
+  plus its distance home. (On the Nordschleife the distance home is not known, and all live forecasts of this kind
+  with the same place tie.)
+- The four tests that asked whether a rival is a person are gone (kindHomogeneousField, kindHomogeneousRoster): the
+  field acceleration ran only where no person had started; the staged override, the private lane's two-exit proof at
+  speed and the finish sprint beyond 15 turns from home only where no live rival was one. In a race of AI cars the
+  four always passed, so nothing changes there. Two questions about a rival's kind stay (humanAboveCap,
+  rivalEscapes); both only say how fast a person may drive.
+
+**What a person changed.** Recorded one-lap races of eight AI cars were replayed on round 352's code with one car
+declared a person who drives exactly as the AI drove, every other car asked for its move on every board. On that code
+262 of the other cars' 55,136 decisions were another move than the recorded one, in 65 of 83 races (one a course,
+seed 1, random starts, the person's seat rotating over the courses); with nobody a person ten races replayed without
+a difference (6,781 decisions). With the four tests out of round 352's code every one of the 262 decisions goes back
+to the recorded move; one test at a time, the staged override's accounts for 227 of them, the private lane's for 17,
+the field acceleration's for 14 and the finish sprint's for 4. On this round's code the same 83 starts, raced and
+replayed anew, hold 55,153 such decisions, and none is another move; the ten controls again show no difference. The
+new pin tests/ai1_person_regression.py holds it in three races, on 1,588 decisions; round 353's code fails it in each
+of the three.
+
+**What the caution was worth.** Arm 387 (a387 34585fd0, on round 352's code) is a price tag, not a candidate: its
+cars drive as if a person were in every race. Eight cars, one lap, computed starts, seeds 1-5, 83 courses, mirrored:
+the cautious cars finish 0.039 +- 0.020 [0.019] places behind the others, 1.9 errors (2.1 by course), with 41 courses
+against them, 23 for them and 19 level; they win 408 of the 830 races, the others 422. So the caution did not help
+the cars that had it; if anything it cost them. Its reading was written before its races: had they been ahead by more
+than two errors, the owner would have heard so before the landing.
+
+**The measurement** (arm 400, a400 ec832954: candidate cars with the repairs on round 353's code against round 353's
+cars). Its reading rule was written before its first race: the repairs go in unless they are behind by more than two
+errors in one of the shapes; then they are taken apart and the owner is told first. One lap, 83 courses, the
+Nordschleife apart. Places, repaired cars minus round 353's, negative where the repaired cars are ahead; the first
+error counts repeated races once, the one in brackets clusters by course.
+
+| Shape, one lap | Reading | Track-seeds with another race | Pairs for : against |
+|---|---|---|---|
+| Two cars, computed starts, seeds 1-20 | -0.0006 +- 0.0006 [0.0006] | 31 of 1,660 | 1 : 0 |
+| Four cars, computed starts, seeds 1-20 | -0.0015 +- 0.0012 [0.0011] | 110 of 1,660 | 5 : 2 |
+| Eight cars, random starts, seeds 1-5 | +0.0018 +- 0.0088 [0.0090] | 100 of 415 | 15 : 16 |
+
+So no shape shows a cost or a gain; with eight cars one of up to about 0.02 places could hide. The duels were all
+raced in both mirrored halves, and the table counts the track-seeds whose halves are not one race. With four and with
+eight cars every car was put on the repairs first; where that race is round 353's own, the mixed races were taken for
+that race too, and only the others were raced in both halves. Forecasts change as well, so that shortcut is no proof
+here, and a sample of the mixed races it leaves out was raced: every such track-seed of seeds 1 and 2 with four cars
+and of seed 1 with eight, in both halves, 434 races. All of them are round 353's. One repaired car among three of
+round 353's, in every seat and against round 353's car in the same seat, reads -0.0005 +- 0.0007 places over the
+1,660 track-seeds (raced on the 110, taken as level on the rest).
+
+**The package** (waves 0420 to 0422). It is read as the package of the round before: the build races the measured
+arm's races, the fleet is whole, the final tree passes its checks and suites, and every pin that moves is re-frozen
+with its reason or its decision shown again. It came out clean. The final tree passes its 35 checks on the box
+(headless smoke, query replay, lap progress, the goldens, 29 pins, compileall, the unit tests), the Java suite and
+every step of the browser engine's test.
+
+- The build. The promoted jar (p354t 5565feb9) differs from round 353's in RaceAi's classes only. Arm 400 without a
+  candidate raced round 353's races in 12 runs (duels at three laps and at one, four and eight cars at one), and with
+  every slot a candidate it raced the promoted jar's in 6 (duels and eight cars). Check mode printed no PERF-AWARE
+  line in 5 more. With every slot a candidate one of four races of eight cars was another than round 353's, at 1.01
+  times its computing.
+- The fleet. Seven slices (two cars on the three kinds of start, four cars on random starts, eight cars on the
+  three), 84 of 84 courses each, 9,240 races, none unusable. 560 are another race than round 353's: 99 duels, 71
+  races of four cars and 390 of eight (203 on random, 180 on computed, 7 on scattered starts). In 396 of them every
+  car keeps its place, and in 12 another car wins. With eight cars on computed starts 40 cars crash instead of 48 (12
+  no longer do, 4 do now), on random starts 33 as before (7 and 7); in the other five slices the same cars crash.
+  (The totals describe and never veto.)
+- The corpus. Three of the twelve goldens move, all of eight cars: Hungaroring s13, which loses no car any more,
+  Monaco s16 and Interlagos s10. Of the 27 pins fifteen hold races that move (37 races, 35 distinct); ten are
+  re-frozen, each new value with a note written from both rounds' logs, and an eleventh, label invariance, reads a
+  value that moved: all-AI1, alternating and all-AI2 are still one race. Monaco s1 in the pace pin loses p4 on its
+  20th move, recorded and not vetoed; Le Mans s36 in the fast-funnel pin keeps every car again. Three decision
+  specimens' races change. Two of the decisions stand before their races part, the private lane's on Monaco s3 and
+  round 175's on Coil s11, and a print build and its twin showed them again on this round's code. Round 124's on
+  Hungaroring s8 is gone with its board; its pin takes Hybrid14 s31, the one of that scan's three races (2026-11-13)
+  that still holds one, shown in the same way.
+- The browser's parity duel (Hairpin, computed starts) moves too, and it shows what the time of a lost forecast is
+  good for. The second car is beaten in both rounds, at the same moment. Under round 353 it stood six moves from home
+  when the winner finished, because every landing whose forecast lost to the same rival finish looked alike to it;
+  now it stands one move from home.
+- The pins. tests/ai1_person_regression.py replays three races with one car declared a person (above).
+  tests/ai1_place_first_regression.py holds four real decisions of one-lap races of eight cars that became others,
+  each shown by a print build: Gear s7, turn 37 (of two landings the staged override forecasts better than the pick
+  it takes the one with the better verdict); Rand1 s4, turn 143 (a pick that crashes in its own forecast yields);
+  Lobe2 s10, turn 242 (the kinematic confirm leaves a pick whose forecast ends doomed); Triangle s6, turn 47 (among
+  forecasts that lose, the round of the last rival's finish no longer decides; the mover's own times are equal there,
+  and the tie goes on as any other). Round 353's code fails both pins. A scan of the 400 shortest of 830 one-lap
+  races of eight cars (random starts, seeds 1-10) found no real decision where the finish sprint's or the private
+  lane's places, or a doomed landing in the private lane, refused anything, and none where a lost pick yielded in the
+  field acceleration or the private lane. The pace tie-break's check runs in real decisions on the Nordschleife only,
+  which the scan leaves out. Those six repairs are held by unit tests or by reading only.
+
+**What this does not cover.** The person of the replays drives like the AI; how the AI fares against people is not
+measured. Car against car the repairs were raced over one lap only, on one kind of start for each size of field; at
+three laps only the fleet has them, with every car repaired. Fields of three, five, six and seven cars were not
+raced. Other findings of the rescan stay as they are, because they are not these two rules: the trap penalty that the
+private lane and the staged override take out of the score before they compare it, the pace swap's room test, which
+places rivals without checkpoints and through walls, and on Interlagos the direction of the distance map by which
+some overrides read who is ahead (on the other 71 lap courses that map runs in driving order). They go on the next
+list for the owner.
+
 ## Round 353 promoted (2026-12-22): the mirror of the duel tactic asks about the pick alone
 
 Round 352 asked of all nine moves, at every real decision with one live rival, whether the rival would hold a

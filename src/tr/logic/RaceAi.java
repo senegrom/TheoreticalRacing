@@ -590,13 +590,13 @@ final class RaceAi {
 	private final static int		AI1_FUNNEL_WIDTH	= 4;	// round 83: static funnel escalation threshold -- the zandvoort corner and coil spiral pinch to ring width 4 while every measured open corridor is >= 7 (silverstone s1 distribution); round 310: the escalation is gone, the field-acceleration ring check reads it
 	private final static int		AI1_DEEP_CERT_RIVALS	= 6;	// round 73: scorer-rival cap for the ahead-pack corridor certification -- the interlagos-s10 m103 killers are ranks 4-6 by landing distance, beyond the round-59 nearest-3 set; round 310: the corridor certification is gone, it stays the certification cap of the sprint and the pace overrides (the danger search's confirms left in round 349)
 	private final static long	ROLLOUT_FAILURE_COST	= 1_000_000L;	// field comparison: one simulated rival failure dominates all finite TTF sums
-	private final static int		AI1_FINISH_CERT_TTF	= 15;	// round 75 (promoted): legacy mixed-field cap for the dual-model finish sprint
-	private final static int		AI1_FINISH_HOMOGENEOUS_TTF	= 20;	// round 94: extend only in mover-kind homogeneous fields; the new band forbids coasting
+	private final static int		AI1_FINISH_CERT_TTF	= 15;	// round 75 (promoted): beyond this many turns the dual-model finish sprint does not coast
+	private final static int		AI1_FINISH_HOMOGENEOUS_TTF	= 20;	// round 94: the finish sprint's reach (until round 354 AI1_FINISH_CERT_TTF while a human raced)
 	private final static int		AI1_FINISH_EXTENDED_TTF	= 30;	// round 96's bound; its finish-sprint extension went in round 347, and the field acceleration still skips a slow candidate inside it
 	private final static int		AI1_PRIVATE_BASE_HORIZON	= 3;	// round 77: cheap rectangular private-lane certificate
 	private final static int		AI1_PRIVATE_EXACT_HORIZON	= 4;	// round 77: geometry-clipped fallback horizon
 	private final static int		AI1_PRIVATE_BASE_ESCAPES	= 3;	// broad rectangles need the original wide frontier
-	private final static int		AI1_PRIVATE_EXACT_ESCAPES	= 2;	// clipped slow or homogeneous moderate-risk lines may use two exits
+	private final static int		AI1_PRIVATE_EXACT_ESCAPES	= 2;	// clipped lines may use two exits (round 354: at speed beside a human too)
 	private final static int		AI1_PRIVATE_EXACT_NODES	= 512;	// per-turn exact-search budget; exhaustion fails closed
 	private final static int		AI1_PRIVATE_FIELD_MIN_RIVALS	= 5;	// round 78: compare field effects only in compressed large fields
 	private final static int		AI1_PRIVATE_CONVOY_RADIUS_V	= 2;	// round 79: look two mover-velocity spans along a nearly collinear train
@@ -1260,7 +1260,7 @@ final class RaceAi {
 				final int nx = pos[0] + nvx, ny = pos[1] + nvy;
 				if (sealable(nx, ny, nvx, nvy, playerNum))
 					continue;
-				if (simOutcome(nx, ny, nvx, nvy, playerNum, AI1_DJS_ROUNDS, true, true, false, false) < 0)
+				if (lost(simOutcome(nx, ny, nvx, nvy, playerNum, AI1_DJS_ROUNDS, true, true, false, false)))
 					continue;
 				fast = d;
 				fastT = poTByDir[d.ordinal()];
@@ -1295,7 +1295,7 @@ final class RaceAi {
 		// check the pick the pace overrides leave with ONE faithful joint search,
 		// with the horizon round 205 gave the cheap world: the rounds this
 		// landing needs to stop. Survival-only, like every other guard -- the
-		// pick is kept unless it provably dies and an alternative survives.
+		// pick is kept unless its forecast dies or ends doomed (round 354) and an alternative survives.
 		// Measured head-to-head (mirrored, 840 pairs a slice): -0.024 places
 		// with 72 candidate crashes against the champion's 125 in the same
 		// races; a whole field of these cars crashes 79 times per 730 races
@@ -1347,19 +1347,22 @@ final class RaceAi {
 			// only if BOTH the score-shaped-rival and scorer-rival joint worlds reach
 			// the finish at the empty-map lower bound (ttf+1 simulation rounds; the
 			// first partial round contains only players after me). The normal DJS
-			// ran afterwards with its own survival veto until round 310.
+			// ran afterwards with its own survival veto until round 310. Round 354, place first (the owner's
+			// rank-first rule): finishing sooner is no gain behind one more rival. The pick and each certified
+			// sprint get the places their forecasts give them in the two worlds (forecastPlaces). A sprint that
+			// is behind the pick in either is refused; of two sprints the better placed wins, then the faster.
 			if (!inScorerSim) {
 				final int chosenT = poTByDir[chosen.ordinal()];
-				final boolean homogeneousLive = chosenT > AI1_FINISH_CERT_TTF
-						&& kindHomogeneousField(playerNum);
 				// Multi-lap: the sprint exists to cross ASAP -- final lap only.
-				int sprintT = game.onFinalLap(playerNum) ? chosenT : Integer.MIN_VALUE;
+				final int slowest = game.onFinalLap(playerNum) ? chosenT : Integer.MIN_VALUE;
+				int sprintT = Integer.MAX_VALUE;
+				long sprintPlaces = Long.MAX_VALUE;
+				int[] pickPlaces = null;
 				Direction sprint = null;
 				for (final Direction d : DIRECTIONS) {
 					final int t = poTByDir[d.ordinal()];
-					if (d == chosen || t >= sprintT || t > AI1_FINISH_HOMOGENEOUS_TTF
-							|| (t > AI1_FINISH_CERT_TTF && (d == Direction.NONE
-									|| !homogeneousLive))
+					if (d == chosen || t >= slowest || t > AI1_FINISH_HOMOGENEOUS_TTF
+							|| t > AI1_FINISH_CERT_TTF && d == Direction.NONE
 							|| trapByDir[d.ordinal()] > AI1_TRAP_L1)
 						continue;
 					final int nvx = vel[0] + d.dx, nvy = vel[1] + d.dy;
@@ -1377,6 +1380,15 @@ final class RaceAi {
 					// or that met the confirm depth limit. Neither changed a real decision in 9,200
 					// fleet races, and with this round's five legs removed together at every depth
 					// every one of those races is unchanged.
+					if (pickPlaces == null)
+						pickPlaces = forecastPlaces(pos, vel, playerNum, chosen, chosenT);
+					final int[] places = forecastPlaces(pos, vel, playerNum, d, t);
+					final long both = (long) places[0] + places[1];
+					if (Math.min(places[0], places[1]) == Integer.MAX_VALUE
+							|| places[0] > pickPlaces[0] || places[1] > pickPlaces[1]
+							|| both > sprintPlaces || both == sprintPlaces && t >= sprintT)
+						continue;
+					sprintPlaces = both;
 					sprint = d;
 					sprintT = t;
 				}
@@ -1604,25 +1616,55 @@ final class RaceAi {
 		return reach.turnsToGate(lapGate, x, y, vx, vy);
 	}
 
-	/** Whether every live rival runs the mover's policy. Since the 2026-09-04
-	 *  promotion every AI kind is the one policy, so the question is whether a
-	 *  human is among the live rivals; before it the gates compared kind labels,
-	 *  which kept them off in the mixed-label fleet field for no reason. */
-	private boolean kindHomogeneousField(final int playerNum) {
-		for (final Player p : game.players)
-			if (p.getNumber() != playerNum && !p.isFinished() && !p.isAi())
-				return false;
-		return true;
+	/** Round 354: the places, counted from 0, in which the finish sprint's two worlds (score-shaped rivals, scorer rivals) leave
+	 *  the mover after this landing, forecast until it can be home, its map distance after the partial first round. By the
+	 *  chooser's measure (ppPlaceKey): the rivals home before it and those projected home before it, where a rival whose
+	 *  forecast crashed keeps its projection and its crash does not end the race. Integer.MAX_VALUE where the mover dies,
+	 *  ends doomed or has no way home, so that anything live beats it. */
+	private int[] forecastPlaces(final int[] pos, final int[] vel, final int playerNum, final Direction d,
+			final int turns) {
+		final int[] places = { Integer.MAX_VALUE, Integer.MAX_VALUE };
+		if (turns == Integer.MAX_VALUE)
+			return places;
+		final int nvx = vel[0] + d.dx, nvy = vel[1] + d.dy;
+		final int nx = pos[0] + nvx, ny = pos[1] + nvy;
+		final boolean projected = exactPot != null || game.lapGates == null; // as jointChooser ranks (round 316)
+		final int n = game.players.length;
+		final int outerKeyDepth = placeKeyDepth, outerPpDepth = ppDepth;
+		final long outerKey = placeKey, outerMargin = placeMargin, outerControlKey = ppControlKey, outerCutoff = bnbCutoff;
+		final OptimalPotential outerBound = bnbPot;
+		try {
+			placeKeyDepth = simDepth + 1;
+			ppDepth = projected ? simDepth + 1 : -1;
+			bnbPot = null; // no bound: the place is asked, not whether an incumbent is beaten
+			bnbCutoff = Long.MAX_VALUE;
+			for (int world = 0; world < 2; world++) {
+				placeKey = -1;
+				final int outcome = world == 0
+						? simOutcome(nx, ny, nvx, nvy, playerNum, turns + 1, true, true, true, false)
+						: simOutcome(nx, ny, nvx, nvy, playerNum, turns + 1, true, true, true, true,
+								AI1_DEEP_CERT_RIVALS, null);
+				if (outcome >= 0 && placeKey >= 0 && placeKey < PP_DOOMED) {
+					final long strides = placeKey / PLACE_KEY_STRIDE; // projected: n a finisher, 1 a rival projected home before
+					places[world] = (int) (projected ? strides / n + strides % n : strides);
+				}
+			}
+		} finally {
+			placeKeyDepth = outerKeyDepth;
+			ppDepth = outerPpDepth;
+			placeKey = outerKey;
+			placeMargin = outerMargin;
+			ppControlKey = outerControlKey;
+			bnbPot = outerBound;
+			bnbCutoff = outerCutoff;
+		}
+		return places;
 	}
 
-	/** Whether every racer in the starting roster runs the mover's policy.
-	 *  Unlike the live-field gate, this cannot become true late in a mixed race
-	 *  after the human has finished or crashed. */
-	private boolean kindHomogeneousRoster(final int playerNum) {
-		for (final Player p : game.players)
-			if (p.getNumber() != playerNum && !p.isAi())
-				return false;
-		return true;
+	/** Round 354: does this verdict lose the mover -- dead (negative), or doomed, with no finite distance at the forecast's end
+	 *  (Integer.MAX_VALUE)? The owner's rule of 2026-10-31: a doomed forecast ranks below any live one. */
+	private static boolean lost(final int verdict) {
+		return verdict < 0 || verdict == Integer.MAX_VALUE;
 	}
 
 	/** Round 106: recover a one-turn acceleration only in a bounded forward
@@ -1641,7 +1683,7 @@ final class RaceAi {
 			final int[] turnsByDir) {
 		final int chosenT = turnsByDir[chosen.ordinal()];
 		if (chosenT == Integer.MAX_VALUE || chosenT < AI1_FINISH_HOMOGENEOUS_TTF + 2
-				|| chosenT > AI1_FIELD_ACCEL_MAX_TTF || !kindHomogeneousRoster(playerNum))
+				|| chosenT > AI1_FIELD_ACCEL_MAX_TTF)
 			return chosen;
 		int liveRivals = 0, rivalsAhead = 0;
 		long aheadProgress = 0L;
@@ -1739,8 +1781,8 @@ final class RaceAi {
 						fieldProofRounds, AI1_DEEP_CERT_RIVALS, rolloutFieldCost);
 				chosenField = rolloutFieldCost[0];
 				// Round 291 (round 289): the field's cost is no veto (the racecraft rule).
-				if (chosenFinal < 0)
-					return chosen;
+				if (chosenFinal < 0) // round 354: a pick that dies here yields to a landing that lives
+					chosenFinal = Integer.MAX_VALUE;
 			}
 			final int candidateFinal = scorerFieldOutcome(nx, ny, nvx, nvy, playerNum,
 					fieldProofRounds, AI1_DEEP_CERT_RIVALS, rolloutFieldCost);
@@ -1774,10 +1816,6 @@ final class RaceAi {
 			return chosen;
 		final double chosenRest = scoreByDir[chosen.ordinal()] - trapByDir[chosen.ordinal()];
 		RaceAiPrivateLane.ProofSession privateProof = null;
-		// Promotion semantics (round 83 mirror, round 223): "self-play" means
-		// every rival runs the mover's policy -- since the 2026-09-04 promotion
-		// that is every AI kind, so only a human breaks it.
-		final boolean homogeneousFrontier = kindHomogeneousField(playerNum);
 		Direction best = null;
 		int bestT = chosenT;
 		double bestTrap = Double.MAX_VALUE;
@@ -1810,15 +1848,8 @@ final class RaceAi {
 			boolean certified = privateProof.certifiesApproximate(nx, ny, nvx, nvy, turns,
 					AI1_PRIVATE_BASE_HORIZON, AI1_PRIVATE_BASE_ESCAPES);
 			if (!certified) {
-				// The narrower two-exit proof is safe only when every live rival uses
-				// the same frontier policy. In mixed fields, one car's acceleration
-				// can perturb a frozen-policy rival and create a delayed crash for a
-				// third car, so fast moves retain the broader three-exit certificate.
-				final int requiredEscapes = speedSquared(nvx, nvy) < AI1_DJS_SPD2
-						|| homogeneousFrontier
-						? AI1_PRIVATE_EXACT_ESCAPES : AI1_PRIVATE_BASE_ESCAPES;
 				certified = privateProof.certifiesExact(nx, ny, nvx, nvy, turns,
-						AI1_PRIVATE_EXACT_HORIZON, requiredEscapes);
+						AI1_PRIVATE_EXACT_HORIZON, AI1_PRIVATE_EXACT_ESCAPES);
 			}
 			if (!certified)
 				continue;
@@ -1843,17 +1874,20 @@ final class RaceAi {
 		final int scorerCap = compareField ? AI1_DEEP_CERT_RIVALS : AI1_SCORER_MAXRIVALS;
 		final int bestFinal = scorerFieldOutcome(bestX, bestY, bestVx, bestVy, playerNum,
 				AI1_DJS_SLOW_ROUNDS, scorerCap, null);
-		if (bestFinal < 0)
+		if (lost(bestFinal))
 			return chosen;
-		if (compareField) {
+		if (compareField || bestFinal >= VERDICT_PLACE_STRIDE) {
 			final int chosenVx = vel[0] + chosen.dx, chosenVy = vel[1] + chosen.dy;
 			final int chosenX = pos[0] + chosenVx, chosenY = pos[1] + chosenVy;
 			final int chosenFinal = scorerFieldOutcome(chosenX, chosenY, chosenVx, chosenVy,
-					playerNum, AI1_DJS_SLOW_ROUNDS, AI1_DEEP_CERT_RIVALS, null);
+					playerNum, AI1_DJS_SLOW_ROUNDS, scorerCap, null);
 			// In a compressed fast pack, take the private lane only when the same
 			// scorer-rival world proves strict self progress. Round 279: the field's
-			// cost is no veto (the racecraft rule), so it is not priced.
-			if (chosenFinal < 0 || bestFinal >= chosenFinal) {
+			// cost is no veto (the racecraft rule), so it is not priced. Round 354, place first: in any field the lane
+			// is refused where its forecast ends behind more finishers than the pick's; at equal places its map gain
+			// decides, as before. A lost pick yields.
+			if (!lost(chosenFinal) && (compareField ? bestFinal >= chosenFinal
+					: bestFinal / VERDICT_PLACE_STRIDE > chosenFinal / VERDICT_PLACE_STRIDE)) {
 				if (AI_DEBUG_DJS)
 					System.err.println("AIDBG PRIVATE-FIELD p=" + playerNum + " pos=(" + pos[0]
 							+ "," + pos[1] + ") keep " + chosen + " over " + best + " self "
@@ -1872,10 +1906,11 @@ final class RaceAi {
 	 * Round 82 frontier experiment: recover a one-turn map gain in the slow
 	 * class when the candidate is almost tied on every non-trap/non-uncertainty
 	 * score term. The broad class still requires four rivals ahead. Exactly
-	 * three may qualify only at slow-pack speed with a finite incumbent field
-	 * rollout. An eight-round six-rival scorer rollout must prove strict self
-	 * progress without increasing aggregate rival cost. High-speed candidates,
-	 * deaths, field regressions, ties, and model ambiguity fail closed. The seal
+	 * three may qualify only at slow-pack speed. An eight-round six-rival
+	 * scorer rollout must prove strict self progress; the field's cost is no
+	 * veto (round 279). High-speed candidates, a candidate's death or doom and
+	 * ties fail closed; since round 354 an incumbent that dies there yields, and
+	 * of the candidates that pass the best verdict wins, place first. The seal
 	 * guard and the danger guards that ran afterwards went in rounds 234 and 310;
 	 * the round-232 kinematic confirm still does.
 	 */
@@ -1885,10 +1920,12 @@ final class RaceAi {
 		final int chosenT = turnsByDir[chosen.ordinal()];
 		if (chosenT == Integer.MAX_VALUE || chosenT < AI1_STAGED_MIN_TURNS)
 			return chosen;
-		// Round 79's convoy counterexample established that a mover-safe pace
-		// change can destabilise a different policy hundreds of moves later.
-		// This new long-horizon certificate is therefore self-play-only until a
-		// mixed-policy externality proof exists.
+		// Round 354 (the owner, 2026-12-22: "do it"): this override, field acceleration, the private
+		// lane's two-exit proof at speed and the finish sprint beyond AI1_FINISH_CERT_TTF turns were held
+		// back beside a human for what the pace might do to other cars: a crash hundreds of moves later
+		// (rounds 79 and 83), other places in a mixed field (round 94). The racecraft rule (2026-09-07)
+		// lets neither veto, so who drives a rival is no longer asked. In a race of AI cars the four
+		// tests always passed: nothing changes there.
 		int rivalsAhead = 0;
 		final boolean stagedLaunch = useTrackDistanceForStagedLaunch(vel[0], vel[1],
 				game.startZoneA.contains(pos[0], pos[1]));
@@ -1896,8 +1933,6 @@ final class RaceAi {
 		for (final Player p : game.players) {
 			if (p.getNumber() == playerNum || p.isFinished())
 				continue;
-			if (!p.isAi())
-				return chosen;
 			final int[] rivalPos = p.getPosition();
 			// Round 91: a stationary starting-grid car has no velocity
 			// half-plane, so use the track-distance heuristic for that launch
@@ -1912,8 +1947,8 @@ final class RaceAi {
 				rivalsAhead++;
 		}
 		// Round 82 opens the adjacent three-ahead class, but only after the
-		// incumbent reaches the established slow-pack speed floor and its own
-		// scorer-world field outcome is finite. The four-ahead class is unchanged.
+		// incumbent reaches the established slow-pack speed floor. The four-ahead
+		// class is unchanged.
 		if (rivalsAhead < 3)
 			return chosen;
 		final double chosenRest = scoreByDir[chosen.ordinal()] - trapByDir[chosen.ordinal()];
@@ -1925,6 +1960,7 @@ final class RaceAi {
 		int chosenFinal = Integer.MIN_VALUE;
 		long chosenField = Long.MAX_VALUE;
 		Direction best = null;
+		int bestFinal = Integer.MAX_VALUE;
 		double bestRestDelta = Double.MAX_VALUE;
 		for (final Direction d : DIRECTIONS) {
 			final int turns = turnsByDir[d.ordinal()];
@@ -1954,16 +1990,19 @@ final class RaceAi {
 				chosenFinal = scorerFieldOutcome(chosenX, chosenY, chosenVx, chosenVy, playerNum,
 						AI1_STAGED_HORIZON, AI1_DEEP_CERT_RIVALS, rolloutFieldCost);
 				chosenField = rolloutFieldCost[0];
+				if (chosenFinal < 0) // round 354: as in the field acceleration
+					chosenFinal = Integer.MAX_VALUE;
 			}
-			if (chosenFinal < 0)
-				return chosen;
 			// Round 279: the field's cost is no veto (the racecraft rule).
 			final int candidateFinal = scorerFieldOutcome(nx, ny, nvx, nvy, playerNum,
 					AI1_STAGED_HORIZON, AI1_DEEP_CERT_RIVALS, null);
 			if (candidateFinal < 0 || candidateFinal >= chosenFinal)
 				continue;
-			if (best == null || restDelta < bestRestDelta) {
+			// Round 354: place first, then time (the verdict); the score orders equal verdicts only.
+			if (best == null || candidateFinal < bestFinal
+					|| candidateFinal == bestFinal && restDelta < bestRestDelta) {
 				best = d;
+				bestFinal = candidateFinal;
 				bestRestDelta = restDelta;
 			}
 		}
@@ -3860,7 +3899,8 @@ final class RaceAi {
 	private int awareDepth = -1, awareRival = -1;
 	/** Round 316: the forecast depth whose rollout ranks by projected place (-1: none); every
 	 *  chooser call sets it per landing beside placeKeyDepth -- to its rollouts' depth where it
-	 *  ranks by projected place (round 326: nested calls too), else -1 -- and puts it back. */
+	 *  ranks by projected place (round 326: nested calls too), else -1 -- and puts it back, and so
+	 *  does forecastPlaces for the finish sprint (round 354). */
 	private int ppDepth = -1;
 	/** Round 327: the running top-level decision began with exactly two live cars -- a duel, or the
 	 *  last two cars of a bigger field -- so its chooser forecasts, nested ones too, run
@@ -3887,7 +3927,8 @@ final class RaceAi {
 	private static final int PP_UNDEF = Integer.MAX_VALUE, PP_DONE = Integer.MIN_VALUE;
 	/** Round 337: above every live key -- a doomed forecast's key without projected place, its offset with it (ppDoomed). */
 	private static final long PP_DOOMED = Long.MAX_VALUE / 2;
-	/** Round 316: the round-270/274 key of the last projected-place forecast (debug only). */
+	/** Round 316: the round-270/274 key of the last projected-place forecast (debug only; round 354: a classified mover's
+	 *  time in it is its own). */
 	private long ppControlKey = -1;
 
 	/** Round 316: the rank-first place key with projected place. Rivals FINISHED ahead
@@ -3941,14 +3982,6 @@ final class RaceAi {
 		return time == Integer.MAX_VALUE ? PP_DOOMED : 0;
 	}
 
-	/** Round 316: does a rival whose forecast crashed still hold a projection -- presumed racing, so
-	 *  a classification that rival's crash made possible is no finish? Asked with no rival live. */
-	private static boolean ppRacing(final int myIdx, final int[] arrival) {
-		for (int i = 0; i < arrival.length; i++)
-			if (i != myIdx && arrival[i] != PP_UNDEF && arrival[i] != PP_DONE)
-				return true;
-		return false;
-	}
 	/** perf_aware (exact): the moves of suppressed decisions met in this top-level decision
 	 *  (or standalone rollout), and whether a top-level decision owns that memo now. */
 	private final RaceAiMoveMemo suppressedMoves = new RaceAiMoveMemo();
@@ -4052,10 +4085,10 @@ final class RaceAi {
 	private int placeKeyDepth = -1;
 	/** Round 348: the margin (ppMargin) of the forecast that wrote placeKey; 0 where it has none -- a
 	 *  forecast not ranked by projected place, one that ends with the mover finished or doomed, and
-	 *  one that ends by a classification which a rival's forecast crash reopens. That last one is
-	 *  ranked as at a horizon (round 316) and can share a horizon forecast's verdict, its 0 against
-	 *  a sum; it needs every rival that did not crash to finish inside the forecast, and the arm was
-	 *  measured so. The rollout started at simDepth == placeKeyDepth writes it wherever it writes
+	 *  one that ends by a classification. That last one is timed as at a horizon (round 354; round 316
+	 *  where a rival's forecast crash reopens it) and can share a horizon forecast's verdict, its 0
+	 *  against a sum; it needs every rival that did not crash to finish inside the forecast, and the arm
+	 *  was measured so. The rollout started at simDepth == placeKeyDepth writes it wherever it writes
 	 *  placeKey; a rollout that dies leaves a value no pick rule reads. */
 	private long placeMargin;
 
@@ -4090,7 +4123,7 @@ final class RaceAi {
 			outFieldCost[0] = 0L;
 		long failedRivalCost = 0L;
 		boolean myFinished = false;
-		int rivalsFinished = 0, aheadAtMyFinish = 0, myFinishRound = 0, endRound = 0;
+		int rivalsFinished = 0, aheadAtMyFinish = 0;
 		int liveCount = 0;
 		int myIdx = 0;
 		for (int i = 0; i < game.players.length; i++) {
@@ -4146,7 +4179,7 @@ final class RaceAi {
 		// from the moves it needs to shed the excess and the exact distance after them.
 		final boolean pp = simDepth == ppDepth;
 		final int[] arrival = workspace.ppArrival;
-		int ppMyRound = 0;
+		int lastMoveRound = 0; // of the mover
 		if (pp)
 			for (int i = 0; i < game.players.length; i++) {
 				arrival[i] = PP_UNDEF;
@@ -4334,7 +4367,6 @@ final class RaceAi {
 		final int terminalLiveCount = game.players.length == 1 ? 0 : 1;
 		boolean raceOver = liveCount <= terminalLiveCount;
 		for (int round = 0; round < rounds && !raceOver; round++) {
-			endRound = round;
 			// First simulated round: only players after me in this real round's
 			// move order still move before my next slot.
 			final int from = round == 0 ? game.subgamestate + 1 : 0;
@@ -4428,7 +4460,6 @@ final class RaceAi {
 					alive[i] = false;
 					liveCount--;
 					if (i == myIdx) {
-						myFinishRound = round;
 						aheadAtMyFinish = rivalsFinished;
 						if (outFinalTier != null)
 							outFinalTier[0] = 3;
@@ -4466,7 +4497,8 @@ final class RaceAi {
 					liveCount--;
 					if (outFieldCost != null)
 						failedRivalCost += ROLLOUT_FAILURE_COST;
-					// Round 309: in the chooser's own rollout a rival's crash is no win. The forecast's
+					// Round 309: in the chooser's own rollout (round 354: and in the finish sprint's place
+					// forecasts) a rival's crash is no win. The forecast's
 					// rival is a model and its crash a possibility, not a fact (the duel proof keeps the
 					// proven ones); a forecast that ended the race there made the chooser chase phantom
 					// wins in duels. The mover races on alone and is ranked by its own time: duels
@@ -4482,7 +4514,7 @@ final class RaceAi {
 				updateRolloutFrame(workspace, i);
 				if (pp) { // round 316: the rival's projected finishing round; the mover's last move
 					if (i == myIdx)
-						ppMyRound = round;
+						lastMoveRound = round;
 					else {
 						final int t = humanAboveCap(game.players[i], move[2], move[3]) // round 340
 								? shedTurns(workspace.laps[i], workspace.gates[i], move[0], move[1], move[2], move[3])
@@ -4511,12 +4543,12 @@ final class RaceAi {
 			// Classification has zero remaining distance, even for a survivor whose
 			// next physical move would crash. Preserve costs already incurred, but
 			// do not charge phantom future moves or a failure to a surviving rival.
+			// (The returned verdict; the chooser's key times the mover itself, below.)
 			for (int i = 0; i < game.players.length; i++) {
 				if (!alive[i])
 					continue;
 				alive[i] = false;
 				if (i == myIdx) {
-					myFinishRound = endRound;
 					aheadAtMyFinish = rivalsFinished;
 					myFinished = true;
 					if (outFinalTier != null)
@@ -4542,39 +4574,35 @@ final class RaceAi {
 			outFinalTier[0] = safeSuccessorsOverState(px[myIdx], py[myIdx], vx[myIdx], vy[myIdx],
 					myIdx, px, py, alive);
 		final int myTime = myFinished ? 0 : ttf(px[myIdx], py[myIdx], vx[myIdx], vy[myIdx]);
-		if (simDepth == placeKeyDepth)
-			placeMargin = 0; // round 348: no margin unless the horizon branch below writes one
-		if (simDepth == placeKeyDepth)
-			placeKey = myFinished
-					? aheadAtMyFinish * PLACE_KEY_STRIDE + myFinishRound
-					: myTime == Integer.MAX_VALUE ? PP_DOOMED // Round 337 (round 293): below every live key
-					: rivalsFinished * PLACE_KEY_STRIDE + (rounds - 1) + Math.min(myTime, PLACE_KEY_STRIDE / 2);
-		// Round 316: projected place; the round-270/274 key is kept for PP_DEBUG. At the
-		// horizon the mover's round is (rounds - 1) + myTime. A classification (a rival's finish
-		// left only the mover) is its finish unless a rival whose forecast crashed is presumed
-		// racing: then the race is not over and it ranks as at a horizon from the mover's state.
-		if (pp && simDepth == placeKeyDepth) {
-			ppControlKey = placeKey;
-			if (!myFinished) {
-				placeKey = ppDoomed(myTime) + ppPlaceKey(myIdx, rivalsFinished, false,
-						myTime == Integer.MAX_VALUE ? Long.MAX_VALUE : rounds - 1L + myTime,
-						rounds - 1L + Math.min(myTime, PLACE_KEY_STRIDE / 2), alive, arrival);
-				if (myTime != Integer.MAX_VALUE) // round 348: the margin at the horizon, on the key's rounds
-					placeMargin = ppMargin(myIdx, rounds - 1L + myTime, arrival);
-			} else if (!ppRacing(myIdx, arrival))
-				placeKey = ppPlaceKey(myIdx, aheadAtMyFinish, true, myFinishRound, myFinishRound, alive, arrival);
-			else {
-				final int t = ttfFor(myIdx, px[myIdx], py[myIdx], vx[myIdx], vy[myIdx]);
-				placeKey = ppDoomed(t) + ppPlaceKey(myIdx, aheadAtMyFinish, false,
-						t == Integer.MAX_VALUE ? Long.MAX_VALUE : (long) ppMyRound + t,
-						ppMyRound + Math.min(t, PLACE_KEY_STRIDE / 2), alive, arrival);
+		// In a forecast that is asked for its place the mover is still on the road here, its own finish has returned above:
+		// it stands at the horizon, or the rivals' finishes ended the race and it is classified behind them. Round 354, time
+		// second is the mover's own time: either way its finishing round is that of its last move plus its distance home. A
+		// classified mover was timed by the round of the last rival's finish, so among the forecasts that lose, the chooser
+		// took the one where that rival crosses soonest. (With a rival whose forecast crashed presumed racing, round 316
+		// timed it so already.) Where the distance home is not known, on a lap course without the exact potential, all
+		// live classified forecasts of a place tie.
+		if (simDepth == placeKeyDepth) {
+			placeMargin = 0; // round 348: no margin unless the horizon writes one below
+			int t = myFinished ? ttf(px[myIdx], py[myIdx], vx[myIdx], vy[myIdx]) : myTime;
+			if (myFinished && !pp && t != Integer.MAX_VALUE)
+				t = 1; // the distance to a gate, not home
+			final long lastRound = myFinished && pp ? lastMoveRound : rounds - 1L;
+			final long time = lastRound + Math.min(t, PLACE_KEY_STRIDE / 2);
+			placeKey = t == Integer.MAX_VALUE ? PP_DOOMED // Round 337 (round 293): below every live key
+					: rivalsFinished * PLACE_KEY_STRIDE + time;
+			if (pp) { // round 316: projected place; the key above is kept for PP_DEBUG
+				ppControlKey = placeKey;
+				placeKey = ppDoomed(t) + ppPlaceKey(myIdx, rivalsFinished, false,
+						t == Integer.MAX_VALUE ? Long.MAX_VALUE : lastRound + t, time, alive, arrival);
+				if (!myFinished && t != Integer.MAX_VALUE) // round 348: the margin at the horizon, on the key's rounds
+					placeMargin = ppMargin(myIdx, lastRound + t, arrival);
 			}
 		}
 		return rankVerdict(myFinished ? aheadAtMyFinish : rivalsFinished, myTime);
 	}
 
 	/** Danger joint search (round 40, shared champion): if the chosen landing DIES in
-	 *  the joint rollout, switch to the surviving candidate with the best
+	 *  the joint rollout, or since round 354 ends it doomed, switch to the surviving candidate with the best
 	 *  sim-final turnsToFinish; keep the chosen move in every other case.
 	 *  Round 310: the round-232 kinematic confirm is its one caller. The legs only
 	 *  the danger block armed went with it -- round 98's thread search, the round
@@ -4601,12 +4629,12 @@ final class RaceAi {
 		// suppressed world, is gone (measured with round 117's admission: guardedFieldPaceOverride).
 		// With it went the confirm of the escapes by two more forecasts, which only a pick the leg
 		// had killed reached, and the confirm depth that nothing raised any more.
-		if (chosenT >= 0)
+		if (!lost(chosenT))
 			return chosen;
 		final boolean dbg = AI_DEBUG_DJS || AI_DEBUG_PLAYER == playerNum;
 		if (dbg)
 			System.err.println("AIDBG DJS p=" + playerNum + " pos=(" + pos[0] + "," + pos[1] + ") vel=(" + vel[0]
-					+ "," + vel[1] + ") chosen=" + chosen + " DIES in-sim");
+					+ "," + vel[1] + ") chosen=" + chosen + (chosenT < 0 ? " DIES in-sim" : " DOOMED in-sim"));
 		Direction best = null;
 		int bestT = Integer.MAX_VALUE;
 		for (final Direction d : DIRECTIONS) {
@@ -4628,7 +4656,7 @@ final class RaceAi {
 					scorerRivals, scorerSelf, scorerCap, null);
 			if (dbg)
 				System.err.println("AIDBG DJS  alt " + d + " land=(" + nx + "," + ny + ") simT="
-						+ (t < 0 ? "DIES" : String.valueOf(t)));
+						+ (t < 0 ? "DIES" : t == Integer.MAX_VALUE ? "DOOMED" : String.valueOf(t)));
 			if (t >= 0 && t < bestT) {
 				bestT = t;
 				best = d;
@@ -4984,7 +5012,8 @@ final class RaceAi {
 		// ahead first, then rivals projected to finish ahead, then the mover's time -- decided once, so
 		// every landing is on one scale. Nested choosers (aware upgraded moves, true confirms: the
 		// mover's own continuation and every model of a car) kept the round-270/274 key until round 326
-		// (below); a lap race over the exact potential's budget (the Nordschleife) keeps it. Against
+		// (below); a lap race over the exact potential's budget (the Nordschleife) keeps it (round 354: its
+		// live classified forecasts of a place tie). Against
 		// the round-314 champion: duels -0.079 +- 0.007 places on random starts, -0.079 +- 0.007
 		// held-out, -0.068 +- 0.006 computed (the two-car variant, which races as this in duels);
 		// eight-car fields -0.010 +- 0.021 held-out, -0.070 +- 0.020 computed, -0.014 +- 0.003
@@ -5208,8 +5237,9 @@ final class RaceAi {
 
 	/** perf_bnb (exact, tie-preserving): branch-and-bound on the chooser's landings. A live
 	 *  verdict of the chooser's own rollout is rf * S + time (S = PLACE_KEY_STRIDE, rf the
-	 *  rivals finished, which only grows): the mover's finishing round; the round a rival's
-	 *  finish left it alone, with that rival in rf; or rounds - 1 plus its exact distance at
+	 *  rivals finished, which only grows): the mover's finishing round; where a rival's finish left
+	 *  it alone, with that rival in rf, the round of its last move plus its exact distance (round
+	 *  354; that rival's finishing round before); or rounds - 1 plus its exact distance at
 	 *  the horizon (crashes never end this rollout). The exact potential obeys the rollout's
 	 *  referee for the mover: every legal mover move is an edge or a seed of its backward
 	 *  search -- the same edge legality and gate events in the frame's remaining events, every
@@ -5239,8 +5269,7 @@ final class RaceAi {
 	 *  landing is rolled in full: every bound is checked against the verdict it bounds and
 	 *  the pruned loop's pick against the real one (PERF-AWARE BNB MISMATCH). Round 316: a
 	 *  projected-place verdict is at least the round-270/274 key of the same rollout, path by
-	 *  path (n >= 1 strides per finished rival, the same time part; a classification a crashed
-	 *  rival's projection reopens needs a rival's finish and n >= 2), so the bound still bounds
+	 *  path (n >= 1 strides per finished rival, the same time part), so the bound still bounds
 	 *  it from below and the strict cutoffs keep every tie; the cutoff, a projected-place
 	 *  verdict, only prunes less -- at any depth (round 326's nested calls). */
 	private static final boolean PERF_NO_BNB = Boolean.getBoolean("ai.perf.noBnb");
@@ -5254,7 +5283,8 @@ final class RaceAi {
 	private static final java.util.concurrent.atomic.AtomicLongArray BNB_COUNTS =
 			PERF_BNB_STATS ? bnbCounters() : null;
 	/** perf_bnb: the bound jointChooser hands its next rollout, taken by simOutcomeCore at
-	 *  entry when simDepth == placeKeyDepth (only a chooser's own rollout runs there): the
+	 *  entry when simDepth == placeKeyDepth (a chooser's own rollout runs there, and round 354's
+	 *  forecastPlaces, which hands none): the
 	 *  potential (null: no bound) and the live incumbent's verdict (Long.MAX_VALUE: none). */
 	private OptimalPotential bnbPot;
 	private long bnbCutoff = Long.MAX_VALUE;

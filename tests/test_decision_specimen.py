@@ -15,6 +15,7 @@ SPECIMENS = {
     "ai1_graduated_field_accel_regression": 1,
     "ai1_margin_regression": 2,  # round 350: the second one is a race of two cars
     "ai1_mirror_regression": 2,  # round 352: races of two cars
+    "ai1_place_first_regression": 4,  # round 354
     "ai1_pace_regression": 3,
     "ai1_staged_pace_regression": 2,
 }

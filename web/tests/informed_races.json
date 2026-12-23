@@ -7,8 +7,8 @@
       "seed": 1,
       "laps": 1,
       "policy": "informed",
-      "sha256": "742028dc5d4c6ba6e85e01b3231fbe3391d82c5d206c1d444cce7e7c79ab6b08",
-      "note": "Round 344 draw (the seed's SplitMix64 stream breaks a computed start's tie; on 1a58439 the grid moves from A 7,27 and B 13,27 to A 14,27 and B 11,28): re-frozen from measurement. Desktop and browser logs are byte-identical, as the parity test asserts before this digest; the same race on the bench box gives this digest with an empty and a warm reach cache at 2g and with an empty one at 4g."
+      "sha256": "abebc29a2cec1dc90b67b9517a0033f6c1f7b336bd7e7736703570d4165ce3f8",
+      "note": "Round 344 draw (the seed's SplitMix64 stream breaks a computed start's tie; on 1a58439 the grid moves from A 7,27 and B 13,27 to A 14,27 and B 11,28): re-frozen from measurement. Desktop and browser logs are byte-identical, as the parity test asserts before this digest; the same race on the bench box gives this digest with an empty and a warm reach cache at 2g and with an empty one at 4g. Round 354 (a forecast that loses is timed by the mover's own last round and distance home): re-frozen from measurement; the first car's moves are unchanged, the second, which loses either way, leaves its cell at (11,28) with NW rather than N and takes a faster line; the bench box gives this digest too."
     }
   ]
 }

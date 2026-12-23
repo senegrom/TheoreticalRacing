@@ -67,7 +67,8 @@ PROMOTED_ALL_MOVES = {1: 60, 2: 61, 3: 61, 4: 62, 5: 62, 6: 62, 7: 63, 8: 62}
 # Round 333: re-frozen from measurement (the mover's aware forecast plays eight own moves by its full policy in every decision).
 # Round 335: re-frozen from measurement (every rival but the relevant one plays its first two forecast moves by its full policy).
 # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream); the race of the note above PROMOTED_FINISHERS.
-PROMOTED_SHA256 = 'b9b6b54ee9ec6f0bac9e136534e41d2f5a403c5d3ba8267c6ea26762bbb94a7a'
+# Round 354: re-frozen from measurement (place first, time second in the pace overrides and in a lost forecast's time); the same classification on the same own moves, a different trajectory from move 392 (p8's 49th: N from (44,137) at v(7,0) to (51,136) at v(7,-1) rather than NE to (52,136) at v(8,-1)).
+PROMOTED_SHA256 = '5255819db9383d722c780a3c26d95e9cff0acfcf82cc71ed4721065c5bfddf03'
 
 
 def main() -> int:

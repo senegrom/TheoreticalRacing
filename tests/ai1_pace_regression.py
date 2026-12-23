@@ -68,10 +68,21 @@ LABELS = ("AI2",)
 # rounds kept it while the race ran faster. 891 was the round-224 sum of the race
 # on the grid before round 345, which no longer exists, so the bound is re-derived
 # from the new race: 816.
-MAX_FINISH_MOVE_SUM = 816
+# Round 354: re-frozen from measurement (place first, time second in the pace overrides
+# and in a lost forecast's time); six finishers and one crash (seven and none before) --
+# recorded, not vetoed (AGENTS.md): p1 is third on its 116th (fourth on its 117th
+# before); p2 is fourth on its 117th (fifth on its 118th before); p5 is fifth on its
+# 118th (seventh on its 120th before); p8 is sixth on its 119th (third on its 115th
+# before); p3 is still the car running at the end, after 119 moves (120 before); p4 now
+# crashes on its 20th (move 156: NW from (107,3) at v(2,-3) to (108,-1) at v(1,-4))
+# (sixth on its 119th before); p6 and p7 as before. The race parts from round 353's on
+# move 106 (p2's 14th: it holds v(3,-3) from (91,22) to (94,19) rather than W to (93,19)
+# at v(2,-3)). The bound moves with the race: its six finishers' own measured sum, 697,
+# with no margin (816 before, with seven). SAFETY below records the measured (6, 1).
+MAX_FINISH_MOVE_SUM = 697
 
-# Round 94 extends the dual-model finish sprint from map TTF 15 to 20 only
-# in mover-kind homogeneous fields. Big Oval seed 7 is the smallest active
+# Round 94 extends the dual-model finish sprint from map TTF 15 to 20, until
+# round 354 only in mover-kind homogeneous fields. Big Oval seed 7 is the smallest active
 # gain; Le Mans seed 12 pins the extended-band NONE veto that removed the
 # broad experiment's sole slower race.
 # Round 345: that gain and that veto were measured on the grid before round
@@ -108,7 +119,8 @@ FINISH_EXPECTED = {
     # Round 328: re-frozen from measurement (aware's relevant rival plays its first three forecast moves by its full policy); Le Mans s12, whole in every round since round 94 pinned it, loses a car: p2 (seventh home before, on its 73rd move) now crashes on its 37th, at turn 290 ((81,147)->(83,154)), and seven finishers become six; p4 is still the car running at the end, after 71 moves (72 before), and p3, p5, p6, p7, p8 and p1 finish first to sixth as before -- recorded, not vetoed (AGENTS.md).
     # Round 331: re-frozen from measurement (the relevant rival keeps its three stronger forecast moves beside the second and third rivals'); Le Mans s12 keeps every car again: p2 (lost on its 37th move in rounds 328 to 330, at turn 290, (81,147)->(83,154)) now finishes seventh on its 73rd, as before round 328 -- it leaves round 330's line on its 9th move, at turn 66 (SE to v(3,-3) and (11,22), where it played E to v(3,-4) and (11,21)), and on its 37th, at turn 290, plays N from (82,143) at v(2,7), to (2,6) and (84,149) -- and p4 is still the car running at the end, after 72 moves (71 before); p3, p5, p6, p7, p8 and p1 finish first to sixth as before -- round 296's list again, so the case leaves SAFETY and takes the (7, 0) default.
     # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream); Le Mans s12 starts from a new grid and is a new race, with seven finishers and no crash: p1 wins on its 66th move, p2, p3, p5, p6, p7 and p8 finish second to seventh on their 67th, 68th, 69th, 70th, 71st and 72nd, and p4 is the car still running at the end, after 72 moves (sum 483).
-    ("lemans", 12): [66, 67, 68, 69, 70, 71, 72],
+    # Round 354: re-frozen from measurement (place first, time second in the pace overrides and in a lost forecast's time); seven finishers and no crash as before: p8 is still seventh, on its 71st (72nd before); p4 is still the car running at the end, after 71 moves (72 before); p1, p2, p3, p5, p6 and p7 as before. The race parts from round 353's on move 364 (p4's 46th: it holds v(-3,-1) from (78,163) to (75,162) rather than NW to (74,161) at v(-4,-2)).
+    ("lemans", 12): [66, 67, 68, 69, 70, 71, 71],
 }
 # Round 328: the measured (finishers, crashes) of a case that no longer keeps
 # seven finishers and zero crashes; every other case takes the (7, 0) default.
@@ -126,7 +138,9 @@ FINISH_EXPECTED = {
 # Round 345: all three races start from new grids (random starts: each car's own
 # draw from the seed's SplitMix64 stream) and are new races; each keeps seven
 # finishers and no crash, so no case needs an entry.
-SAFETY = {}
+# Round 354: Monaco seed 1 loses p4 (see MAX_FINISH_MOVE_SUM above) and joins this list
+# -- recorded, not vetoed (AGENTS.md).
+SAFETY = {("monaco", 1): (6, 1)}
 # Decision specimens (2026-11-13). A fleet scan (the 83 courses other than the Nordschleife over seeds 1-40, eight
 # AI2 cars, one lap, random starts: 3,320 races; a scratch build that prints the legs of top-level decisions only)
 # found the private-lane override switching 390 real picks that stood, 15 of them on Monaco, and the finish sprint
@@ -134,12 +148,16 @@ SAFETY = {}
 # Monaco s3, the live track (the Monaco race above runs the frozen fixture geometry): at turn 228 p4, on its 29th of
 # 141 moves, stands at (168,17) with v(2,3). Its pick is NW to v(1,2), 5 speed2, and the private-lane override
 # switches it to S, v(2,4), 20 speed2, one map turn faster (110 to 109). The race has seven finishers and no crash:
-# p1 wins on its 134th move, p2, p3, p5, p6 and p8 follow on their 135th, 136th, 137th, 138th and 139th and p7 on its
-# 141st, and p4 is the car still running at the end, after 141 moves (1,101 turns). With the override's switch off in
+# p1 wins on its 134th move, p2, p3, p5, p6 and p8 follow on their 135th, 136th, 137th, 138th and 140th and p7 on its
+# 142nd, and p4 is the car still running at the end, after 142 moves (1,104 turns). With the override's switch off in
 # top-level decisions only, a twin scratch build races the same race through turn 227 and plays NW at turn 228.
+# Round 354 (place first, time second in the pace overrides and in a lost forecast's time) moves the race from turn 703
+# on (p7's 88th move: E from (27,203) at v(-1,7) to (27,210) at v(0,7) rather than NE to (27,209) at v(0,6)); until then
+# p8, p7 and p4 had 139, 141 and 141 moves. The decision stands before that, and by the specimen rule it was shown again
+# on round 354's code: the print build races this race and prints the switch at turn 228, and the twin parts there.
 PRIVATE_LANE_SPECIMEN = decision_specimen.Specimen(
-    "monaco", 3, (7, 0, [134, 135, 136, 137, 138, 139, 141]),
-    "6042735c13dd912a8bed83b8a58b49f8669b3c2476676beb3385ccd7268b0c0a",
+    "monaco", 3, (7, 0, [134, 135, 136, 137, 138, 140, 142]),
+    "95f7720e573ea866c33f7ff8cd123dbf8a2b839c6dc7d9223e5d4da82c5be72e",
     "228 p4 AI S v(2,3)→(2,4) (168,17)→(170,21) ok",
 )
 # Big Oval s12: at turn 4 p4 makes its first move, from rest at (9,45). Its pick is N, and the finish sprint takes

@@ -127,7 +127,7 @@ def main() -> int:
         # property of the old trajectory rather than a rule the policy owes.
         # The finishing totals pinned above cover the outcome that matters.
 
-        # Round 94's longer finish sprint is homogeneous-only. The unrestricted
+        # Round 94's longer finish sprint was homogeneous-only until round 354. The unrestricted
         # experiment shifted places against the frozen policy on Gear. Until
         # 2026-09-27 this summed both orderings, which is 36 places per label by
         # construction (the two orderings mirror each other), so it could only

@@ -50,20 +50,20 @@
       "track": "hungaroring",
       "seed": 13,
       "players": 8,
-      "sha256": "c8c75021f69d46c56ea1fdc42e5d732553a7a260138b7f0623b76ba77144d2f6",
+      "sha256": "530f95da640bc0122912975860ed57f62811b11d6f92234abff78d801d8d19f5",
       "summary": {
-        "turns": 825,
-        "finishes": 6,
-        "crashes": 1,
+        "turns": 917,
+        "finishes": 7,
+        "crashes": 0,
         "results": [
           "F",
-          "G",
+          "A",
+          "E",
           "H",
+          "B",
           "C",
           "D",
-          "E",
-          "B",
-          "A"
+          "G"
         ]
       }
     },
@@ -128,9 +128,9 @@
       "track": "monaco",
       "seed": 16,
       "players": 8,
-      "sha256": "c1d52a089b1f330424d6e4e959ad1d9fef57b8cd59484fc56f044c1597a4b9ba",
+      "sha256": "e8edbbfea197285b4693d9d828d184bd000bebdc7672374892f8a5e5bfcde3ce",
       "summary": {
-        "turns": 1103,
+        "turns": 1101,
         "finishes": 7,
         "crashes": 0,
         "results": [
@@ -138,9 +138,9 @@
           "E",
           "F",
           "G",
+          "H",
           "A",
           "B",
-          "H",
           "D"
         ]
       }
@@ -172,20 +172,20 @@
       "track": "interlagos",
       "seed": 10,
       "players": 8,
-      "sha256": "3f30078206b0be3edecfce65bf08aa5655f29b39d87993ae76745bec783338e1",
+      "sha256": "7d5b213c906e00d70992ddc58e61dc0ae107c3ab3a19880fc84409e95379f8ec",
       "summary": {
-        "turns": 989,
+        "turns": 991,
         "finishes": 7,
         "crashes": 0,
         "results": [
           "E",
           "F",
+          "G",
           "H",
           "A",
-          "B",
           "C",
           "D",
-          "G"
+          "B"
         ]
       }
     },

@@ -24,9 +24,11 @@ public final class SimulationFollowupTests {
         if (args.length == 0 || args[0].equals("twingates")) testTwinGates();
         if (args.length == 0 || args[0].equals("twinfinish")) testTwinFinishLeaves();
         if (args.length == 0 || args[0].equals("predfinish")) testPredictedFinishLeaves();
+        if (args.length == 0 || args[0].equals("losttime")) testLostForecastTime();
+        if (args.length == 0 || args[0].equals("places")) testForecastPlaces();
         System.out.println("SimulationFollowupTests: legal blockades, proxy continuations, mover progress,"
-                + " human rivals above the AI cap, the rival twin's gate rules and its finishes, and the"
-                + " predictor's finishes OK");
+                + " human rivals above the AI cap, the rival twin's gate rules and its finishes, the"
+                + " predictor's finishes, a lost forecast's time and the sprint's place forecasts OK");
     }
 
     private static void testLegalBlockade() throws Exception {
@@ -208,6 +210,96 @@ public final class SimulationFollowupTests {
         return new Forecast(((int[]) get(w, "px"))[car], ((int[]) get(w, "py"))[car], ((int[]) get(w, "vx"))[car],
                 ((int[]) get(w, "vy"))[car], ((boolean[]) get(w, "alive"))[car], ((int[]) get(w, "ppArrival"))[car],
                 (long) get(g.ai, "placeKey") / RaceAi.VERDICT_PLACE_STRIDE, verdict);
+    }
+
+    /** Round 354: the step corridor with an AI1 mover and one AI1 rival, given as x, y, vx, vy; the mover's slot,
+     *  0 or 1, is to move. */
+    private static RaceGame duelCorridor(final int[] mover, final int[] rival, final int slot) throws Exception {
+        final RaceGame g = stepCorridor();
+        final Player me = car(slot + 1, mover[0], mover[1], mover[2], mover[3]);
+        final Player other = car(2 - slot, rival[0], rival[1], rival[2], rival[3]);
+        g.players = slot == 0 ? new Player[]{me, other} : new Player[]{other, me};
+        g.reach.computeDistMap(); g.reach.computeReachability();
+        g.subgamestate = slot;
+        return g;
+    }
+
+    /** Round 354: a mover whose rival's finish ends the forecast is classified behind it, and the chooser's key times
+     *  it by itself: the round of its last move plus its distance home, whenever the rival crosses. So one mover with
+     *  rivals that finish in different rounds gets one key, its own projected finishing round behind one finisher.
+     *  Before round 354 the time was the round of the rival's finish: of two lost forecasts the chooser took the one
+     *  where the rival is home sooner. A mover with no way home ranks as doomed. Without projected place (ppDepth off,
+     *  as on a lap course without the exact potential) the distance home is not known: every such forecast ties, and
+     *  doomed stays doomed. */
+    private static void testLostForecastTime() throws Exception {
+        final long stride = RaceAi.VERDICT_PLACE_STRIDE, doomed = Long.MAX_VALUE / 2;
+        final int rounds = 12;
+        final int[][] movers = {{40, 15, 3, 0}, {70, 14, 5, 0}, {60, 15, 6, 1}};
+        final int[][] rivals = {{170, 15, 6, 0}, {150, 15, 9, 0}, {120, 14, 9, 0}, {100, 15, 8, 0}};
+        for (int slot = 0; slot < 2; slot++)
+            for (final int[] mover : movers) {
+                final Set<Integer> finishes = new HashSet<>();
+                for (final int[] rival : rivals) {
+                    final RaceGame g = duelCorridor(mover, rival, slot);
+                    final int home = g.reach.turnsToFinish(mover[0], mover[1], mover[2], mover[3]);
+                    // The rival's finishing round: the first horizon that sees it.
+                    int seen = 0;
+                    for (int n = 1; n <= rounds && seen == 0; n++)
+                        if (g.ai.querySimOutcome(slot, n, true, false, true, 1, null) == stride) seen = n;
+                    check(seen > 0, "the rival did not finish inside the forecast");
+                    finishes.add(seen);
+                    final Forecast f = forecast(g, slot, slot, rounds);
+                    final long key = (long) get(g.ai, "placeKey");
+                    check(f.verdict() == stride && key == 2 * stride + home, "a classified mover's key is "
+                            + key + ", not one finisher ahead and its own round " + home + " (rival home in round "
+                            + seen + ", slot " + slot + "): " + f);
+                    set(g.ai, "placeKeyDepth", 1);
+                    final int plain = g.ai.querySimOutcome(slot, rounds, true, false, true, 1, null);
+                    set(g.ai, "placeKeyDepth", -1);
+                    check(plain == stride && (long) get(g.ai, "placeKey") == stride + rounds,
+                            "without projected place a classified mover's key is not the common one");
+                }
+                check(finishes.size() > 2, "the rivals do not finish in different rounds: " + finishes);
+            }
+        // Eleven cells a round towards the step on the row that ends there: no way home, but still on the road when
+        // the rival crosses, right after the mover's landing.
+        final RaceGame g = duelCorridor(new int[]{132, 5, 11, 0}, new int[]{170, 15, 6, 0}, 0);
+        check(g.reach.turnsToFinish(132, 5, 11, 0) == Integer.MAX_VALUE, "the fixture's mover has a way home");
+        final Forecast f = forecast(g, 0, 0, rounds);
+        check(f.verdict() == stride && (long) get(g.ai, "placeKey") >= doomed, "a classified mover with no way home is not doomed: " + f);
+        set(g.ai, "placeKeyDepth", 1);
+        g.ai.querySimOutcome(0, rounds, true, false, true, 1, null);
+        set(g.ai, "placeKeyDepth", -1);
+        check((long) get(g.ai, "placeKey") >= doomed, "without projected place a classified mover with no way home is not doomed");
+    }
+
+    /** Round 354: RaceAi.forecastPlaces, the places the finish sprint compares: behind a rival that is home first, ahead
+     *  of one that follows, none where the mover has no way home; and the fields a chooser keeps there are as before. */
+    private static void testForecastPlaces() throws Exception {
+        final Method m = RaceAi.class.getDeclaredMethod("forecastPlaces", int[].class, int[].class, int.class,
+                Direction.class, int.class);
+        m.setAccessible(true);
+        final Method frame = RaceAi.class.getDeclaredMethod("prepareDecisionFrame", int[].class, int[].class, int.class);
+        frame.setAccessible(true);
+        final int none = Integer.MAX_VALUE;
+        final int[][][] cases = {{{140, 15, 7, 0}, {160, 14, 8, 0}, {1, 1}}, {{140, 15, 7, 0}, {120, 14, 7, 0}, {0, 0}},
+                {{128, 5, 11, 0}, {60, 15, 5, 0}, {none, none}}};
+        for (final int[][] c : cases) {
+            final RaceGame g = duelCorridor(c[0], c[1], 0);
+            final int[] pos = g.players[0].getPosition(), vel = g.players[0].getVelocity();
+            frame.invoke(g.ai, pos, vel, 1);
+            set(g.ai, "placeKeyDepth", 7); set(g.ai, "ppDepth", 6); set(g.ai, "placeKey", 5L); set(g.ai, "placeMargin", 4L);
+            set(g.ai, "bnbCutoff", 3L);
+            final int turns = g.reach.turnsToFinish(pos[0] + vel[0], pos[1], vel[0], 0);
+            final int[] places = (int[]) m.invoke(g.ai, pos, vel, 1, Direction.NONE, turns == none ? 12 : turns);
+            check(Arrays.equals(places, c[2]), "the sprint's places are " + Arrays.toString(places) + ", expected "
+                    + Arrays.toString(c[2]));
+            check((int) get(g.ai, "placeKeyDepth") == 7 && (int) get(g.ai, "ppDepth") == 6 && (long) get(g.ai, "placeKey") == 5L
+                    && (long) get(g.ai, "placeMargin") == 4L && (long) get(g.ai, "bnbCutoff") == 3L,
+                    "a place forecast left its mark on the chooser's fields");
+            check(Arrays.equals((int[]) m.invoke(g.ai, pos, vel, 1, Direction.NONE, none), new int[]{none, none}),
+                    "a landing with no way home was given a place");
+        }
     }
 
     /** Round 340: RaceAi.shedTurns in the step corridor's one frame (no lap done, no gates). */

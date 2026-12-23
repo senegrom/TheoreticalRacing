@@ -61,7 +61,8 @@ PROOF_VETO = ("lemans", 87)
 # Round 341: re-frozen from measurement (the score's rival twin plays the rival's own gate rules).
 # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream); a new grid and a new race, seven finishers and no crash: p2 wins on its 66th own move, p4 is second on its 67th, p5 third on its 68th, p6 and p7 fourth and fifth on their 69th, p8 sixth on its 70th and p1 seventh on its 72nd, and p3 is the car still running at the end, after 71 moves.
 # Round 348: measured, nothing re-frozen (in a small group the chooser's equal forecasts go to the larger margin); the same seven finish in the same order on the same moves and p3 still runs at the end, after 71 moves, on a trajectory that parts from round 347's on move 214 (p6's 27th: NW from (65,71) at v(3,11) to (67,81) at v(2,10) rather than holding v(3,11) to (68,82)).
-PROMOTED = (7, 0, [66, 67, 68, 69, 69, 70, 72])
+# Round 354: re-frozen from measurement (place first, time second in the pace overrides and in a lost forecast's time); seven finishers and no crash as before: p7 is still fifth, on its 70th (69th before); p8 is still sixth, on its 71st (70th before); p1 is still seventh, on its 73rd (72nd before); p3 is still the car running at the end, after 72 moves (71 before); p2, p4, p5 and p6 as before. The race parts from round 353's on move 357 (p5's 45th: W from (64,157) at v(-5,-3) to (58,154) at v(-6,-3) rather than holding v(-5,-3) to (59,154)).
+PROMOTED = (7, 0, [66, 67, 68, 69, 70, 71, 73])
 # Round 278: re-frozen from measurement (the chooser's pick stands).
 # Round 281: re-frozen from measurement (every live rival plays its scorer in the chooser's rollouts).
 # Round 292b: re-frozen from measurement (the chooser judges the pace landing it adds).
@@ -73,7 +74,8 @@ PROMOTED = (7, 0, [66, 67, 68, 69, 69, 70, 72])
 # Round 333: re-frozen from measurement (the mover's aware forecast plays eight own moves by its full policy in every decision).
 # Round 336: re-frozen from measurement (gates are ordinary landings wherever the exact potential prices them).
 # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream); the race of the note above PROMOTED: p2, p4, p5, p6, p7, p8 and p1 home in that order, on their 66th, 67th, 68th, 69th, 69th, 70th and 72nd own moves.
-PROMOTED_FINISHERS = [(2, 66), (4, 67), (5, 68), (6, 69), (7, 69), (8, 70), (1, 72)]
+# Round 354: re-frozen from measurement (place first, time second in the pace overrides and in a lost forecast's time); the race of the note above PROMOTED.
+PROMOTED_FINISHERS = [(2, 66), (4, 67), (5, 68), (6, 69), (7, 70), (8, 71), (1, 73)]
 # Round 281: re-frozen from measurement (every live rival plays its scorer in the chooser's rollouts).
 # Round 292b: re-frozen from measurement (the chooser judges the pace landing it adds).
 # Round 328: re-frozen from measurement (aware's relevant rival plays its first three forecast moves by its full policy).
@@ -92,7 +94,8 @@ PROMOTED_CRASHES = []
 # Round 333: re-frozen from measurement (the mover's aware forecast plays eight own moves by its full policy in every decision).
 # Round 336: re-frozen from measurement (gates are ordinary landings wherever the exact potential prices them).
 # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream); the race of the note above PROMOTED: the seven finishers' own moves, and p3's 71, the car still running at the end.
-PROMOTED_ALL_MOVES = {1: 72, 2: 66, 3: 71, 4: 67, 5: 68, 6: 69, 7: 69, 8: 70}
+# Round 354: re-frozen from measurement (place first, time second in the pace overrides and in a lost forecast's time); the race of the note above PROMOTED.
+PROMOTED_ALL_MOVES = {1: 73, 2: 66, 3: 72, 4: 67, 5: 68, 6: 69, 7: 70, 8: 71}
 
 # Le Mans s87 reaches and fails the componentwise proof. Le Mans s93 is the
 # early-round trajectory-only class excluded by the last-three-movers gate;
@@ -129,7 +132,8 @@ RETENTION_CASES = {
     # Round 310: re-frozen from measurement (the danger-joint-search family deleted); the same seven finish in the same order and no car crashes, p1 sixth and p2 seventh home each one own move slower (71 -> 72 and 72 -> 73), so p3, the car still running at the end, stops on its 72nd (71 before) -- recorded, not vetoed (AGENTS.md).
     # Round 334: re-frozen from measurement (every other live rival plays its first forecast move by its full policy); p3, the car still running at the end before (after 72 moves), now comes home seventh on its 72nd and p2, seventh home on its 73rd before, is the car still running at the end, after 72 moves -- seven finishers and no crash still, the seventh home one own move sooner (73 -> 72). p4 to p8 still come home first to fifth on their 66th to 70th and p1 sixth on its 72nd. The race parts from round 333's on move 66 (p2's 9th).
     # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream); a new grid and a new race, seven finishers and no crash: p2 wins on its 66th own move, p3 is second on its 67th, p4 third on its 68th, p5 and p6 fourth and fifth on their 69th, p7 sixth on its 70th and p8 seventh on its 71st, and p1 is the car still running at the end, after 71 moves.
-    PROOF_VETO: ((7, 0, [66, 67, 68, 69, 69, 70, 71]),
+    # Round 354: re-frozen from measurement (place first, time second in the pace overrides and in a lost forecast's time); seven finishers and no crash as before: p6 is still fifth, on its 70th (69th before); p7 is still sixth, on its 71st (70th before); p8 is still seventh, on its 72nd (71st before); p1 is still the car running at the end, after 72 moves (71 before); p2, p3, p4 and p5 as before. The race parts from round 353's on move 356 (p4's 45th: W from (64,157) at v(-5,-3) to (58,154) at v(-6,-3) rather than holding v(-5,-3) to (59,154)).
+    PROOF_VETO: ((7, 0, [66, 67, 68, 69, 70, 71, 72]),
                  # Round 229: re-frozen from measurement (the soft caution stack left the score); finishers and crashes unchanged.
                  # Round 254: re-frozen from measurement (the danger guard in a faithful world).
                  # Round 278: re-frozen from measurement (the chooser's pick stands).
@@ -151,7 +155,8 @@ RETENTION_CASES = {
                  # Round 336: re-frozen from measurement (gates are ordinary landings wherever the exact potential prices them); finishers, crashes and every move count unchanged -- the trajectory parts from round 335's on move 127 (p7's 16th: it now goes SW to (39,6) at v(2,1) rather than S to (40,6) at v(3,1)).
                  # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream); the race of the summary note above.
                  # Round 348: re-frozen from measurement (in a small group the chooser's equal forecasts go to the larger margin); finishers, crashes and every move count unchanged -- the trajectory parts from round 347's on move 457 (p1's 58th: NE from (20,131) at v(-2,-5) to (19,125) at v(-1,-6) rather than E to (19,126) at v(-1,-5)).
-                 '8794ac65028034bd9323ccdfa0f6d0fd18e39510dd363d786f417a28b2cf5fd6'),
+                 # Round 354: re-frozen from measurement (place first, time second in the pace overrides and in a lost forecast's time); the race of the summary note above.
+                 '1e26a8239a7014eecf71bae47592c9556f9ef13519f0f6ead74341c7c6629774'),
     # Round 226 (the needle tie-break): re-frozen from measurement.
     # Round 232 (the kinematic confirm): s93 loses p6/p7's race here -- the
     # perturbation this fixture's frozen geometry keeps giving back, while the
@@ -187,7 +192,8 @@ RETENTION_CASES = {
                      # Round 336: re-frozen from measurement (gates are ordinary landings wherever the exact potential prices them).
                      # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream); the race of the summary note above.
                      # Round 348: re-frozen from measurement (in a small group the chooser's equal forecasts go to the larger margin); the race of the summary note above.
-                     'bc22f7d3a67a0993798a24720ea45ebb01a1a940e3464f4cbcc7ed14f9ec1ab8'),
+                     # Round 354: re-frozen from measurement (place first, time second in the pace overrides and in a lost forecast's time); six finishers and one crash as before: p5 is fifth on its 70th (the car still running at the end before, after 71 moves); p6 is sixth on its 71st (fifth on its 70th before); p7 is the car still running at the end, after 70 moves (sixth on its 71st before); p1, p2, p3, p4 and p8 as before. The race parts from round 353's on move 221 (p5's 28th: it holds v(3,11) from (65,72) to (68,83) rather than S to (68,84) at v(3,12)).
+                     '5c831612e0a1f187874e9882c6d5766cf081654c51a353573dd3556423e687cd'),
     # Round 278: re-frozen from measurement (the chooser's pick stands).
     # Round 279: re-frozen from measurement (four rule-conformance and correctness fixes).
     # Round 281: re-frozen from measurement (every live rival plays its scorer in the chooser's rollouts).
@@ -206,7 +212,8 @@ RETENTION_CASES = {
     # Round 336: re-frozen from measurement (gates are ordinary landings wherever the exact potential prices them); the same seven finish in the same order and no car crashes, p3 seventh home one own move faster (73 -> 72), so p7, the car still running at the end, stops on its 71st (72 before). p2, p4, p5 and p6 still come home first to fourth on their 66th to 69th, p8 fifth on its 70th and p1 sixth on its 72nd. The race parts from round 335's on move 186 (p2's 24th, its checkpoint-1 landing: S to (65,71) at v(3,11) rather than SW to (64,71) at v(2,11)).
     # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream); a new grid and a new race, seven finishers and no crash: p2 wins on its 66th own move, p3 is second on its 67th, p6 third on its 68th, p7 and p8 fourth and fifth on their 69th, p1 sixth on its 71st and p4 seventh on its 72nd, and p5 is the car still running at the end, after 71 moves.
     # Round 348: re-frozen from measurement (in a small group the chooser's equal forecasts go to the larger margin); p6, third home on its 68th move before, now crashes on its 37th (move 294: NW from (85,166) at v(0,5) to (84,170) at v(-1,4)) -- six finishers, recorded, not vetoed (AGENTS.md). p3, second on its 67th before, wins on its 67th; p7 and p8, fourth and fifth on their 69th before, are second on its 68th and third on its 69th; p2, the winner on its 66th before, is fourth on its 70th; p1 and p4 still come home on their 71st and 72nd, now fifth and sixth, and p5 is still the car running at the end, after 71 moves. The race parts from round 347's on move 203 (p3's 26th: NW from (65,71) at v(3,11) to (67,81) at v(2,10) rather than holding v(3,11) to (68,82)).
-    ("lemans", 14): ((6, 1, [67, 68, 69, 70, 71, 72]),
+    # Round 354: re-frozen from measurement (place first, time second in the pace overrides and in a lost forecast's time); six finishers and one crash as before: p1 is fourth on its 71st (fifth on its 71st before); p2 is fifth on its 71st (fourth on its 70th before); p3, p7, p8, p4, p5 and p6 as before. The race parts from round 353's on move 102 (p6's 13th: S from (32,6) at v(3,-2) to (35,5) at v(3,-1) rather than SE to (36,5) at v(4,-1)).
+    ("lemans", 14): ((6, 1, [67, 68, 69, 71, 71, 72]),
                      # Round 278: re-frozen from measurement (the chooser's pick stands).
                      # Round 279: re-frozen from measurement (four rule-conformance and correctness fixes).
                      # Round 281: re-frozen from measurement (every live rival plays its scorer in the chooser's rollouts).
@@ -226,7 +233,8 @@ RETENTION_CASES = {
                      # Round 336: re-frozen from measurement (gates are ordinary landings wherever the exact potential prices them).
                      # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream); the race of the summary note above.
                      # Round 348: re-frozen from measurement (in a small group the chooser's equal forecasts go to the larger margin); the race of the summary note above.
-                     '59de0ed7420d0a80350241f445727d9e31157ded42df2370d46b168c1cdcbdc5'),
+                     # Round 354: re-frozen from measurement (place first, time second in the pace overrides and in a lost forecast's time); the race of the summary note above.
+                     '9edc80f54c05630dcdd2e3f68ce349b8d667e7d6ec4a36975359cd72b9e0592e'),
     # Spa s12, s31, s40, s47 and Silverstone s78 raced here too: the same fixture
     # geometry, profile and roster as ai1_six_ahead_high_speed_regression, which
     # pins the same races by summary and digest -- so they race once, there

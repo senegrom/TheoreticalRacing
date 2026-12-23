@@ -8,7 +8,8 @@ the champion's new race there (PROMOTED).
 
 Decision specimen (2026-11-13): that new race holds no round-124 decision (its
 one real switch of the field acceleration is of round 175's class), so the pin
-also races one that does, Hungaroring seed 8 (SPECIMEN below).
+also races one that does, Hybrid14 seed 31 (SPECIMEN below; until round 354
+Hungaroring seed 8).
 """
 from pathlib import Path
 import sys
@@ -50,20 +51,22 @@ EXPECTED = {kind: {"silverstone:93": PROMOTED} for kind in LABELS}
 # Decision specimen (2026-11-13). A fleet scan (the 83 courses other than the Nordschleife over seeds 1-40, eight AI2
 # cars, one lap, random starts: 3,320 races; a scratch build that prints the legs of top-level decisions only) found
 # the field acceleration switching a real pick onto a trapped landing, which only round 124's admission allows, in
-# three races: Hungaroring s8 and s30 and Hybrid14 s31. Each of the three is also a moderate gain (11, 11 and 13),
-# which round 115's admission carries. In Hungaroring s8 on the live track (the staged-pace pin's Hungaroring s8 is
-# another race, on the frozen fixture) at turn 585 p1, the round's first mover, on its 74th of 116 moves, stands at
-# (113,25) with v(3,6) and five live rivals ahead by the override's own test ((rival - mover) . velocity > 0): p3 at
-# (113,27), p7 at (115,32), p2 at (116,38), p5 at (116,40) and p6 at (118,48). Its pick is NW to v(2,5), 29 speed2,
-# and the override switches it to W, v(2,6), 40 speed2, one map turn faster (42 to 41), onto a landing with two safe
-# successors (trap 0.5). The race has seven finishers and no crash: p6 wins on its 111th move, p2, p5, p7, p1, p3 and
-# p4 follow on their 113th, 114th, 115th, 116th, 117th and 118th, and p8 is the car still running at the end, after
-# 117 moves (921 turns). With the trap admission off in top-level decisions only, a twin scratch build races the same
-# race through turn 584 and plays NW at turn 585.
+# three races: Hungaroring s8 and s30 and Hybrid14 s31. Each of the three was also a moderate gain (11, 11 and 13),
+# which round 115's admission carries. Hungaroring s8 was the specimen until round 354 (place first, time second in the
+# pace overrides and in a lost forecast's time), which moves its race from turn 138 on (p2's 18th move) and with it the
+# board of its decision at turn 585: no real decision of the new race takes the admission, nor does one of Hungaroring
+# s30. Hybrid14 s31 still holds one. There, on the live track, at turn 505 p1, the round's first mover, on its 64th of
+# 92 moves, stands at (7,106) with v(1,7) and four live rivals ahead by the override's own test ((rival - mover) .
+# velocity > 0): p6 at (6,113), p4 at (5,114), p3 at (7,119) and p2 at (6,120). Its pick is NW to v(0,6), 36 speed2, and
+# the override switches it to W, v(0,7), 49 speed2, one map turn faster (27 to 26), onto a landing with two safe
+# successors (trap 0.5). The race has seven finishers and no crash: p2 wins on its 88th move, p3, p4 and p6 follow on
+# their 89th, p5 and p8 on their 91st and p1 on its 92nd, and p7 is the car still running at the end, after 91 moves
+# (720 turns). With the trap admission off in top-level decisions only, a twin scratch build races the same race through
+# turn 504 and plays NW at turn 505.
 SPECIMEN = decision_specimen.Specimen(
-    "hungaroring", 8, (7, 0, [111, 113, 114, 115, 116, 117, 118]),
-    "0a54cd25c98afba66f2cbc7d0c6557cb019a58cb2155fc37b2bd51ec9582c248",
-    "585 p1 AI W v(3,6)→(2,6) (113,25)→(115,31) ok",
+    "hybrid14", 31, (7, 0, [88, 89, 89, 89, 91, 91, 92]),
+    "270c64c66dbf1989d4dbfe79421ff1c4299528f10ed1e69a33e7a2adf903f6ad",
+    "505 p1 AI W v(1,7)→(0,7) (7,106)→(7,113) ok",
 )
 
 
@@ -95,7 +98,7 @@ def main() -> int:
     # new race to an old one. PROMOTED above still pins the new race's seven
     # finishers and no crash, inside its whole summary.
     decision_specimen.check("round-124", SPECIMEN)
-    print("AI1EarlyRoundTrapRegression: OK (Silverstone s93 promoted; decision specimen pinned on Hungaroring s8)")
+    print("AI1EarlyRoundTrapRegression: OK (Silverstone s93 promoted; decision specimen pinned on Hybrid14 s31)")
     return 0
 
 
