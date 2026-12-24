@@ -207,6 +207,10 @@ def main():
                 page.locator('#start').click()
                 page.wait_for_function('document.body.dataset.phase === "PLACEPLAYERS"', timeout=300_000)
                 page.wait_for_function('!document.querySelector("#ok").disabled && !document.querySelector("#ok").hidden', timeout=600_000)
+                # The race before saved this course's maps in the browser. Until
+                # round 355 they never loaded: the browser's Java stores nothing on
+                # ByteBuffer.putShort, and every race computed them again.
+                assert page.locator('[data-preparation-stages] li[aria-label*="saved maps reused"]').count() > 0, 'the saved track maps were not reused'
                 assert page.locator('#standings .result').all_text_contents() == ['On grid', 'On grid']
                 page.screenshot(path=str(out / 'computed-starts.png'), full_page=True)
                 page.locator('#ok').click()

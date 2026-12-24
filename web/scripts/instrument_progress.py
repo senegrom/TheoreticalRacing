@@ -47,7 +47,7 @@ def instrument(source: str) -> str:
     after('\tprivate int[] computeGateMap(final int gate, final java.awt.geom.Line2D line,\n\t\t\tfinal int[] nextMap) {', 'begin(gate == 0 ? "Lap route to finish" : "Lap route to checkpoint " + gate);')
     after('\t\t\tfinal BitSet nextRobust, final int[] scratch, final byte[] arrivals) {',
           'begin(gate == 0 ? "Lap safety at finish" : "Lap safety at checkpoint " + gate, 7);')
-    after('\t\tfor (int x = 0; x < aliveW; x++) {', 'scan(x, aliveW);', 3)
+    after('\t\tfor (int x = 0; x < aliveW; x++) {', 'scan(x, aliveW);', 2)
     # Four alive-state sweeps: legal mask, roomy, and the two shed relaxations
     # (the certified-speed sweep went with its map, 2026-09-28).
     after('\t\tfor (int idx = aliveStates.nextSetBit(0); idx >= 0; idx = aliveStates.nextSetBit(idx + 1)) {',

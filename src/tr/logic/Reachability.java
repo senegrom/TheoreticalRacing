@@ -310,6 +310,13 @@ final class Reachability {
 		// crossing that skips CP1, luring cars into multi-lap dead ends.
 		// Build 2 -> 1 -> 0, each seed requiring the next map finite at the
 		// landing; iterate to a fixpoint to close the cycle (2 needs 0).
+		// A map follows from its seeds alone, and the seeds from the passages the
+		// next gate's map admits: a pass that admits what the last one did keeps
+		// its map. The passages themselves do not change between the passes.
+		gatePassages = new int[3][];
+		for (int gate = 0; gate < 3; gate++)
+			gatePassages[gate] = scanGatePassages(gate, gates[gate]);
+		admittedPassages = new int[3][];
 		gateTurns = new int[3][];
 		GateFixedPoint.converge(gateTurns,
 				(gate, next) -> computeGateMap(gate, gates[gate], next), Arrays::equals, 128);
@@ -318,6 +325,7 @@ final class Reachability {
 		// so the whole lap cycle is 1-fault-tolerant. The BFS distances are
 		// transient (one scratch map); only membership is kept.
 		robustReach = new BitSet[3];
+		admittedPassages = new int[3][];
 		{
 			final int[] scratch = new int[turnsArr.length];
 			final byte[] arrivals = new byte[turnsArr.length];
@@ -325,6 +333,8 @@ final class Reachability {
 					(gate, next) -> computeRobustReach(gate, gates[gate], next, scratch, arrivals),
 					BitSet::equals, 128);
 		}
+		gatePassages = null;
+		admittedPassages = null;
 		// Round 209: coherent alive. The finish BFS seeds from every forward
 		// crossing as a terminal (laps=1 semantics: the final crossing
 		// finishes even into a wall). A non-final crossing must land legally
@@ -362,27 +372,13 @@ final class Reachability {
 			}
 	}
 
-	private int[] computeGateMap(final int gate, final java.awt.geom.Line2D line,
-			final int[] nextMap) {
-		final int total = turnsArr.length;
-		final int[] map = new int[total];
-		Arrays.fill(map, Integer.MAX_VALUE);
-		final BitSet seen = new BitSet(total);
-		final IntQueue queue = new IntQueue();
-		// Round 208 robust seeds: a gate-0 crossing is certified only if its
-		// landing has >= 2 legal-alive successors that continue the lap. A
-		// single-thread crossing is a needle -- the whole train arrives hot
-		// onto one lane, the leader's cell is the follower's only finite
-		// successor, and the fallback substitutes a dead cell (rand2: every
-		// death one deterministic chain from a vy=-6 crossing). Pass 0 seeds
-		// robustly; if a gate has no robust seed at all, pass 1 falls back to
-		// the plain law so no track loses its laps.
-		for (int pass = 0; pass < 2; pass++) {
-		if (pass == 1 && (!queue.isEmpty() || gate != 0))
-			break; // a checkpoint's second pass would repeat the first
-		if (pass == 1 && gate == 0)
-			robustSeedFallback = true;
-		final boolean robust = gate == 0 && pass == 0;
+	/** While the lap maps are built: each gate's passages (the landing states of
+	 *  the legal moves through it, in scan order) and those the last pass admitted. */
+	private int[][] gatePassages, admittedPassages;
+
+	private int[] scanGatePassages(final int gate, final java.awt.geom.Line2D line) {
+		int[] found = new int[1024];
+		int count = 0;
 		for (int x = 0; x < aliveW; x++) {
 			game.checkPreparation(); // per column: the seed scans ran unpolled
 			for (int y = 0; y < aliveH; y++) {
@@ -401,20 +397,71 @@ final class Reachability {
 										&& aliveStates.get(aliveIdx(nx, ny, nvx, nvy)))
 								&& game.isMoveLegalGeometryCached(x, y, nx, ny);
 						if (!hits) continue;
-						if (nextMap != null && nextMap[aliveIdx(nx, ny, nvx, nvy)] == Integer.MAX_VALUE) continue;
-						if (robust && !robustLanding(nx, ny, nvx, nvy, nextMap)) continue;
-						for (final Direction d : DIRECTIONS) {
-							final int vx = nvx - d.dx, vy = nvy - d.dy;
-							if (velocityOutOfRange(vx, vy)) continue;
-							final int idx = aliveIdx(x, y, vx, vy);
-							if (!seen.get(idx)) {
-								seen.set(idx); map[idx] = 1; queue.add(idx);
-							}
-						}
+						if (count == found.length) found = Arrays.copyOf(found, 2 * count);
+						found[count++] = aliveIdx(nx, ny, nvx, nvy);
 					}
 				}
 			}
 		}
+		return Arrays.copyOf(found, count);
+	}
+
+	private static int[] admit(final int[] passages, final java.util.function.IntPredicate admits) {
+		return Arrays.stream(passages).filter(admits).toArray();
+	}
+
+	private boolean robustLanding(final int landing, final int[] nextMap) {
+		final int cell = landing / (aliveSpan * aliveSpan);
+		return robustLanding(cell / aliveH, cell % aliveH, landing / aliveSpan % aliveSpan - aliveVMAX,
+				landing % aliveSpan - aliveVMAX, nextMap);
+	}
+
+	private boolean robustLandingIn(final int landing, final BitSet next) {
+		final int cell = landing / (aliveSpan * aliveSpan);
+		return robustLandingIn(cell / aliveH, cell % aliveH, landing / aliveSpan % aliveSpan - aliveVMAX,
+				landing % aliveSpan - aliveVMAX, next);
+	}
+
+	private int[] computeGateMap(final int gate, final java.awt.geom.Line2D line,
+			final int[] nextMap) {
+		// Round 208 robust seeds: a gate-0 crossing is certified only if its
+		// landing has >= 2 legal-alive successors that continue the lap. A
+		// single-thread crossing is a needle -- the whole train arrives hot
+		// onto one lane, the leader's cell is the follower's only finite
+		// successor, and the fallback substitutes a dead cell (rand2: every
+		// death one deterministic chain from a vy=-6 crossing). Gate 0 seeds
+		// robustly; if it has no robust seed at all, it falls back to
+		// the plain law so no track loses its laps.
+		final java.util.function.IntPredicate finiteNext = landing ->
+				nextMap == null || nextMap[landing] != Integer.MAX_VALUE;
+		int[] admitted = admit(gatePassages[gate], gate != 0 ? finiteNext
+				: landing -> finiteNext.test(landing) && robustLanding(landing, nextMap));
+		if (gate == 0 && admitted.length == 0) {
+			robustSeedFallback = true;
+			admitted = admit(gatePassages[gate], finiteNext);
+		}
+		if (gateTurns[gate] != null && Arrays.equals(admitted, admittedPassages[gate]))
+			return gateTurns[gate];
+		admittedPassages[gate] = admitted;
+		final int total = turnsArr.length;
+		final int[] map = new int[total];
+		Arrays.fill(map, Integer.MAX_VALUE);
+		final BitSet seen = new BitSet(total);
+		final IntQueue queue = new IntQueue();
+		// One geometric edge per landing velocity; distribute to predecessors.
+		for (final int landing : admitted) {
+			final int nvy = landing % aliveSpan - aliveVMAX;
+			final int nvx = landing / aliveSpan % aliveSpan - aliveVMAX;
+			final int cell = landing / (aliveSpan * aliveSpan);
+			final int x = cell / aliveH - nvx, y = cell % aliveH - nvy;
+			for (final Direction d : DIRECTIONS) {
+				final int vx = nvx - d.dx, vy = nvy - d.dy;
+				if (velocityOutOfRange(vx, vy)) continue;
+				final int idx = aliveIdx(x, y, vx, vy);
+				if (!seen.get(idx)) {
+					seen.set(idx); map[idx] = 1; queue.add(idx);
+				}
+			}
 		}
 
 		int polls = 0;
@@ -471,39 +518,28 @@ final class Reachability {
 	 *  move itself is the one edge no rival lane closes. Do not "fix" it. */
 	private BitSet computeRobustReach(final int gate, final java.awt.geom.Line2D line,
 			final BitSet nextRobust, final int[] scratch, final byte[] arrivals) {
+		final int[] admitted = admit(gatePassages[gate], landing ->
+				(nextRobust == null || nextRobust.get(landing))
+						&& (gate != 0 || robustLandingIn(landing, nextRobust)));
+		if (robustReach[gate] != null && Arrays.equals(admitted, admittedPassages[gate]))
+			return robustReach[gate];
+		admittedPassages[gate] = admitted;
 		final int total = turnsArr.length;
 		Arrays.fill(scratch, Integer.MAX_VALUE);
 		Arrays.fill(arrivals, (byte) 0);
 		final IntQueue queue = new IntQueue();
-		for (int x = 0; x < aliveW; x++) {
-			game.checkPreparation(); // per column: the seed scans ran unpolled
-			for (int y = 0; y < aliveH; y++) {
-				if (!cellNearSegment(line, x, y, 2 * aliveVMAX + 5)) continue;
-				// One geometric edge per landing velocity; distribute to predecessors.
-				for (int nvx = -aliveVMAX; nvx <= aliveVMAX; nvx++) {
-					for (int nvy = -aliveVMAX; nvy <= aliveVMAX; nvy++) {
-						final int nx = x + nvx, ny = y + nvy;
-						final boolean hits = (gate == 0
-								? game.crossesFinish(x, y, nx, ny)
-										&& game.finishRunUpLegal(x, y, nx, ny)
-										&& shedableLanding(nx, ny, nvx, nvy)
-								: java.awt.geom.Line2D.linesIntersect(line.getX1(), line.getY1(),
-										line.getX2(), line.getY2(), x, y, nx, ny)
-										&& nx >= 0 && ny >= 0 && nx < aliveW && ny < aliveH
-										&& aliveStates.get(aliveIdx(nx, ny, nvx, nvy)))
-								&& game.isMoveLegalGeometryCached(x, y, nx, ny);
-						if (!hits) continue;
-						if (nextRobust != null && !nextRobust.get(aliveIdx(nx, ny, nvx, nvy))) continue;
-						if (gate == 0 && !robustLandingIn(nx, ny, nvx, nvy, nextRobust)) continue;
-						for (final Direction d : DIRECTIONS) {
-							final int vx = nvx - d.dx, vy = nvy - d.dy;
-							if (velocityOutOfRange(vx, vy)) continue;
-							final int idx = aliveIdx(x, y, vx, vy);
-							if (arrivals[idx] < 2 && ++arrivals[idx] == 2) {
-								scratch[idx] = 1; queue.add(idx);
-							}
-						}
-					}
+		// One geometric edge per landing velocity; distribute to predecessors.
+		for (final int landing : admitted) {
+			final int nvy = landing % aliveSpan - aliveVMAX;
+			final int nvx = landing / aliveSpan % aliveSpan - aliveVMAX;
+			final int cell = landing / (aliveSpan * aliveSpan);
+			final int x = cell / aliveH - nvx, y = cell % aliveH - nvy;
+			for (final Direction d : DIRECTIONS) {
+				final int vx = nvx - d.dx, vy = nvy - d.dy;
+				if (velocityOutOfRange(vx, vy)) continue;
+				final int idx = aliveIdx(x, y, vx, vy);
+				if (arrivals[idx] < 2 && ++arrivals[idx] == 2) {
+					scratch[idx] = 1; queue.add(idx);
 				}
 			}
 		}
@@ -1623,7 +1659,9 @@ final class Reachability {
 		for (final short value : values) {
 			if (buffer.remaining() < Short.BYTES)
 				flush(out, buffer);
-			buffer.putShort(value);
+			// Two bytes, not putShort: the browser's Java (CheerpJ) advances the position
+			// there without storing anything, so no map saved in a browser ever loaded.
+			buffer.put((byte) value).put((byte) (value >> 8));
 		}
 	}
 

@@ -177,6 +177,13 @@ refuses to race and asks for a reload instead of failing midway. The map
 caches the engine keeps in the browser's storage are bounded: each new race
 keeps its own maps and the most recently written others within 1 GiB.
 
+Every race starts a new Java VM. The finish and driving maps and the table of
+checked moves are saved in the browser's storage, and the next race on that course
+loads them (`browser_e2e.py` asserts it for the maps); the lap maps and the exact
+race map are built again for every race. CheerpJ 4.3 stores nothing on
+`ByteBuffer.putShort` at an even position: write shorts as two bytes in anything
+the browser has to read back.
+
 Game and adapter retain AGPL-3.0. CheerpJ has its separate
 [Community License](https://cheerpj.com/docs/licensing.html), covering personal
 and FOSS projects with attribution; other uses or runtime self-hosting may need

@@ -96,6 +96,8 @@ public final class BrowserBridge {
         final Path home = Path.of(System.getProperty("user.home"), "theoretical-racing");
         game.setGameLogPath(home.resolve("last_game.log").toString());
         game.setPropertiesPath(home.resolve("user.properties").toString());
+        game.keepsMoveTable = Boolean.getBoolean("tr.pruneReachCache");
+        moveTableSaved = false;
         game.start();
         // Only the browser runtime sets this: the desktop tests drive this bridge
         // too, and must never prune a desktop's own cache.
@@ -169,10 +171,15 @@ public final class BrowserBridge {
     }
 
     private GameState phase() { return (GameState) field("gamestate"); }
+    private boolean moveTableSaved;
     /** Readiness polling must not rescan starts, geometry or histories. */
     public String readiness() {
         requireGame();
         final boolean ready = game.trackA == null || game.reach.isReady();
+        if (ready && game.trackA != null && !moveTableSaved) {
+            moveTableSaved = true;
+            game.saveMoveTable();
+        }
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("ready", ready);
         if (game.trackA != null && ready) {

@@ -1,5 +1,67 @@
 # racing-memory.md — full working state for continuing the AI campaign
 
+## Round 355 promoted (2026-12-24): on a lap course the wait before a race in the browser is cut by a third the first time and by two thirds after that; no decision changes
+
+The go, on 2026-12-24, came from the operator for rounds 355, 357 and 356 together: "go ahead with all three rounds.
+Push 355, 357 and 356 to master, one after the other, and wait for the automatic tests after each, as you proposed."
+It is the operator's decision under the owner's word of that morning, "Try to answer yourself most questions"; the
+owner can still change it.
+
+A list put to the owner on 2026-12-22 asked where the next rounds should aim, and one of the choices was less
+computing time. Measured on 2026-12-23 on the public page (headless Chromium and WebKit on the development PC), a
+move of the AI is quick: about 0.1 s with four cars and 0.2 s with eight (Monza, Chromium), 0.2 s in WebKit
+(Hairpin). The wait was before the race: on the page's default course (Silverstone, four cars, one lap) 26 to 28 s in
+Chromium and 43 s in WebKit until the cars could take the grid, and the same again before every further race, because
+the page starts a new Java VM for each.
+
+**Two causes.**
+
+- The maps a race saved in the browser never loaded. CheerpJ 4.3, the browser's Java, stores nothing on
+  `ByteBuffer.putShort` at an even position; it only moves the position (putChar and the ShortBuffer view do the
+  same; ints and longs are right). The legal-move masks are the only thing the engine writes as shorts: in their
+  place the file held the bytes of the block written before, under a checksum that matched, and the check of the
+  loaded arrays refused every file since the page exists. Each race built its maps again and wrote the same broken
+  file again.
+- The lap maps were searched 18 times where seven or eight searches differ. The fixpoint over the three gates runs
+  every gate at least three times, once for the route maps and once more for the safety sets, and a map follows from
+  its seeds alone: from the second pass on the seeds are mostly those of the pass before.
+
+**What enters** (engine files Reachability.java and RaceGame.java; the AI's files are untouched):
+
+- `Reachability.writeLittleEndian` writes a short as two bytes. The desktop's files keep their bytes, and files saved
+  by earlier versions stay valid there.
+- `Reachability.computeGateMaps` scans each gate's passages once (six scans before), and a pass that admits the
+  passages the last one admitted keeps its map.
+- In the browser the table of checked moves is saved once the maps are ready, and the next race on the course loads
+  it (`RaceGame.keepsMoveTable`, set by `BrowserBridge` for the browser's runtime only). Until now only headless
+  races kept that table.
+- `web/tests/browser_e2e.py` asserts that its second race, on the same course as the first, reuses the saved maps. On
+  the page before this round the label never appeared.
+
+**Measured** (seconds until the cars can take the grid, one lap, AI cars only, the same PC and day; before is the
+public page of round 354, now a private copy served on the same PC, CheerpJ itself from the network in both):
+
+- Silverstone, four cars, Chromium: first race 26 to 28 before, 17 to 20 now; further races 24 to 27 before, 8 to 9
+  now.
+- Silverstone, four cars, WebKit: 43 before, 25 now; further races 43 before, 13 to 14 now.
+- Monza, eight cars, Chromium: first race 40 before, 20 now; further races 10 now (35 to 37 before, measured with
+  four cars).
+- Hairpin, four cars, Chromium, a course without laps, where only the saved maps help: first race 8 to 9 before, 8
+  now; further races 6 to 8 before, 4 now.
+- On the desktop the lap maps of the 73 lap courses take 77 s together instead of 129 (one JVM on the box).
+
+**Checks.** The maps are the same maps: built by the old and by the new code on all 84 courses, the three route maps,
+the three safety sets and the alive set have equal checksums on the 73 courses that have them, with 512 searches
+instead of 1,314, and one race on each of the 84 courses is the same race. The pins, the goldens and the smoke checks
+pass as frozen (35 of 35 checks), the Java suites and the browser engine's own tests pass, and the 17 parity races of
+the desktop and the browser engine are equal byte for byte. The full browser test passes on Chromium and WebKit; its
+second race now runs on loaded maps and equals the desktop's race move for move. No fleet was raced: no input of any
+decision changes.
+
+**What is left of the wait.** On a first visit about 5 s go to loading the Java runtime and 8 s to the distance maps,
+most of it the first geometric check of every move. The table of those checks is small (95 KB compressed for
+Silverstone); shipped with the page for the built-in courses it shortens a first race further; that is round 357.
+
 ## Round 354 promoted (2026-12-23): place before time where the AI still put time first, and no more caution beside a person
 
 Two of the owner's rules were not kept everywhere. The rank-first rule (2026-09-23, 2026-10-31) says that wherever
@@ -128,8 +190,11 @@ measured. Car against car the repairs were raced over one lap only, on one kind 
 three laps only the fleet has them, with every car repaired. Fields of three, five, six and seven cars were not
 raced. Other findings of the rescan stay as they are, because they are not these two rules: the trap penalty that the
 private lane and the staged override take out of the score before they compare it, the pace swap's room test, which
-places rivals without checkpoints and through walls, and on Interlagos the direction of the distance map by which
-some overrides read who is ahead (on the other 71 lap courses that map runs in driving order). They go on the next
+places rivals without checkpoints and through walls, and the direction of the distance map by which some overrides
+and the score's queue counts read who is ahead. (Corrected on 2026-12-24: the entry as landed said the map is wrong on
+Interlagos only and runs in driving order on the other 71 lap courses. It floods both ways from the line, so over the
+first half of a lap a car further on counts as further behind. Checked against driven laps, a car just ahead was read
+as behind on 71 of 72 lap courses, in 3,960 of 10,314 cases together.) They go on the next
 list for the owner.
 
 ## Round 353 promoted (2026-12-22): the mirror of the duel tactic asks about the pick alone

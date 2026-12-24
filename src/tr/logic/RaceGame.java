@@ -925,6 +925,16 @@ public final class RaceGame {
 	 *  thread then shared through one lock (review, 2026-09-28). Same verdicts. */
 	static final long DENSE_EDGE_MAX_ENTRIES = 501L * 501 * (2 * RaceGame.AI_MAX_SPEED + 1) * (2 * RaceGame.AI_MAX_SPEED + 1);
 
+	/** The browser starts a new JVM for every race: there the table of checked moves is
+	 *  loaded and saved in an interactive race too (BrowserBridge sets this). */
+	boolean keepsMoveTable;
+
+	void saveMoveTable() {
+		final DenseEdgeLegalCache table = denseEdgeLegalCache;
+		if (table != null)
+			table.saveIfDirty();
+	}
+
 	/** Primitive cache for geometry edges. Reachability is the dominant writer,
 	 *  but auto-mode games with identical geometry share the table, so its
 	 *  representation must also tolerate unsynchronised concurrent writers. */
@@ -2954,7 +2964,7 @@ public final class RaceGame {
 						lapClosedSide(track.getLeft(), lapClosures == null ? null : lapClosures[0]),
 						lapClosedSide(track.getRight(), lapClosures == null ? null : lapClosures[1]))
 				: TrackGeometry.newPrefilledPath(track.getLeft(), track.getRight()));
-		final String denseKey = autoMode ? reach.geometryCacheKey() : null;
+		final String denseKey = autoMode || keepsMoveTable ? reach.geometryCacheKey() : null;
 		denseEdgeLegalCache = denseKey == null
 				? DenseEdgeLegalCache.create(gameCols + 1, gameRows + 1, DENSE_EDGE_MAX_ENTRIES)
 				: DenseEdgeLegalCache.shared(denseKey, gameCols + 1, gameRows + 1,
