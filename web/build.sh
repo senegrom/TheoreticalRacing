@@ -15,11 +15,12 @@ jar --create --date=2026-01-01T00:00:00Z --file web/dist/racing.jar -C web/build
 cp tracks/*.track web/dist/tracks/
 java -Djava.awt.headless=true -cp web/dist/racing.jar tr.logic.BrowserBridge catalogue > web/dist/tracks.json
 # Every course's table of checked moves, as a first race fills it: a visitor's
-# first race loads it instead of computing it. Three JVMs of up to 3 GB share the
-# courses for some minutes; RACING_NO_TABLES=1 leaves them out of a local build.
+# first race loads it instead of computing it. One JVM a course, three at a time, up
+# to 3 GB each, for some minutes (batches gave the largest courses to one JVM: 726 s
+# against 434); RACING_NO_TABLES=1 leaves them out of a local build.
 if [ -z "${RACING_NO_TABLES:-}" ]; then
     rm -rf web/build/tables && mkdir -p web/build/tables
-    ls tracks/*.track | sed 's|.*/||; s|\.track$||' | xargs -n 28 -P 3 sh -c '
+    ls tracks/*.track | sed 's|.*/||; s|\.track$||' | xargs -n 1 -P 3 sh -c '
         home=$(mktemp -d); trap "rm -rf \"$home\"" EXIT
         RACING_REACH_CACHE="$home" java -Xmx3g -Dtr.reachMemoBytes=0 -Djava.awt.headless=true -cp web/dist/racing.jar tr.logic.BrowserBridge tables web/dist/tables "$@" > "web/build/tables/$1.log" 2> "web/build/tables/$1.err" || { cat "web/build/tables/$1.err" >&2; exit 1; }' tables
     # The Nordschleife is too large for this heap and for any browser; nothing else may be left out.

@@ -9,7 +9,7 @@ concurrency:
 jobs:
   parity:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 90 # the course tables took 7 to 29 minutes of it, by the machine
     steps:
       - uses: actions/checkout@v7
       - name: Archive corresponding source
