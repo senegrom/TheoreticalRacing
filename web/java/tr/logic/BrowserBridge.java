@@ -96,7 +96,10 @@ public final class BrowserBridge {
         final Path home = Path.of(System.getProperty("user.home"), "theoretical-racing");
         game.setGameLogPath(home.resolve("last_game.log").toString());
         game.setPropertiesPath(home.resolve("user.properties").toString());
-        game.keepsMoveTable = Boolean.getBoolean("tr.pruneReachCache");
+        game.keepsMoveTable = keepsMoveTable;
+        final String tables = System.getProperty("tr.tables");
+        if (tables != null)
+            RaceGame.DenseEdgeLegalCache.shippedTables = name -> shippedTable(Path.of(tables, name + ".gz"));
         moveTableSaved = false;
         game.start();
         // Only the browser runtime sets this: the desktop tests drive this bridge
@@ -109,6 +112,45 @@ public final class BrowserBridge {
         ui = (GameUI) field("gameFrame");
         scene = (RaceUI) field("rui");
         return transportSnapshot();
+    }
+
+    /** A course's table of checked moves as the site ships it, or null: a drawn
+     *  course has none, and the race then computes its own. */
+    private static byte[] shippedTable(final Path file) {
+        try (java.io.InputStream in = new java.util.zip.GZIPInputStream(Files.newInputStream(file))) {
+            return in.readAllBytes();
+        } catch (final IOException | RuntimeException none) {
+            return null;
+        }
+    }
+
+    /** Build step: the table of each course as a first race with computed starts
+     *  fills it. A course too large for this JVM's heap has none. Run it in a JVM
+     *  and with a map cache of its own: maps that are already there would leave the
+     *  table nearly empty, so it refuses them. It deletes the maps it makes. */
+    private static void shipTables(final Path out, final List<String> tracks) throws Exception {
+        Files.createDirectories(out);
+        final java.util.Set<String> foundMaps = new java.util.HashSet<>();
+        if (Files.isDirectory(TrackIO.reachCacheDir()))
+            try (java.util.stream.Stream<Path> files = Files.list(TrackIO.reachCacheDir())) {
+                files.forEach(file -> foundMaps.add(file.getFileName().toString()));
+            }
+        for (final String track : tracks) {
+            final BrowserBridge bridge = new BrowserBridge();
+            bridge.keepsMoveTable = true;
+            bridge.create(track, "aiStartPlacement=informed\nnPlayers=2\nlaps=1\nplayer1Kind=AI2\nplayer1Name=A\nplayer2Kind=AI2\nplayer2Name=B\n", "1");
+            final Path maps = Path.of(bridge.game.reach.geometryCacheKey());
+            if (foundMaps.contains(maps.getFileName().toString()))
+                throw new IllegalStateException("The map cache already holds " + track + ": give the table step an empty one (RACING_REACH_CACHE)");
+            try { bridge.awaitReady(); }
+            catch (final RuntimeException tooLarge) { System.err.println("no table for " + track + ": " + tooLarge.getMessage()); continue; }
+            while (bridge.game.subgamestate < bridge.game.players.length)
+                if (!SwingUtilities.tick()) throw new IllegalStateException("No placement callback queued");
+            try (java.io.OutputStream gz = new java.util.zip.GZIPOutputStream(Files.newOutputStream(out.resolve(maps.getFileName() + ".edges.gz")))) {
+                gz.write(bridge.game.moveTable().bytes());
+            }
+            for (final String end : new String[]{"", ".derived2", ".edges"}) Files.deleteIfExists(Path.of(maps + end));
+        }
     }
 
     /** Map caches live in IndexedDB here (/files), where nothing else ever
@@ -172,6 +214,7 @@ public final class BrowserBridge {
 
     private GameState phase() { return (GameState) field("gamestate"); }
     private boolean moveTableSaved;
+    private boolean keepsMoveTable = Boolean.getBoolean("tr.pruneReachCache"); // the browser, or the build step below
     /** Readiness polling must not rescan starts, geometry or histories. */
     public String readiness() {
         requireGame();
@@ -482,6 +525,10 @@ public final class BrowserBridge {
     /** Dependency-free development harness and differential-test transport. */
     public static void main(final String[] args) throws Exception {
         if (args.length == 1 && args[0].equals("catalogue")) { System.out.println(catalogue()); return; }
+        if (args.length >= 2 && args[0].equals("tables")) {
+            shipTables(Path.of(args[1]), args.length > 2 ? List.of(args).subList(2, args.length) : TrackIO.listTracks());
+            return;
+        }
         if (args.length < 5) throw new IllegalArgumentException("track players laps seed output-log [kind]");
         final int count = Integer.parseInt(args[1]);
         final String kind = args.length > 5 ? args[5] : "AI2";

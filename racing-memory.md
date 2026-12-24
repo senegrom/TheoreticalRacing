@@ -1,5 +1,82 @@
 # racing-memory.md — full working state for continuing the AI campaign
 
+## Round 357 promoted (2026-12-24): Monaco and six more courses fit the web page, and a first race on the default course starts sooner; no decision changes
+
+The go, on 2026-12-24, came from the operator for rounds 355, 357 and 356 together: "go ahead with all three rounds.
+Push 355, 357 and 356 to master, one after the other, and wait for the automatic tests after each, as you proposed."
+It is the operator's decision under the owner's word of that morning, "Try to answer yourself most questions"; the
+owner can still change it.
+
+The work itself was asked for on 2026-12-23, by the operator for the owner ("Racing: keep going"): "go on with the
+web page: Monaco and the six made-up courses first, then the wait before the very first race". Round 355 had cut the
+wait before every further race; a first visit still waited 17 to 20 s in Chromium and 25 s in WebKit on the default
+course. And ten of the 84 courses stopped with an error: the engine lets its maps take three quarters of the memory
+Java reports as available, in the browser 768 of 1,024 MiB, and by its count the ten needed 849 to 3,851 MiB.
+
+**What enters** (engine files Reachability.java, RaceGame.java and two field types in RaceAi.java):
+
+- The lap maps in half the memory. A gate map holds its turns as shorts (`Reachability.FAR` marks a state from which
+  the gate cannot be reached; a map deeper than a short holds is refused), and the safety sets are built without
+  distances, which nothing read. The memory guard counts 22 bytes a state in a lap race instead of 32. Monaco,
+  dspiral1, dspiral2 and fractal23 to fractal26 now pass it; Le Mans (971 MiB), the Nürburgring (934) and the
+  Nordschleife (2,648) still do not.
+- Each course's table of checked moves comes with the page. `web/build.sh` lets the browser engine prepare every
+  course once and writes its table, two bits a move, compressed to 8 KB (Chicane) up to 1 MB (dspiral2), 164 KB on
+  average (`web/dist/tables`, 83 files, 13.6 MB in all; the Nordschleife has none). A race on a course without a
+  saved table loads the shipped one, checksum and size verified, instead of checking the geometry of every move; a
+  drawn course computes its own. Three JVMs share the work, because one needed a quarter of an hour on the busy box.
+  The build stops if any other course is left without a table, and RACING_NO_TABLES=1 leaves the step out of a local
+  build.
+- Java loads while the first race is being set up. The page starts its engine when it opens (not where the visitor
+  asked the browser to save data), and the race takes that engine over (`Engine.adopt`), unless it failed or has been
+  silent for three minutes.
+
+**Measured** (seconds from the start button until the cars can take the grid, four AI cars, one lap, eight seconds
+spent in the setup dialog; before is the public page of round 354, now a private copy served on the same PC, CheerpJ
+itself from the network in both; three to five first races and three to ten further ones each):
+
+| | round 354 | round 355 | now |
+|---|---|---|---|
+| Silverstone, Chromium, first race | 26 to 28 | 17 to 20 | 9.5 to 10.6 |
+| Silverstone, Chromium, further races | 24 to 27 | 8 to 9 | 8.4 to 9.3 |
+| Silverstone, WebKit, first race | 43 | 25 | 12.4 to 13.7 |
+| Silverstone, WebKit, further races | 43 | 13 to 14 | 11.4 to 12.6 |
+| Monaco, Chromium, first race | refused | refused | 15.0 to 16.7 |
+| Monaco, Chromium, further races | refused | refused | 12.7 to 13.4 |
+
+One further race on Silverstone took 19.2 s. Fifteen quick restarts after it, on Silverstone and Hairpin, all took
+the saved maps and none was slow, so its cause is not known. Where the start button is pressed at once, Java's own
+start, about 4.5 s, still has to be waited for.
+
+The six made-up courses were timed on an earlier build of the day only, in Chromium, without shipped tables and
+without the early Java start: fractal23 to fractal26 were ready 43 to 51 s and dspiral1 118 s after the page opened
+(nine cars), dspiral2 162 s after the start button (four cars; there the exact race map took most of it), partly with
+a second browser running on the PC.
+
+Nine cars race on Monaco in Chromium at 0.21 s a move. All of this is one lap. Of longer races on the seven new
+courses one was tried: three laps on Monaco with four cars, in Chromium, was ready 20 s after a start button pressed
+at once, with the exact race map, and raced without an error for the eight seconds it was watched.
+
+**Checks.** The lap maps are the same maps: on the 73 courses that have them the three route maps, the three safety
+sets and the alive set have the checksums of round 354's, and one race on each of the 84 is the same race. On Zigzag,
+the course the engine's own test builds a table for, every shipped verdict equals the referee's; a damaged, a short
+and a missing table are refused. The other 82 come from the same build step and were not compared one by one. On the
+box, on the tree that lands: web/build.sh's own table step made the 83 tables with three JVMs in 8.4 minutes, with at
+least 15 GB of memory left free there, and they are byte for byte the tables one JVM had made the day before; the
+Java suites and the page engine's tests pass; the pins, the goldens and the smoke checks pass as frozen, 35 of 35;
+and 18 complete races are equal byte for byte between the desktop engine and the page's, a lap race among them. The
+full browser test passes on Chromium and WebKit. It now asserts that the engine took the shipped table in the first
+race and the saved one in the second, that one worker runs Java, and that Monaco is ready to race; and it races a lap
+race (Circle, two cars) to its end and compares it with the desktop's, which until now it did on a course without
+laps only. No fleet was raced: no input of any decision changes.
+
+**The review.** Eight agents that had not seen the work read rounds 355 to 357 before the landing (2026-12-24). One
+of them wrote the old and the new lap-map code again in Python and raced both on 5,393 random small worlds without a
+difference. What they found wrong is corrected here: the browser test had seen the table arrive but not whether the
+engine took it, the UI suite's stand-in engine threw an error on every page, a hung engine would have been taken
+over, the build step as written had not been run whole, and this entry gave wrong sizes and a wrong reason for the
+refused courses.
+
 ## Round 355 promoted (2026-12-24): on a lap course the wait before a race in the browser is cut by a third the first time and by two thirds after that; no decision changes
 
 The go, on 2026-12-24, came from the operator for rounds 355, 357 and 356 together: "go ahead with all three rounds.

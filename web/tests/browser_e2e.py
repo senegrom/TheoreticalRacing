@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Real-browser checks, including a full CheerpJ race against an existing golden.
 
-The UI-only mode does not start the JVM; it is not a substitute for runtime tests.
+The UI-only mode races nothing (opening the page starts to load Java); it is not a
+substitute for runtime tests.
 """
 import argparse
 import functools
@@ -84,6 +85,8 @@ def main():
         page.on('console', lambda m: messages.append(f'{m.type}: {m.text}'))
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.on('requestfailed', lambda r: messages.append(f'FAILED {r.url}: {r.failure}'))
+        tables = []
+        context.on('response', lambda r: tables.append((r.status, r.url)) if '/tables/' in r.url else None)
         page.set_default_timeout(30_000)
         try:
             page.add_init_script("window.workReports=[]; new MutationObserver(()=>{const e=document.querySelector('[data-work-detail]');if(e && e.textContent) workReports.push(e.textContent)}).observe(document,{subtree:true,childList:true,characterData:true})")
@@ -187,7 +190,7 @@ def main():
                         assert all(abs(a-b)<0.6 for a,b in zip(baseline[key],frame[key])), ('AI layout jump',key,baseline[key],frame[key])
                 (out / 'race-layouts.json').write_text(json.dumps(layouts))
                 assert page.locator('body').get_attribute('data-turn') == '31', 'wrong golden race length'
-                assert len(page.workers) >= 1, 'Java must run in a dedicated worker'
+                assert len(page.workers) == 1, f'one dedicated worker must run Java, the one loaded with the page: {len(page.workers)}'
                 assert page.locator('iframe').count() == 0, 'Java still runs in an iframe'
                 assert page.evaluate("workReports.some(s=>/Mapping track distances|Checking saved track maps|Scanning finish approaches/.test(s))"), 'no real Java progress telemetry received'
                 with page.expect_download() as downloaded:
@@ -198,6 +201,11 @@ def main():
                 fixture = next(c for c in json.loads((ROOT / 'tests/golden_races.json').read_text())['cases'] if c['name'] == 'hairpin-s1-2p')
                 assert digest == fixture['sha256'], f'Browser JVM differs from original golden: {digest}'
                 page.screenshot(path=str(out / 'finished.png'), full_page=True)
+                # A first race loads its course's table of checked moves from the site, and the engine takes it.
+                assert tables and tables[0][0] in (200, 206) and tables[0][1].endswith('.edges.gz'), f'the shipped table was not loaded: {tables}'
+                taken = [m for m in messages if '[edges] took the shipped table' in m]
+                assert len(taken) == 1, f'the engine did not take the shipped table: {taken}'
+                fetched = len(tables)
                 print(f'{args.browser}: real Java golden race matched {digest}', flush=True)
                 # The default computed policy gets its own native-derived fixture;
                 # the random-start golden is re-frozen with the corpus (round 345
@@ -211,6 +219,7 @@ def main():
                 # round 355 they never loaded: the browser's Java stores nothing on
                 # ByteBuffer.putShort, and every race computed them again.
                 assert page.locator('[data-preparation-stages] li[aria-label*="saved maps reused"]').count() > 0, 'the saved track maps were not reused'
+                assert len(tables) == fetched, 'the saved table of checked moves was not used: the shipped one was asked for again'
                 assert page.locator('#standings .result').all_text_contents() == ['On grid', 'On grid']
                 page.screenshot(path=str(out / 'computed-starts.png'), full_page=True)
                 page.locator('#ok').click()
@@ -365,10 +374,31 @@ def main():
                 assert page.locator('[data-preparation-stages] li[data-state="complete"]').count() == 11
                 assert page.locator('#standings .result').all_text_contents() == ['On grid', 'On grid']
                 page.screenshot(path=str(out / 'exact-map-before-starts.png'), full_page=True)
+                print(f'{args.browser}: exact full-race potential completed before computed AI placement', flush=True)
+                # A lap race to the end, compared with the desktop's: the lap maps of
+                # rounds 355 and 357 are built in the browser here, not only on the desktop.
+                page.locator('#ok').click()
+                page.wait_for_function('document.body.dataset.phase === "FINISHED"', timeout=3_600_000)
+                with page.expect_download() as lap_download:
+                    click_export(page)
+                lap_log = out / 'circle-informed-s1-2p.log'
+                lap_download.value.save_as(lap_log)
+                lap_fixture = next(c for c in json.loads((ROOT / 'web/tests/informed_races.json').read_text())['cases'] if c['name'] == 'circle-informed-s1-2p')
+                lap_digest = hashlib.sha256(normalized_log(lap_log.read_text()).encode()).hexdigest()
+                assert lap_digest == lap_fixture['sha256'], f'Lap race in the browser diverged from native Java: {lap_digest}'
+                print(f'{args.browser}: lap race matched native Java {lap_digest}', flush=True)
+                # A large course: until round 357 the browser's Java (1 GiB) refused
+                # Monaco, whose maps then took 957 MiB by the engine's count.
+                page.locator('#new-race').click()
+                page.locator('#track').select_option('monaco')
+                page.locator('#start').click()
+                page.wait_for_function('!document.querySelector("#notice").hidden || !document.querySelector("#ok").disabled && !document.querySelector("#ok").hidden', timeout=900_000)
+                assert page.locator('#notice').is_hidden(), page.locator('#notice').inner_text()
+                assert page.locator('#standings .result').all_text_contents() == ['On grid', 'On grid']
                 page.once('dialog', lambda dialog: dialog.accept())  # a dismissed confirm stops nothing
                 page.locator('#stop-work').click()
                 assert page.locator('body').get_attribute('data-phase') == 'STOPPED'
-                print(f'{args.browser}: exact full-race potential completed before computed AI placement', flush=True)
+                print(f'{args.browser}: Monaco fits the browser and is ready to race', flush=True)
             assert not errors, errors
             (out / 'result.json').write_text(json.dumps({'browser': args.browser, 'ui_only': args.ui_only, 'passed': True}))
         finally:

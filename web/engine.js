@@ -60,6 +60,15 @@ export class Engine {
       this.worker.onmessageerror = () => this.fail(new Error('The Java worker returned an unreadable response.'));
     } catch (error) { this.fail(error); }
   }
+  /** Give an engine that loaded ahead of its race that race's listener; null if it failed or hung meanwhile. */
+  adopt(onStatus) {
+    if (this.booting && this.stalled) this.destroy(); // three silent minutes: a new worker starts afresh
+    if (this.dead) return null;
+    this.onStatus = onStatus;
+    this.noteActivity();
+    if (this.booting && this.lastStatus) onStatus(this.lastStatus);
+    return this;
+  }
   armBoot() {
     clearTimeout(this.bootTimer);
     if (this.booting && !this.dead) this.bootTimer = setTimeout(() => this.setStalled(true), 180_000);

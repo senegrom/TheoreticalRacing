@@ -32,7 +32,9 @@ self.addEventListener('unhandledrejection', event => {
     version: 17, status: 'none',
     overrideDocumentBase: new URL('./', self.location.href).href,
     // The engine's map caches persist in IndexedDB; the bridge prunes them.
-    javaProperties: ['java.awt.headless=true', 'user.home=/files', 'tr.pruneReachCache=true'],
+    javaProperties: ['java.awt.headless=true', 'user.home=/files', 'tr.pruneReachCache=true',
+      // Every course's table of checked moves is shipped beside the jar.
+      `tr.tables=/app${new URL('./tables', self.location.href).pathname}`],
     preloadProgress: (done, total) => send({progress: {
       phase: 'Loading runtime resources', done, total, unit: 'resources', kind: 'runtime'
     }}),

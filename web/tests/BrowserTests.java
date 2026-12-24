@@ -93,6 +93,7 @@ public final class BrowserTests {
         testOneAiMovePerStep();
         testTurnLimitByProgress();
         testReachCachePruned();
+        testShippedTables();
         check(b.build().matches("[0-9a-f]{64}"), "the jar carries no engine build identity: " + b.build());
         testExactMapBesideTheMaps();
         System.out.println("BrowserTests: previews, consent, original rules, one AI move per Step, undo, duplicate drawing points, coarse loops refused, drawn checkpoints by length and placement recovery OK");
@@ -113,6 +114,61 @@ public final class BrowserTests {
         // Review, 2026-09-29: the daemon shows the stage where it waits on the map.
         tr.browser.Progress.exactMap();
         check(tr.browser.Progress.stage() == 9, "the exact map did not follow the lap maps");
+    }
+
+    /** Round 357: a shipped table holds this engine's own verdicts; a race without a
+     *  saved table takes it, and takes no damaged one. */
+    private static void testShippedTables() throws Exception {
+        final java.nio.file.Path out = java.nio.file.Files.createTempDirectory("tables");
+        BrowserBridge.main(new String[]{"tables", out.toString(), "zigzag"}); // no other test here races it
+        final java.nio.file.Path shipped;
+        try (java.util.stream.Stream<java.nio.file.Path> files = java.nio.file.Files.list(out)) {
+            shipped = files.reduce((a, b) -> { throw new AssertionError("more than one table for one course"); }).orElseThrow();
+        }
+        final byte[] whole;
+        try (java.io.InputStream in = new java.util.zip.GZIPInputStream(java.nio.file.Files.newInputStream(shipped))) { whole = in.readAllBytes(); }
+        final BrowserBridge b = new BrowserBridge();
+        b.create("zigzag", "nPlayers=1\nplayer1Kind=HUMAN\nlaps=1\n", "1");
+        final RaceGame g = (RaceGame) get(b, "game");
+        b.awaitReady();
+        final int width = g.gameCols + 1, height = g.gameRows + 1, span = 2 * RaceGame.AI_MAX_SPEED + 1;
+        final java.util.function.Function<String, byte[]> before = RaceGame.DenseEdgeLegalCache.shippedTables;
+        try {
+            final String[] asked = {null};
+            RaceGame.DenseEdgeLegalCache.shippedTables = name -> { asked[0] = name; return whole; };
+            final RaceGame.DenseEdgeLegalCache table = RaceGame.DenseEdgeLegalCache.shared(
+                    out.resolve("first-visit").toString(), width, height, RaceGame.DENSE_EDGE_MAX_ENTRIES, 0L);
+            check("first-visit.edges".equals(asked[0]), "a race without a saved table did not ask for the shipped one");
+            // The way the page takes: the folder of the tr.tables property, one compressed file a course.
+            System.setProperty("tr.tables", out.toString());
+            new BrowserBridge().create("zigzag", "nPlayers=1\nplayer1Kind=HUMAN\nlaps=1\n", "1");
+            final String file = shipped.getFileName().toString();
+            check(Arrays.equals(whole, RaceGame.DenseEdgeLegalCache.shippedTables.apply(file.substring(0, file.length() - ".gz".length())))
+                    && RaceGame.DenseEdgeLegalCache.shippedTables.apply("no-such-course.edges") == null, "the page's folder of tables is not read");
+            int known = 0;
+            for (int i = 0; i < table.entries; i++) {
+                final int verdict = table.get(i);
+                if (verdict == RaceGame.DenseEdgeLegalCache.UNKNOWN) continue;
+                known++;
+                final int dy = i % span - RaceGame.AI_MAX_SPEED, dx = i / span % span - RaceGame.AI_MAX_SPEED;
+                final int cell = i / (span * span), x = cell / height, y = cell % height;
+                check(g.isMoveLegalGeometry(x, y, x + dx, y + dy) == (verdict == RaceGame.DenseEdgeLegalCache.LEGAL),
+                        "a shipped verdict is not the referee's: " + x + "," + y + " by " + dx + "," + dy);
+            }
+            check(known > 10_000, "the shipped table is nearly empty: " + known);
+            final byte[] damaged = whole.clone();
+            damaged[whole.length / 2] ^= 1;
+            for (final byte[] unusable : new byte[][]{damaged, Arrays.copyOf(whole, whole.length - 4), null}) {
+                RaceGame.DenseEdgeLegalCache.shippedTables = name -> unusable;
+                check(Arrays.stream(RaceGame.DenseEdgeLegalCache.shared(out.resolve("damaged").toString(), width, height,
+                        RaceGame.DENSE_EDGE_MAX_ENTRIES, 0L).states).allMatch(word -> word == 0), "an unusable table was taken");
+            }
+        } finally {
+            System.clearProperty("tr.tables");
+            RaceGame.DenseEdgeLegalCache.shippedTables = before;
+            java.nio.file.Files.deleteIfExists(shipped);
+            java.nio.file.Files.deleteIfExists(out);
+        }
     }
 
     /** Review, 2026-09-28: the browser's map caches never shrank. Pruning keeps

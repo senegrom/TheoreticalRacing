@@ -76,7 +76,7 @@ def main():
         dict(name='hairpin-legacy-AI1', track='hairpin', seed='', players=3, kind='AI1'),
         dict(name='hairpin-negative-mixed', track='hairpin', seed=-7, players=4, kind='AI1,AI2'),
         dict(name='monza-two-laps', track='monza', seed=2, players=2, laps=2),
-        json.loads((ROOT / 'web/tests/informed_races.json').read_text())['cases'][0],
+        *json.loads((ROOT / 'web/tests/informed_races.json').read_text())['cases'],
         dict(name='monza-informed-two-laps', track='monza', seed=2, players=2, laps=2, policy='informed'),
     ]
     results = []

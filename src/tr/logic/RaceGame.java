@@ -929,6 +929,10 @@ public final class RaceGame {
 	 *  loaded and saved in an interactive race too (BrowserBridge sets this). */
 	boolean keepsMoveTable;
 
+	DenseEdgeLegalCache moveTable() {
+		return denseEdgeLegalCache;
+	}
+
 	void saveMoveTable() {
 		final DenseEdgeLegalCache table = denseEdgeLegalCache;
 		if (table != null)
@@ -1113,6 +1117,9 @@ public final class RaceGame {
 		private volatile int[] finishStates;
 		private java.nio.file.Path persistPath;
 		private boolean dirty;
+		/** Where a table may come from when none is saved here, by its file's name:
+		 *  the browser page ships its courses' tables (BrowserBridge). */
+		static volatile java.util.function.Function<String, byte[]> shippedTables;
 
 		private DenseEdgeLegalCache(final int width, final int height,
 				final int entries) {
@@ -1218,23 +1225,35 @@ public final class RaceGame {
 		private void tryLoadPersisted() {
 			if (persistPath == null)
 				return;
+			byte[] saved = null;
 			try {
-				final byte[] raw = java.nio.file.Files.readAllBytes(persistPath);
-				if (raw.length != 16 + 4 * states.length + 4)
-					return;
-				final java.nio.ByteBuffer buf = java.nio.ByteBuffer.wrap(raw);
-				if (buf.getInt() != 0x45443139 || buf.getInt() != width
-						|| buf.getInt() != height || buf.getInt() != entries)
-					return;
-				final java.util.zip.CRC32 crc = new java.util.zip.CRC32();
-				crc.update(raw, 16, 4 * states.length);
-				if ((int) crc.getValue()
-						!= java.nio.ByteBuffer.wrap(raw, raw.length - 4, 4).getInt())
-					return;
-				buf.asIntBuffer().get(states, 0, states.length);
+				saved = java.nio.file.Files.readAllBytes(persistPath);
 			} catch (final IOException e) {
 				// best effort: an unreadable file only costs the re-fill
 			}
+			final java.util.function.Function<String, byte[]> shipped = shippedTables;
+			if (!adopt(saved) && shipped != null && adopt(shipped.apply(persistPath.getFileName().toString()))) {
+				dirty = true; // to be saved here, whatever the race adds to it
+				// A refused table costs time, never a race, so nothing else would tell: browser_e2e.py waits for this line.
+				System.out.println("[edges] took the shipped table " + persistPath.getFileName());
+			}
+		}
+
+		/** Take a table's bytes if they are whole and made for these dimensions. */
+		private boolean adopt(final byte[] raw) {
+			if (raw == null || raw.length != 16 + 4 * states.length + 4)
+				return false;
+			final java.nio.ByteBuffer buf = java.nio.ByteBuffer.wrap(raw);
+			if (buf.getInt() != 0x45443139 || buf.getInt() != width
+					|| buf.getInt() != height || buf.getInt() != entries)
+				return false;
+			final java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+			crc.update(raw, 16, 4 * states.length);
+			if ((int) crc.getValue()
+					!= java.nio.ByteBuffer.wrap(raw, raw.length - 4, 4).getInt())
+				return false;
+			buf.asIntBuffer().get(states, 0, states.length);
+			return true;
 		}
 
 		/** Best-effort atomic save; a failure only costs the next process its
@@ -1244,6 +1263,16 @@ public final class RaceGame {
 			if (persistPath == null || !dirty)
 				return;
 			dirty = false;
+			final byte[] raw = bytes();
+			try {
+				TrackIO.writeAtomically(persistPath, out -> out.write(raw));
+			} catch (final IOException | RuntimeException e) { // best effort, like every cache write
+				System.err.println("[edges] cache write failed: " + e);
+			}
+		}
+
+		/** The table as its file holds it: a header, two bits a move, a checksum. */
+		byte[] bytes() {
 			final byte[] raw = new byte[16 + 4 * states.length + 4];
 			final java.nio.ByteBuffer buf = java.nio.ByteBuffer.wrap(raw);
 			buf.putInt(0x45443139).putInt(width).putInt(height).putInt(entries);
@@ -1251,11 +1280,7 @@ public final class RaceGame {
 			final java.util.zip.CRC32 crc = new java.util.zip.CRC32();
 			crc.update(raw, 16, 4 * states.length);
 			java.nio.ByteBuffer.wrap(raw, raw.length - 4, 4).putInt((int) crc.getValue());
-			try {
-				TrackIO.writeAtomically(persistPath, out -> out.write(raw));
-			} catch (final IOException | RuntimeException e) { // best effort, like every cache write
-				System.err.println("[edges] cache write failed: " + e);
-			}
+			return raw;
 		}
 
 		int index(final int x1, final int y1, final int x2, final int y2) {

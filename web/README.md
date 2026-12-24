@@ -68,10 +68,14 @@ the repository's supported JDK 25+.
 
 ```sh
 python3 -m pip install -r web/requirements-icons.txt
-sh web/build.sh
+sh web/build.sh            # RACING_NO_TABLES=1 sh web/build.sh: without the courses' tables
 python3 web/serve.py --port 8080
 # Open http://localhost:8080
 ```
+
+The build also prepares every course once for its table of checked moves: three
+JVMs of up to 3 GB each, for some minutes. A local site built without the tables
+races the same; first races on it start later.
 
 Serve the contents of `web/dist` over HTTP(S) with byte-range support (206 /
 Content-Range). Subdirectory hosting is supported. Opening `index.html` as a
@@ -177,9 +181,22 @@ refuses to race and asks for a reload instead of failing midway. The map
 caches the engine keeps in the browser's storage are bounded: each new race
 keeps its own maps and the most recently written others within 1 GiB.
 
+The first race's Java VM starts loading when the page opens, while that race is
+being set up (not where the visitor asked the browser to save data).
+
+The table of checked moves of every bundled course but the Nordschleife is built
+with the site (`web/dist/tables`, 8 KB to 1 MB a course, 164 KB on average,
+`BrowserBridge tables`), so a first race on it loads the table instead of checking
+every move's geometry. A drawn course has none and computes its own.
+
+The engine lets its maps take three quarters of the memory Java reports as
+available, in the browser 768 of 1,024 MiB. The Nordschleife, Le Mans and the
+Nürburgring are over that (2,648, 971 and 934 MiB by the engine's count) and cannot
+be raced in the browser.
+
 Every race starts a new Java VM. The finish and driving maps and the table of
 checked moves are saved in the browser's storage, and the next race on that course
-loads them (`browser_e2e.py` asserts it for the maps); the lap maps and the exact
+loads them (`browser_e2e.py` asserts both); the lap maps and the exact
 race map are built again for every race. CheerpJ 4.3 stores nothing on
 `ByteBuffer.putShort` at an even position: write shorts as two bytes in anything
 the browser has to read back.

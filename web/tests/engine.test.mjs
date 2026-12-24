@@ -45,6 +45,35 @@ test('boot silence warns, Keep waiting preserves startup, and late readiness suc
   tick(999999); assert.equal(e.dead, false); assert.equal(e.stalled, false);
 });
 
+test('an engine loaded ahead of its race reports to that race once it is adopted', async t => {
+  const {e, reports, tick, worker} = harness(t);
+  worker.send({status: 'Downloading the Java runtime…'});
+  tick(179999); assert.equal(e.stalled, false);
+  const heard = [], before = reports.length;
+  assert.equal(e.adopt((text, progress) => heard.push([text, progress])), e);
+  tick(179999); assert.equal(e.stalled, false, 'the time before the race must not count against it');
+  assert.equal(heard.at(-1)[0], 'Downloading the Java runtime…');
+  worker.send({status: 'Starting Java in a background worker…'});
+  assert.equal(heard.at(-1)[0], 'Starting Java in a background worker…');
+  assert.equal(reports.length, before, 'the first listener was still called');
+  worker.send({ready: true}); await e.ready;
+  tick(999999); assert.equal(e.dead, false); assert.equal(e.stalled, false);
+});
+
+test('an engine that failed before its race is not adopted', async t => {
+  const {e, worker} = harness(t);
+  worker.send({fatal: 'The Java runtime could not be downloaded'});
+  assert.equal(e.adopt(() => assert.fail('a dead engine must stay silent')), null);
+});
+
+test('an engine that hung before its race is replaced, not adopted', async t => {
+  const {e, worker, tick} = harness(t);
+  worker.send({status: 'Downloading the Java runtime…'});
+  tick(180000); assert.equal(e.stalled, true);
+  assert.equal(e.adopt(() => assert.fail('a hung engine must stay silent')), null);
+  assert.equal(e.dead, true); assert.equal(worker.terminated, true);
+});
+
 test('real progress at 299999ms extends monitoring; the old deadline cannot kill work', async t => {
   const {e, worker, tick} = harness(t);
   worker.send({ready: true});

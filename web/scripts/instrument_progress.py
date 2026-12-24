@@ -44,8 +44,8 @@ def instrument(source: str) -> str:
     after('\t\t\t} finally {\n\t\t\t\tgame.clearPointContainmentCacheForCurrentThread();',
           'if (reachabilityFailure == null) tr.browser.Progress.complete();', expression=True)
     # Distinct signatures for each real checkpoint pass, including convergence.
-    after('\tprivate int[] computeGateMap(final int gate, final java.awt.geom.Line2D line,\n\t\t\tfinal int[] nextMap) {', 'begin(gate == 0 ? "Lap route to finish" : "Lap route to checkpoint " + gate);')
-    after('\t\t\tfinal BitSet nextRobust, final int[] scratch, final byte[] arrivals) {',
+    after('\tprivate short[] computeGateMap(final int gate, final java.awt.geom.Line2D line,\n\t\t\tfinal short[] nextMap) {', 'begin(gate == 0 ? "Lap route to finish" : "Lap route to checkpoint " + gate);')
+    after('\t\t\tfinal BitSet nextRobust, final byte[] arrivals) {',
           'begin(gate == 0 ? "Lap safety at finish" : "Lap safety at checkpoint " + gate, 7);')
     after('\t\tfor (int x = 0; x < aliveW; x++) {', 'scan(x, aliveW);', 2)
     # Four alive-state sweeps: legal mask, roomy, and the two shed relaxations

@@ -130,7 +130,7 @@ public final class LapMemoPublicationTests {
             fill(publisher);
             invoke(publisher, "publishMemo");
             fill(publisher);
-            publisher.gateTurns = new int[][]{{0}, {0}, {0}};
+            publisher.gateTurns = new short[][]{{0}, {0}, {0}};
             publisher.robustReach = new BitSet[]{new BitSet(1), new BitSet(1), new BitSet(1)};
             final Field fallback = Reachability.class.getDeclaredField("robustSeedFallback");
             final Field phantom = Reachability.class.getDeclaredField("phantomAlive");

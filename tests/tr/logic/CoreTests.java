@@ -600,7 +600,7 @@ public final class CoreTests {
             Reachability.clearReachMemoForTests();
             final Reachability lap = syntheticReachability(8);
             publish.invoke(lap, "memo-lap");
-            lap.gateTurns = new int[][]{new int[8], new int[8], new int[8]};
+            lap.gateTurns = new short[][]{new short[8], new short[8], new short[8]};
             lap.robustReach = new BitSet[]{new BitSet(8), new BitSet(8), new BitSet(8)};
             lap.aliveStates = new BitSet(8); lap.aliveStates.set(1);
             lap.roomy0 = new BitSet(8);

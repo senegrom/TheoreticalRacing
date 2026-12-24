@@ -6,6 +6,8 @@ const $ = id => document.getElementById(id);
 const names = ['North-west', 'North', 'North-east', 'West', 'No acceleration', 'East', 'South-west', 'South', 'South-east'];
 const arrows = ['↖', '↑', '↗', '←', '·', '→', '↙', '↓', '↘'];
 const colors = ['#0000ff', '#ff0000', '#00ff00', '#ffff00', '#00ffff', '#ffc800', '#808080', '#ff00ff', '#000000'];
+// Java takes seconds to load: the first race's engine starts while that race is being set up.
+let spare = null;
 let catalog = [], engine = null, state = null, busy = false, polling = false, failed = false, paused = false, timer, generation = 0, raceName = '';
 let operation = '', preparation = null, bootStatus = '';
 const activity = new Activity($('work-status'));
@@ -293,7 +295,7 @@ $('finish-export').addEventListener('click', () => $('export').click());
 $('close-install').addEventListener('click', () => $('installation').close());
 $('installation').addEventListener('close', schedule);
 document.addEventListener('visibilitychange', schedule);
-window.addEventListener('pagehide', () => { clearTimeout(timer); activity.hide(); engine?.destroy(); });
+window.addEventListener('pagehide', () => { clearTimeout(timer); activity.hide(); engine?.destroy(); spare?.destroy(); spare = null; });
 window.addEventListener('pageshow', event => { if (event.persisted) { engine = null; failed = true; notice('The engine was closed when you left this page. Start a new race.'); render(); } });
 window.addEventListener('keydown', e => {
   if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || modalOpen() || e.target.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
@@ -398,14 +400,16 @@ $('setup-form').addEventListener('submit', async e => {
   $('phase').textContent = 'Preparing the engine'; document.body.dataset.phase = 'LOADING';
   for (const button of document.querySelectorAll('.pitwall button')) button.disabled = true;
   $('export').disabled = true; $('more-export').disabled = true; document.body.dataset.turn = '0';
-  const current = new Engine((text, progress) => {
+  const listener = (text, progress) => {
     if (token !== generation) return;
     if (typeof progress?.stalled === 'boolean') { activity.setStalled(progress.stalled); return; }
     if (progress?.failure) { failed = true; notice(progress.failure); render(); return; }
     if (text) { bootStatus = text; $('status').textContent = text; }
     if (progress) preparation = progress;
     renderWork();
-  });
+  };
+  const current = spare?.adopt(listener) ?? new Engine(listener);
+  spare = null;
   engine = current;
   renderWork();
   try {
@@ -448,5 +452,6 @@ async function init() {
   drawRoster(); updateTrack();
   board.set(catalog.find(t => t.id === $('track').value) ?? {cols: 86, rows: 48});
   $('setup').showModal();
+  if (!navigator.connection?.saveData) spare = new Engine();
 }
 init().catch(error => { notice(error.message); $('setup-error').textContent = error.message; });

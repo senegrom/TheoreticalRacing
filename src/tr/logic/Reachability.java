@@ -148,7 +148,9 @@ final class Reachability {
 	int[]	turnsArr;
 	/** Multi-lap: per-gate maps -- [0] to a shedable forward S/F crossing,
 	 *  [1]/[2] to a direction-free alive touch of CP1/CP2 (null at laps==1). */
-	int[][]	gateTurns;
+	short[][]	gateTurns;
+	/** In a gate map: the gate cannot be reached. The turns are shorts, half the memory. */
+	private static final short FAR = Short.MAX_VALUE;
 	/** Round 210: per gate, the states with a 1-FAULT-TOLERANT path to it --
 	 *  a second-arrival BFS where a state joins only once TWO distinct
 	 *  successors are in (each valid gate passage counts as one). A state
@@ -217,7 +219,8 @@ final class Reachability {
 		if (x < 0 || y < 0 || x >= aliveW || y >= aliveH
 				|| vx < -aliveVMAX || vx > aliveVMAX || vy < -aliveVMAX || vy > aliveVMAX)
 			return Integer.MAX_VALUE;
-		return gateTurns[gate][aliveIdx(x, y, vx, vy)];
+		final short turns = gateTurns[gate][aliveIdx(x, y, vx, vy)];
+		return turns == FAR ? Integer.MAX_VALUE : turns;
 	}
 
 	/** Round 211: 1-fault-tolerant membership for the given gate -- the
@@ -235,7 +238,7 @@ final class Reachability {
 	 *  successors are legal-edge, alive, and continue the lap on the next
 	 *  gate map (alive alone before the product fixpoint has a next map). */
 	private boolean robustLanding(final int nx, final int ny, final int nvx, final int nvy,
-			final int[] nextMap) {
+			final short[] nextMap) {
 		int n = 0;
 		for (final Direction d : DIRECTIONS) {
 			final int svx = nvx + d.dx, svy = nvy + d.dy;
@@ -247,7 +250,7 @@ final class Reachability {
 			final int sidx = aliveIdx(sx, sy, svx, svy);
 			if (!aliveStates.get(sidx))
 				continue;
-			if (nextMap != null && nextMap[sidx] == Integer.MAX_VALUE)
+			if (nextMap != null && nextMap[sidx] == FAR)
 				continue;
 			if (!game.isMoveLegalGeometryCached(nx, ny, sx, sy))
 				continue;
@@ -317,20 +320,18 @@ final class Reachability {
 		for (int gate = 0; gate < 3; gate++)
 			gatePassages[gate] = scanGatePassages(gate, gates[gate]);
 		admittedPassages = new int[3][];
-		gateTurns = new int[3][];
+		gateTurns = new short[3][];
 		GateFixedPoint.converge(gateTurns,
 				(gate, next) -> computeGateMap(gate, gates[gate], next), Arrays::equals, 128);
 		// Round 210: the robust reach sets, same product cycle, second-arrival
 		// BFS. A robust seed's landing must be in the NEXT gate's robust set,
-		// so the whole lap cycle is 1-fault-tolerant. The BFS distances are
-		// transient (one scratch map); only membership is kept.
+		// so the whole lap cycle is 1-fault-tolerant.
 		robustReach = new BitSet[3];
 		admittedPassages = new int[3][];
 		{
-			final int[] scratch = new int[turnsArr.length];
 			final byte[] arrivals = new byte[turnsArr.length];
 			GateFixedPoint.converge(robustReach,
-					(gate, next) -> computeRobustReach(gate, gates[gate], next, scratch, arrivals),
+					(gate, next) -> computeRobustReach(gate, gates[gate], next, arrivals),
 					BitSet::equals, 128);
 		}
 		gatePassages = null;
@@ -350,9 +351,9 @@ final class Reachability {
 		// untouched (no gate maps there).
 		final BitSet coherent = new BitSet(turnsArr.length);
 		for (int g = 0; g < 3; g++) {
-			final int[] m = gateTurns[g];
+			final short[] m = gateTurns[g];
 			for (int i = 0; i < m.length; i++)
-				if (m[i] != Integer.MAX_VALUE)
+				if (m[i] != FAR)
 					coherent.set(i);
 		}
 		phantomAlive = aliveStates.cardinality() - coherent.cardinality();
@@ -362,8 +363,8 @@ final class Reachability {
 		if (game.autoMode)
 			for (int g = 0; g < 3; g++) {
 				int finite = 0;
-				for (final int v : gateTurns[g])
-					if (v != Integer.MAX_VALUE)
+				for (final short v : gateTurns[g])
+					if (v != FAR)
 						finite++;
 				System.out.println("[laps] gate " + g + " map finite=" + finite
 						+ " robust=" + robustReach[g].cardinality()
@@ -410,7 +411,7 @@ final class Reachability {
 		return Arrays.stream(passages).filter(admits).toArray();
 	}
 
-	private boolean robustLanding(final int landing, final int[] nextMap) {
+	private boolean robustLanding(final int landing, final short[] nextMap) {
 		final int cell = landing / (aliveSpan * aliveSpan);
 		return robustLanding(cell / aliveH, cell % aliveH, landing / aliveSpan % aliveSpan - aliveVMAX,
 				landing % aliveSpan - aliveVMAX, nextMap);
@@ -422,8 +423,8 @@ final class Reachability {
 				landing % aliveSpan - aliveVMAX, next);
 	}
 
-	private int[] computeGateMap(final int gate, final java.awt.geom.Line2D line,
-			final int[] nextMap) {
+	private short[] computeGateMap(final int gate, final java.awt.geom.Line2D line,
+			final short[] nextMap) {
 		// Round 208 robust seeds: a gate-0 crossing is certified only if its
 		// landing has >= 2 legal-alive successors that continue the lap. A
 		// single-thread crossing is a needle -- the whole train arrives hot
@@ -433,7 +434,7 @@ final class Reachability {
 		// robustly; if it has no robust seed at all, it falls back to
 		// the plain law so no track loses its laps.
 		final java.util.function.IntPredicate finiteNext = landing ->
-				nextMap == null || nextMap[landing] != Integer.MAX_VALUE;
+				nextMap == null || nextMap[landing] != FAR;
 		int[] admitted = admit(gatePassages[gate], gate != 0 ? finiteNext
 				: landing -> finiteNext.test(landing) && robustLanding(landing, nextMap));
 		if (gate == 0 && admitted.length == 0) {
@@ -444,8 +445,8 @@ final class Reachability {
 			return gateTurns[gate];
 		admittedPassages[gate] = admitted;
 		final int total = turnsArr.length;
-		final int[] map = new int[total];
-		Arrays.fill(map, Integer.MAX_VALUE);
+		final short[] map = new short[total];
+		Arrays.fill(map, FAR);
 		final BitSet seen = new BitSet(total);
 		final IntQueue queue = new IntQueue();
 		// One geometric edge per landing velocity; distribute to predecessors.
@@ -477,6 +478,8 @@ final class Reachability {
 			final int yp = rest % aliveH;
 			final int xp = rest / aliveH;
 			final int turns = map[curIdx];
+			if (turns + 1 >= FAR)
+				throw new IllegalStateException("A lap map reaches " + turns + " turns, more than it can hold");
 			final int x = xp - vxp;
 			final int y = yp - vyp;
 			if (x < 0 || y < 0 || x >= aliveW || y >= aliveH)
@@ -491,7 +494,7 @@ final class Reachability {
 				final int idx = aliveIdx(x, y, vx, vy);
 				if (!seen.get(idx)) {
 					seen.set(idx);
-					map[idx] = turns + 1;
+					map[idx] = (short) (turns + 1);
 					queue.add(idx);
 				}
 			}
@@ -503,9 +506,8 @@ final class Reachability {
 	 *  distinct successor is in (each valid gate passage counts as one
 	 *  arrival at distance 1), so membership means the gate is reachable
 	 *  with one successor denied at every step -- the racecraft law of
-	 *  always keeping an out. {@code scratch} carries the BFS distances
-	 *  (nondecreasing pops make the second arrival the second-smallest);
-	 *  only the membership BitSet is returned.
+	 *  always keeping an out. The set needs no distances: a state is in it
+	 *  when its second arrival has come.
 	 *  Round 222, THE PASSAGE RULE: a gate passage is credited twice -- once
 	 *  here as a seed, once more when its landing is popped as robust -- so a
 	 *  state whose only continuation passes the gate into a robust landing is
@@ -517,7 +519,7 @@ final class Reachability {
 	 *  landing's fault tolerance carries across the line, and the crossing
 	 *  move itself is the one edge no rival lane closes. Do not "fix" it. */
 	private BitSet computeRobustReach(final int gate, final java.awt.geom.Line2D line,
-			final BitSet nextRobust, final int[] scratch, final byte[] arrivals) {
+			final BitSet nextRobust, final byte[] arrivals) {
 		final int[] admitted = admit(gatePassages[gate], landing ->
 				(nextRobust == null || nextRobust.get(landing))
 						&& (gate != 0 || robustLandingIn(landing, nextRobust)));
@@ -525,7 +527,6 @@ final class Reachability {
 			return robustReach[gate];
 		admittedPassages[gate] = admitted;
 		final int total = turnsArr.length;
-		Arrays.fill(scratch, Integer.MAX_VALUE);
 		Arrays.fill(arrivals, (byte) 0);
 		final IntQueue queue = new IntQueue();
 		// One geometric edge per landing velocity; distribute to predecessors.
@@ -539,7 +540,7 @@ final class Reachability {
 				if (velocityOutOfRange(vx, vy)) continue;
 				final int idx = aliveIdx(x, y, vx, vy);
 				if (arrivals[idx] < 2 && ++arrivals[idx] == 2) {
-					scratch[idx] = 1; queue.add(idx);
+					queue.add(idx);
 				}
 			}
 		}
@@ -556,7 +557,6 @@ final class Reachability {
 			rest /= aliveSpan;
 			final int yp = rest % aliveH;
 			final int xp = rest / aliveH;
-			final int turns = scratch[curIdx];
 			final int x = xp - vxp;
 			final int y = yp - vyp;
 			if (x < 0 || y < 0 || x >= aliveW || y >= aliveH)
@@ -570,14 +570,13 @@ final class Reachability {
 					continue;
 				final int idx = aliveIdx(x, y, vx, vy);
 				if (arrivals[idx] < 2 && ++arrivals[idx] == 2) {
-					scratch[idx] = turns + 1;
 					queue.add(idx);
 				}
 			}
 		}
 		final BitSet in = new BitSet(total);
 		for (int i = 0; i < total; i++)
-			if (scratch[i] != Integer.MAX_VALUE)
+			if (arrivals[i] == 2)
 				in.set(i);
 		return in;
 	}
@@ -590,9 +589,9 @@ final class Reachability {
 		return game.lapGates != null ? 12L + LAP_MAP_BYTES_PER_STATE : 12L;
 	}
 
-	/** The lap maps' peak: three gate maps and the fixpoint's next map (16),
-	 *  the robust scratch and arrivals (5), the robust and coherent sets. */
-	private static final long LAP_MAP_BYTES_PER_STATE = 20L;
+	/** The lap maps' peak: three gate maps and the fixpoint's next map (8), or the
+	 *  gate maps (6) beside the arrivals, the sets and the re-derived sweeps. */
+	private static final long LAP_MAP_BYTES_PER_STATE = 10L;
 
 	/** Reclaim discarded races before refusing a large preparation allocation.
 	 * Ordinary builds with enough headroom do not request a collection. */
@@ -1163,8 +1162,8 @@ final class Reachability {
 	private static long bytes(final int[] a) { return a == null ? 0L : (long) a.length * Integer.BYTES; }
 	private static long bytes(final byte[] a) { return a == null ? 0L : a.length; }
 	private static long bytes(final BitSet a) { return a == null ? 0L : (long) a.size() / Byte.SIZE; }
-	private static long bytes(final int[][] a) {
-		long n = 0; if (a != null) for (final int[] row : a) n += bytes(row); return n;
+	private static long bytes(final short[][] a) {
+		long n = 0; if (a != null) for (final short[] row : a) n += row == null ? 0L : (long) row.length * Short.BYTES; return n;
 	}
 	private static long bytes(final BitSet[] a) {
 		long n = 0; if (a != null) for (final BitSet row : a) n += bytes(row); return n;
@@ -1176,7 +1175,7 @@ final class Reachability {
 		final BitSet baseAlive, baseRoomy0;
 		final byte[] baseShed2;
 		final long baseBytes;
-		int[][] gateTurns; BitSet[] robustReach; BitSet lapAlive, lapRoomy0;
+		short[][] gateTurns; BitSet[] robustReach; BitSet lapAlive, lapRoomy0;
 		byte[] lapShed2;
 		boolean robustSeedFallback; int phantomAlive; long lapBytes;
 		/** The gates the lap bundle was built for (RaceGame.lapIdentity): the
@@ -1420,7 +1419,10 @@ final class Reachability {
 	/** Round 222: the semantics version of the cached maps, on BOTH branches.
 	 *  Round 215 changed the alive seed for every course but bumped only the
 	 *  lap branch's suffix, so pre-215 point-to-point caches were still read.
-	 *  Bump this whenever the BFS or its seeds change meaning: it is part of
+	 *  Bump this whenever the BFS or its seeds change meaning, and whenever the
+	 *  move rule does (isMoveLegalGeometryExact, the corridor, the finish rule):
+	 *  the .edges table holds its verdicts, and since round 355 visitors'
+	 *  browsers keep these files across deploys. It is part of
 	 *  the key, so the .bin and its .derived2 move to new names together. The
 	 *  derived file's own format (which maps, their layout) is versioned by
 	 *  its suffix and DERIVED_MAGIC: change both when that changes, so jars of

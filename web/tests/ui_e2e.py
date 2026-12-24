@@ -16,7 +16,8 @@ from playwright.sync_api import sync_playwright
 WEB = Path(__file__).resolve().parents[1]
 MOCK = r'''
 class Engine {
-  constructor(onStatus) { this.dead = false; this.onStatus = onStatus; window.testEngine = this; onStatus('Loading the Java runtime…'); }
+  constructor(onStatus = () => {}) { this.dead = false; this.onStatus = onStatus; window.testEngine = this; window.engines = (window.engines || 0) + 1; onStatus('Loading the Java runtime…'); }
+  adopt(onStatus) { this.onStatus = onStatus; onStatus('Loading the Java runtime…'); return this; }
   async call(method, ...args) {
     window.calls.push([method, ...args]);
     if (method === 'create') {
@@ -115,12 +116,18 @@ def load(page, state=None):
     board = (WEB / 'board.js').read_text().replace('export class Board', 'class Board')
     page.add_script_tag(type='module', content=MOCK + '\n' + board + '\n' + (WEB / 'activity.js').read_text().replace('export class Activity', 'class Activity') + '\n' + controller)
     page.wait_for_function('!document.querySelector("#track").disabled')
+    # The page loads the first race's engine while that race is being set up.
+    page.wait_for_function('window.engines === 1')
+    assert page.locator('#setup-error').inner_text() == '', page.locator('#setup-error').inner_text()
 
 
 def start(page):
+    first = page.evaluate('window.calls.length === 0 && window.engines === 1')
     page.locator('#start').click()
     page.wait_for_function('document.body.dataset.phase === window.fixture.phase')
     page.wait_for_function('document.querySelector(".decision").getAttribute("aria-busy") === "false"')
+    if first:
+        assert page.evaluate('window.engines') == 1, 'the first race did not take over the engine loaded with the page'
 
 
 def main():

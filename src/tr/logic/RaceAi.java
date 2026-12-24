@@ -419,7 +419,7 @@ final class RaceAi {
 	private long[] ttfOrderKeys, ttfOrderVals;
 	private OptimalPotential ttfOrderPot;
 	private int[] ttfOrderTurns;
-	private int[][] ttfOrderGates;
+	private short[][] ttfOrderGates;
 	private int ttfOrderCols = -1, ttfOrderRows = -1, ttfOrderAliveW = -1, ttfOrderAliveH = -1,
 			ttfOrderVmax = -1;
 	private final int[] ttfOrderTurnsScratch = new int[DIRECTIONS.length];
@@ -2203,7 +2203,7 @@ final class RaceAi {
 	private long[] simMoveTab;
 	private int[] simMoveTurns;
 	private BitSet simMoveAlive;
-	private int[][] simMoveGates;
+	private short[][] simMoveGates;
 	private byte[] simMoveShed;
 	private int[][] simMoveDist;
 	private OptimalPotential simMovePot;

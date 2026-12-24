@@ -14,6 +14,18 @@ python3 web/scripts/engine_identity.py record web/build/src web/build/classes
 jar --create --date=2026-01-01T00:00:00Z --file web/dist/racing.jar -C web/build/classes .
 cp tracks/*.track web/dist/tracks/
 java -Djava.awt.headless=true -cp web/dist/racing.jar tr.logic.BrowserBridge catalogue > web/dist/tracks.json
+# Every course's table of checked moves, as a first race fills it: a visitor's
+# first race loads it instead of computing it. Three JVMs of up to 3 GB share the
+# courses for some minutes; RACING_NO_TABLES=1 leaves them out of a local build.
+if [ -z "${RACING_NO_TABLES:-}" ]; then
+    rm -rf web/build/tables && mkdir -p web/build/tables
+    ls tracks/*.track | sed 's|.*/||; s|\.track$||' | xargs -n 28 -P 3 sh -c '
+        home=$(mktemp -d); trap "rm -rf \"$home\"" EXIT
+        RACING_REACH_CACHE="$home" java -Xmx3g -Dtr.reachMemoBytes=0 -Djava.awt.headless=true -cp web/dist/racing.jar tr.logic.BrowserBridge tables web/dist/tables "$@" > "web/build/tables/$1.log" 2> "web/build/tables/$1.err" || { cat "web/build/tables/$1.err" >&2; exit 1; }' tables
+    # The Nordschleife is too large for this heap and for any browser; nothing else may be left out.
+    without=$(cat web/build/tables/*.err | sed -n 's/^no table for \([^:]*\):.*/\1/p')
+    [ "$without" = nordschleife ] || { echo "Courses without a table of checked moves: $without" >&2; exit 1; }
+fi
 cp web/build/engine-sources.json web/dist/
 for f in index.html app.css app.js activity.js board.js engine.js runtime.js manifest.webmanifest; do
     cp "web/$f" web/dist/
