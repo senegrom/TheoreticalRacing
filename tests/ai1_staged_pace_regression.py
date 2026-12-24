@@ -36,13 +36,26 @@ CASES = {
     # p1 to p4 finish first to fourth on their 121st to 124th moves, p6 fifth on its 125th, p8 sixth on its 126th and
     # p5 seventh on its 128th; no crash, and p7 is the car still running at the end, after 127 moves: 869 moves, the
     # ceiling (889 before, measured on the grid before round 345).
-    ("hungaroring", 4): 869,
+    # Round 356: re-frozen from measurement (the room test sees rivals and walls as they are, two overrides compare
+    # plain scores); seven finishers and no crash as before: p7 is sixth on its 126th (the car still running at the end
+    # before, after 127 moves); p8 is seventh on its 127th (sixth on its 126th before); p5 is the car still running at
+    # the end, after 127 moves (seventh on its 128th before); p1, p2, p3, p4 and p6 as before. The race parts from
+    # round 354's on move 7 (p7's 1st: it holds v(0,0) from (86,143) to (86,143) rather than N to (86,142) at v(0,-1)):
+    # 868 moves, the ceiling (869 before).
+    ("hungaroring", 4): 868,
     # Round 247: seven finishers here now instead of six, so the sum grows.
     # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream);
     # p1 to p5 finish first to fifth on their 79th, 80th, 81st, 82nd and 82nd moves, and p6 and p7 sixth and seventh
     # on their 83rd; no crash, and p8 is the car still running at the end, after 82 moves: 570 moves, the ceiling
     # (573 before, measured on the grid before round 345).
-    ("spa", 4): 570,
+    # Round 356: re-frozen from measurement (the room test sees rivals and walls as they are, two overrides compare
+    # plain scores); seven finishers and no crash as before: p5 is fourth on its 82nd (fifth on its 82nd before); p7 is
+    # fifth on its 83rd (seventh on its 83rd before); p8 is sixth on its 83rd (the car still running at the end before,
+    # after 82 moves); p4 is seventh on its 85th (fourth on its 82nd before); p6 is the car still running at the end,
+    # after 84 moves (sixth on its 83rd before); p1, p2 and p3 as before. The race parts from round 354's on move 157
+    # (p5's 20th: NW from (92,83) at v(4,11) to (95,93) at v(3,10) rather than W to (95,94) at v(3,11)): 573 moves, the
+    # ceiling (570 before).
+    ("spa", 4): 573,
     # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream);
     # p1 to p7 finish first to seventh on their 124th to 130th moves; no crash, and p8 is the car still running at the
     # end, after 129 moves: 889 moves, the ceiling (897 before, measured on the grid before round 345).
@@ -51,6 +64,12 @@ CASES = {
     # seventh on its 130th (the car still running at the end before, after 129 moves); p6 is the car still running at
     # the end, after 130 moves (sixth on its 129th before); p1, p2, p3, p4 and p5 as before. The race parts from round
     # 353's on move 6 (p6's 1st: SE from (8,98) at v(0,0) to (9,99) at v(1,1) rather than holding v(0,0) to (8,98)).
+    # Round 356: measured, nothing re-frozen (the room test sees rivals and walls as they are, two overrides compare
+    # plain scores); seven finishers and no crash as before: p6 is sixth on its 129th (the car still running at the end
+    # before, after 130 moves); p7 is seventh on its 130th (sixth on its 129th before); p8 is the car still running at
+    # the end, after 129 moves (seventh on its 130th before); p1, p2, p3, p4 and p5 as before. The race parts from
+    # round 354's on move 22 (p6's 3rd: N from (9,99) at v(0,0) to (9,98) at v(0,-1) rather than NE to (10,98) at
+    # v(1,-1)).
     ("interlagos", 3): 889,
     # Round 234: Le Mans seed 3 keeps both of the cars it used to lose, so
     # seven finishers are counted here instead of five and the sum grows.
@@ -62,6 +81,12 @@ CASES = {
     # is still the car running at the end, after 71 moves: 418 moves, the ceiling (486 before, with seven finishers).
     # Round 354: re-frozen from measurement (place first, time second in the pace overrides and in a lost forecast's
     # time); the list is under EXACT_MOVES: 419 moves, the ceiling (418 before).
+    # Round 356: measured, nothing re-frozen (the room test sees rivals and walls as they are, two overrides compare
+    # plain scores); six finishers and one crash as before: p7 is second on its 68th (lost on its 37th, move 295,
+    # before); p8 is the car still running at the end, after 71 moves (second on its 68th before); p6 now crashes on
+    # its 37th (move 294: NW from (85,166) at v(0,5) to (84,170) at v(-1,4)) (the car still running at the end before,
+    # after 71 moves); p5, p1, p2, p3 and p4 as before. The race parts from round 354's on move 2 (p2's 1st: it holds
+    # v(0,0) from (3,40) to (3,40) rather than E to (4,40) at v(1,0)).
     ("lemans", 3): 419,
     # Round 234: seven finishers here now instead of six, so the sum grows.
     # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream);
@@ -79,7 +104,13 @@ CASES = {
     # on its 71st (fourth on its 70th before); p3, p6, p7, p4, p8 and p5 as before. The race parts from round 353's on
     # move 376 (p2's 56th: W from (19,125) at v(-1,-6) to (17,119) at v(-2,-6) rather than N to (18,118) at v(-1,-7)):
     # 346 moves, the ceiling (345 before).
-    ("lemans", 11): 346,
+    # Round 356: re-frozen from measurement (the room test sees rivals and walls as they are, two overrides compare
+    # plain scores); five finishers and two crashes as before: p1 is third on its 70th (fourth on its 71st before); p2
+    # is fourth on its 71st (fifth on its 71st before); p4 is fifth on its 72nd (the car still running at the end
+    # before, after 70 moves); p7 is the car still running at the end, after 71 moves (third on its 69th before); p3,
+    # p6, p8 and p5 as before. The race parts from round 354's on move 96 (p5's 13th: SE from (32,6) at v(3,-2) to
+    # (36,5) at v(4,-1) rather than S to (35,5) at v(3,-1)): 348 moves, the ceiling (346 before).
+    ("lemans", 11): 348,
     # Round 229: re-anchored from measurement (the soft caution stack left the score).
     # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream);
     # p5 wins on its 78th move, p6 is second on its 79th, p3 third on its 82nd, p8 fourth on its 83rd, p2 and p7 fifth
@@ -91,35 +122,73 @@ CASES = {
     # 81st, p1 and p4 fifth and sixth on their 82nd and p2 seventh on its 83rd; no crash, and p3 is the car still
     # running at the end, after 82 moves: 565 moves, the ceiling (575 before). The race parts from round 347's on move
     # 161 (p1's 21st: N from (88,75) at v(5,11) to (93,85) at v(5,10) rather than W to (92,86) at v(4,11)).
-    ("spa", 11): 565,
+    # Round 356: re-frozen from measurement (the room test sees rivals and walls as they are, two overrides compare
+    # plain scores); seven finishers and no crash as before: p2 is sixth on its 83rd (seventh on its 83rd before); p3
+    # is seventh on its 83rd (the car still running at the end before, after 82 moves); p4 is the car still running at
+    # the end, after 82 moves (sixth on its 82nd before); p5, p6, p7, p8 and p1 as before. The race parts from round
+    # 354's on move 1 (p1's 1st: NE from (34,23) at v(0,0) to (35,22) at v(1,-1) rather than NW to (33,22) at
+    # v(-1,-1)): 566 moves, the ceiling (565 before).
+    ("spa", 11): 566,
     # Round 326: re-frozen from measurement (every chooser call ranks by projected place, nested ones too).
     # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream);
     # six finishers (the list is under EXACT_MOVES); p8 crashes on its 75th move (see the safety notes in main), and
     # p7 is the car still running at the end, after 85 moves: 502 moves, the ceiling (601 before, measured on the grid
     # before round 345).
-    ("silverstone", 15): 502,  # Round 229: re-anchored from measurement  # Round 229: re-anchored from measurement  # Round 229: re-anchored from measurement
+    # Round 356: re-frozen from measurement (the room test sees rivals and walls as they are, two overrides compare
+    # plain scores); the list is under EXACT_MOVES: 589 moves of seven finishers, the ceiling (502 of six before).
+    ("silverstone", 15): 589,  # Round 229: re-anchored from measurement  # Round 229: re-anchored from measurement  # Round 229: re-anchored from measurement
     # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream);
     # p2 and p5 finish first and second on their 82nd moves, p3 and p6 third and fourth on their 83rd, p1 fifth on its
     # 84th, and p4 and p7 sixth and seventh on their 86th; no crash, and p8 is the car still running at the end, after
     # 85 moves: 586 moves, the ceiling (594 before, measured on the grid before round 345).
-    ("silverstone", 18): 586,  # Round 229: re-anchored from measurement  # Round 229: re-anchored from measurement
+    # Round 356: re-frozen from measurement (the room test sees rivals and walls as they are, two overrides compare
+    # plain scores); seven finishers and no crash as before: p5 is first on its 82nd (second on its 82nd before); p1 is
+    # second on its 83rd (fifth on its 84th before); p6 is third on its 83rd (fourth on its 83rd before); p2 is fourth
+    # on its 84th (first on its 82nd before); p3 is fifth on its 84th (third on its 83rd before); p7 is sixth on its
+    # 85th (seventh on its 86th before); p8 is seventh on its 86th (the car still running at the end before, after 85
+    # moves); p4 is the car still running at the end, after 86 moves (sixth on its 86th before). The race parts from
+    # round 354's on move 356 (p4's 45th: NE from (9,118) at v(0,-4) to (10,113) at v(1,-5) rather than E to (10,114)
+    # at v(1,-4)): 587 moves, the ceiling (586 before).
+    ("silverstone", 18): 587,  # Round 229: re-anchored from measurement  # Round 229: re-anchored from measurement
     # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream);
     # p1 wins on its 58th move, p2 and p8 are second and third on their 59th, p5 fourth on its 60th, and p3, p4 and p6
     # fifth to seventh on their 61st; no crash, and p7 is the car still running at the end, after 60 moves: 419 moves,
     # the ceiling (421 before, measured on the grid before round 345).
-    ("coil", 18): 419,  # Rounds 234 and 247: re-anchored from measurement.
+    # Round 356: re-frozen from measurement (the room test sees rivals and walls as they are, two overrides compare
+    # plain scores); seven finishers and no crash as before: p3 is second on its 59th (fifth on its 61st before); p4 is
+    # third on its 60th (sixth on its 61st before); p8 is fourth on its 60th (third on its 59th before); p5 is fifth on
+    # its 61st (fourth on its 60th before); p6 is sixth on its 61st (seventh on its 61st before); p2 is seventh on its
+    # 62nd (second on its 59th before); p7 is still the car running at the end, after 61 moves (60 before); p1 as
+    # before. The race parts from round 354's on move 8 (p8's 1st: NE from (85,46) at v(0,0) to (86,45) at v(1,-1)
+    # rather than N to (85,45) at v(0,-1)): 421 moves, the ceiling (419 before).
+    ("coil", 18): 421,  # Rounds 234 and 247: re-anchored from measurement.
     # Round 279: re-frozen from measurement (four rule-conformance and correctness fixes).
     # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream);
     # p1 wins on its 122nd move, p2 is second on its 123rd, p6 third on its 124th, p7 fourth on its 125th, p8 fifth on
     # its 126th, p3 sixth on its 128th and p4 seventh on its 129th; no crash, and p5 is the car still running at the
     # end, after 128 moves: 877 moves, the ceiling (884 before, measured on the grid before round 345).
-    ("hungaroring", 8): 877,
+    # Round 356: re-frozen from measurement (the room test sees rivals and walls as they are, two overrides compare
+    # plain scores); seven finishers and no crash as before: p1 is still first, on its 121st (122nd before); p2 is
+    # still second, on its 122nd (123rd before); p7 is third on its 123rd (fourth on its 125th before); p8 is fourth on
+    # its 124th (fifth on its 126th before); p5 is fifth on its 126th (the car still running at the end before, after
+    # 128 moves); p6 is sixth on its 127th (third on its 124th before); p3 is seventh on its 129th (sixth on its 128th
+    # before); p4 is the car still running at the end, after 128 moves (seventh on its 129th before). The race parts
+    # from round 354's on move 5 (p5's 1st: it holds v(0,0) from (86,144) to (86,144) rather than N to (86,143) at
+    # v(0,-1)): 872 moves, the ceiling (877 before).
+    ("hungaroring", 8): 872,
     # Round 234: seven finishers here now instead of six, so the sum grows.
     # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream);
     # six finishers: p1 and p2 finish first and second on their 121st and 122nd moves, and p4, p5, p6 and p7 third to
     # sixth on their 123rd to 126th; p3 crashes on its 5th (see the safety notes in main), and p8 is the car still
     # running at the end, after 125 moves: 741 moves, the ceiling (877 before, measured on the grid before round 345).
-    ("hungaroring", 10): 741,
+    # Round 356: re-frozen from measurement (the room test sees rivals and walls as they are, two overrides compare
+    # plain scores); seven finishers and no crash (six and one before) -- recorded, not vetoed (AGENTS.md): p3 is third
+    # on its 123rd (lost on its 5th, move 35, before); p4 is fourth on its 124th (third on its 123rd before); p5 is
+    # fifth on its 125th (fourth on its 124th before); p6 is sixth on its 126th (fifth on its 125th before); p7 is
+    # seventh on its 127th (sixth on its 126th before); p8 is still the car running at the end, after 126 moves (125
+    # before); p1 and p2 as before. The race parts from round 354's on move 6 (p6's 1st: it holds v(0,0) from (87,143)
+    # to (87,143) rather than S to (87,144) at v(0,1)): 868 moves, the ceiling (741 before).
+    ("hungaroring", 10): 868,
     # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream);
     # p1, p2 and p3 finish first to third on their 121st, 122nd and 123rd moves, p7 fourth on its 124th, p8 fifth on
     # its 125th, p4 sixth on its 127th and p5 seventh on its 128th; no crash, and p6 is the car still running at the
@@ -129,7 +198,13 @@ CASES = {
     # on its 125th (fourth on its 124th before); p8 is sixth on its 126th (fifth on its 125th before); p1, p2, p3, p5
     # and p6 as before. The race parts from round 353's on move 46 (p6's 6th: NW from (95,148) at v(3,3) to (97,150) at
     # v(2,2) rather than W to (97,151) at v(2,3)): 869 moves, the ceiling (870 before).
-    ("hungaroring", 25): 869,
+    # Round 356: re-frozen from measurement (the room test sees rivals and walls as they are, two overrides compare
+    # plain scores); seven finishers and no crash as before: p5 is fifth on its 125th (seventh on its 128th before); p6
+    # is sixth on its 126th (the car still running at the end before, after 127 moves); p7 is seventh on its 127th
+    # (fifth on its 125th before); p8 is the car still running at the end, after 126 moves (sixth on its 126th before);
+    # p1, p2, p3 and p4 as before. The race parts from round 354's on move 5 (p5's 1st: NE from (88,144) at v(0,0) to
+    # (89,143) at v(1,-1) rather than holding v(0,0) to (88,144)): 868 moves, the ceiling (869 before).
+    ("hungaroring", 25): 868,
 }
 
 # A same-sum field redistribution at Le Mans seed 3 is the ambiguity boundary:
@@ -241,7 +316,14 @@ EXACT_MOVES = {
     # six finishers: p1 wins on its 82nd move, p3 and p4 are second and third on their 83rd, p5 and p6 fourth and
     # fifth on their 84th, and p2 sixth on its 86th; p8 crashes on its 75th, at turn 600, across the needle (see the
     # safety notes in main), and p7 is the car still running at the end, after 85 moves (502 moves, the ceiling above).
-    ("silverstone", 15): [82, 83, 83, 84, 84, 86],
+    # Round 356: re-frozen from measurement (the room test sees rivals and walls as they are, two overrides compare
+    # plain scores); seven finishers and no crash (six and one before) -- recorded, not vetoed (AGENTS.md): p4 is
+    # second on its 83rd (third on its 83rd before); p3 is third on its 84th (second on its 83rd before); p6 is still
+    # fifth, on its 85th (84th before); p7 is sixth on its 85th (the car still running at the end before, after 85
+    # moves); p2 is seventh on its 86th (sixth on its 86th before); p8 is the car still running at the end, after 85
+    # moves (lost on its 75th, move 600, before); p1 and p5 as before. The race parts from round 354's on move 119
+    # (p7's 15th: W from (99,55) at v(1,9) to (99,64) at v(0,9) rather than SW to (99,65) at v(0,10)).
+    ("silverstone", 15): [82, 83, 84, 84, 85, 85, 86],
 }
 
 
@@ -249,33 +331,35 @@ EXACT_MOVES = {
 # AI2 cars, one lap, random starts: 3,320 races; a scratch build that prints the legs of top-level decisions only)
 # found the staged override switching 2,279 real picks: 99 with exactly three rivals ahead, the class round 82
 # opened, and 30 from rest on the grid, where round 91 orders the cars by track distance.
-# Le Mans s1, the live track (the Le Mans races above run the frozen fixture geometry): at turn 85 p5, on its 11th
-# move, stands at (37,17) with v(3,-4) and exactly three live rivals ahead ((rival - mover) . velocity > 0): p4 at
-# (38,16), p6 at (38,15) and p1 at (43,13). Its pick is S to v(3,-3), 18 speed2, above round 82's floor of 16, and
-# the override switches it to SE, v(4,-3), 25 speed2, one map turn faster (136 to 135). With the override off in
-# top-level decisions only, a twin scratch build races the same race through turn 84 and plays S at turn 85.
-# Round 348 (in a small group the chooser's equal forecasts go to the larger margin) moves this race from turn 203 on
-# (p3's 26th move), after the decision, which stands and was shown again on round 348's code (2026-11-22): a print build
-# of the promoted round races the promoted jar's race and prints the switch at turn 85, S to SE with three rivals ahead,
-# 136 to 135 map turns, and its twin, the override off in top-level decisions only, races that race through turn 84 and
-# plays S at turn 85. The summary and the digest below are the new race's: six finishers and one crash, p6 wins on its
-# 147th move, p8, p1 and p4 follow on their 148th, 149th and 150th, p5 is fifth on its 151st and p2 sixth on its 153rd,
-# p7 crashes on its 54th move (turn 431), and p3 is the car still running at the end, after 152 moves (1,104 turns).
-# Before round 348 p2 was fourth on its 150th, p3 and p4 fifth and sixth on their 152nd, and p5 the car still running at
-# the end, after 151 moves (1,103 turns).
+# Le Mans s1, the live track (the Le Mans races above run the frozen fixture geometry): at turn 64 p8, on its 8th move,
+# stands at (32,27) with v(2,-6) and exactly three live rivals ahead ((rival - mover) . velocity > 0): p1 at (31,25),
+# p5 at (33,25) and p6 at (32,25). Its pick is SW to v(1,-5), 26 speed2, above round 82's floor of 16, and the override
+# switches it to S, v(2,-5), 29 speed2, one map turn faster (138 to 137); the forecast of eight rounds ends 133 turns
+# from home after SW and 131 after S. A print build of round 356 (2026-12-23) races the promoted jar's race and prints
+# the switch; with the override off in top-level decisions only, its twin races the same race through turn 63 and plays
+# SW at turn 64. The race has seven finishers and no crash: p1 wins on its 146th move, p4 and p5 follow on their 148th
+# and 149th, p6 and p8 on their 150th, p7 on its 151st and p3 on its 152nd, and p2 is the car still running at the end,
+# after 152 moves (1,198 turns). Until round 356 the decision was p5's at turn 85 of round 354's race; that round moves
+# the race from turn 30 on.
 THREE_AHEAD_SPECIMEN = decision_specimen.Specimen(
-    "lemans", 1, (6, 1, [147, 148, 149, 150, 151, 153]),
-    "d3eacd3083b8b2325332a08823c561b47382541b4d599508b51010d2e6121a4e",
-    "85 p5 AI SE v(3,-4)→(4,-3) (37,17)→(41,14) ok",
+    "lemans", 1, (7, 0, [146, 148, 149, 150, 150, 151, 152]),
+    "746ba6c3606893b9bf53451480e4347395c078e318af7a99122af63d7ff695d1",
+    "64 p8 AI S v(2,-6)→(2,-5) (32,27)→(34,22) ok",
 )
 # Coil s6: at turn 2 p2 makes its first move, from rest on the grid at (82,48), with five rivals ahead by track
 # distance. Its pick is E, and the override switches it to N, v(0,-1), one map turn faster (58 to 57). The race has
 # seven finishers and no crash: p1 wins on its 58th move, p2 and p4 follow on their 59th, p3, p5 and p6 on their 60th
 # and p7 on its 61st, and p8 is the car still running at the end, after 60 moves (477 turns). With the override off
 # in top-level decisions only, the twin races the same race through turn 1 and plays E at turn 2.
+# Round 356 (the room test sees rivals and walls as they are, two overrides compare plain scores) moves this race from
+# turn 22 on (p6's 3rd move), after the decision, which stands and was shown again on that round's code (2026-12-23): a
+# print build races the promoted jar's race and prints the switch at turn 2, E to N, and its twin parts there with E.
+# The summary and the digest below are the new race's: p1 still wins on its 58th move, p3 and p4 are second and third
+# on their 59th and 60th, p5, p6 and p7 follow on their 61st and p2 on its 62nd, and p8 is the car still running at the
+# end, after 61 moves (483 turns).
 LAUNCH_SPECIMEN = decision_specimen.Specimen(
-    "coil", 6, (7, 0, [58, 59, 59, 60, 60, 60, 61]),
-    "816c31c703e3f45641b150db847d3de095c809a22b24c625aa380028f9687c1d",
+    "coil", 6, (7, 0, [58, 59, 60, 61, 61, 61, 62]),
+    "e93bc0f4dd5d0f0e98d1a7e5dff6da17779f0029e84a8b81f486ef7763840848",
     "2 p2 AI N v(0,0)→(0,-1) (82,48)→(82,47) ok",
 )
 
@@ -564,8 +648,11 @@ def main() -> int:
             # Hungaroring 25 a move faster (869, the ceiling; 870 before), and Interlagos 3 keeps its finish list with
             # p6, p7 and p8 in other places. Hungaroring 4, 8 and 10 and Silverstone 15 keep their classifications on
             # new trajectories; Spa 4 and 11, Silverstone 18 and Coil 18 are round 353's races byte for byte.
-            SAFETY = {("lemans", 3): (6, 1), ("lemans", 11): (5, 2), ("silverstone", 15): (6, 1),
-                      ("hungaroring", 10): (6, 1)}
+            # Round 356: re-frozen from measurement (the room test sees rivals and walls as they are, two overrides
+            # compare plain scores). Silverstone 15 and Hungaroring 10 keep every car now: p8 used to crash on its 75th
+            # move there and p3 on its 5th here. Le Mans 3 and 11 keep their numbers of finishers and crashes, not the
+            # same cars.
+            SAFETY = {("lemans", 3): (6, 1), ("lemans", 11): (5, 2)}
             finishes, crashes, finish_moves = result
             if (finishes, crashes) != SAFETY.get((track, seed), (7, 0)):
                 raise SystemExit(
@@ -695,7 +782,16 @@ def main() -> int:
         # p6 (AI2), p7 (AI2) and p8 (AI2) as before. The race parts from round 353's on move 96 (p8's 12th: NE from
         # (89,27) at v(2,-3) to (92,23) at v(3,-4) rather than N to (91,23) at v(2,-4)). The pin keeps the measured
         # pair, AI1 (4, 0) and AI2 (4, 0).
-        if mixed["AI1"][1:] != (4, 0) or mixed["AI2"][1:] != (4, 0):
+        # Round 356: re-frozen from measurement (the room test sees rivals and walls as they are, two overrides compare
+        # plain scores); six finishers and one crash (seven and none before) -- recorded, not vetoed (AGENTS.md): p8
+        # (AI2) is third on its 115th (fifth on its 117th before); p2 (AI1) is fourth on its 117th (seventh on its
+        # 120th before); p3 (AI1) is fifth on its 118th (the car still running at the end before, after 119 moves); p7
+        # (AI2) is sixth on its 119th (fourth on its 116th before); p1 (AI1) is the car still running at the end, after
+        # 119 moves (sixth on its 119th before); p6 (AI2) now crashes on its 24th (move 190: NW from (110,12) at v(0,3)
+        # to (109,14) at v(-1,2)) (third on its 115th before); p4 (AI1) and p5 (AI2) as before. The race parts from
+        # round 354's on move 51 (p3's 7th: W from (90,41) at v(-1,-2) to (88,39) at v(-2,-2) rather than S to (89,40)
+        # at v(-1,-1)). The pin holds the measured pair, AI1 (4, 0) and AI2 (4, 1); it was (4, 0) for both.
+        if mixed["AI1"][1:] != (4, 0) or mixed["AI2"][1:] != (4, 1):
             raise SystemExit(f"mixed Monaco seed-9 safety regression: {mixed}")
 
     decision_specimen.check("staged three-ahead", THREE_AHEAD_SPECIMEN)

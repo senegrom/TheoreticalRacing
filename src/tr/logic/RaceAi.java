@@ -28,7 +28,6 @@ final class RaceAi {
 	private final int[] sealEscapes = new int[DIRECTIONS.length * 2];
 	private final int[] sealCover = new int[DIRECTIONS.length];
 	private final int[] sealMatch = new int[Integer.SIZE];
-	private final int[] mobilityMove = new int[4];
 	private MobilitySearch outerMobilityWorkspace;
 	private MobilitySearch nestedMobilityWorkspace;
 	private byte[] liveOccupancy;
@@ -1814,7 +1813,10 @@ final class RaceAi {
 		final int chosenT = turnsByDir[chosen.ordinal()];
 		if (chosenT == Integer.MAX_VALUE)
 			return chosen;
-		final double chosenRest = scoreByDir[chosen.ordinal()] - trapByDir[chosen.ordinal()];
+		// Round 356: the scores as they are. They hold no trap penalty since round 229, and one was still
+		// taken out of both sides here: of the lane's always (only trapped landings are asked), so the lane
+		// mostly came out too good.
+		final double chosenScore = scoreByDir[chosen.ordinal()];
 		RaceAiPrivateLane.ProofSession privateProof = null;
 		Direction best = null;
 		int bestT = chosenT;
@@ -1830,13 +1832,13 @@ final class RaceAi {
 			// ties also bounds scorer-rollout exposure on open tracks.
 			if (trap == 0.0)
 				continue;
-			final double rest = scoreByDir[d.ordinal()] - trap;
+			final double score = scoreByDir[d.ordinal()];
 			// Round 347: round 169's score-slack branch is gone. It let a candidate exactly one
 			// map turn faster concede up to 0.25 of non-trap score on an exact private proof and
 			// an eight-round field proof. It changed no real decision in 9,200 fleet races, and
 			// with this round's five legs removed together at every depth every one of those
 			// races is unchanged.
-			if (rest > chosenRest + 1e-9)
+			if (score > chosenScore + 1e-9)
 				continue;
 			final int nvx = vel[0] + d.dx, nvy = vel[1] + d.dy;
 			final int nx = pos[0] + nvx, ny = pos[1] + nvy;
@@ -1853,7 +1855,6 @@ final class RaceAi {
 			}
 			if (!certified)
 				continue;
-			final double score = scoreByDir[d.ordinal()];
 			if (turns < bestT || turns == bestT && (trap < bestTrap
 					|| trap == bestTrap && score < bestScore)) {
 				best = d;
@@ -1904,8 +1905,7 @@ final class RaceAi {
 
 	/**
 	 * Round 82 frontier experiment: recover a one-turn map gain in the slow
-	 * class when the candidate is almost tied on every non-trap/non-uncertainty
-	 * score term. The broad class still requires four rivals ahead. Exactly
+	 * class when the candidate is almost tied on the score. The broad class still requires four rivals ahead. Exactly
 	 * three may qualify only at slow-pack speed. An eight-round six-rival
 	 * scorer rollout must prove strict self progress; the field's cost is no
 	 * veto (round 279). High-speed candidates, a candidate's death or doom and
@@ -1951,7 +1951,9 @@ final class RaceAi {
 		// class is unchanged.
 		if (rivalsAhead < 3)
 			return chosen;
-		final double chosenRest = scoreByDir[chosen.ordinal()] - trapByDir[chosen.ordinal()];
+		// Round 356: the scores as they are. They hold no trap penalty since round 229, and the pick's was
+		// still taken out here (a trapped landing is never switched to), so a trapped pick came out too good.
+		final double chosenScore = scoreByDir[chosen.ordinal()];
 		final int chosenVx = vel[0] + chosen.dx, chosenVy = vel[1] + chosen.dy;
 		final int chosenSpeed2 = speedSquared(chosenVx, chosenVy);
 		if (rivalsAhead == 3 && chosenSpeed2 < AI1_SLOW_PACK_SPD2)
@@ -1961,7 +1963,7 @@ final class RaceAi {
 		long chosenField = Long.MAX_VALUE;
 		Direction best = null;
 		int bestFinal = Integer.MAX_VALUE;
-		double bestRestDelta = Double.MAX_VALUE;
+		double bestScoreDelta = Double.MAX_VALUE;
 		for (final Direction d : DIRECTIONS) {
 			final int turns = turnsByDir[d.ordinal()];
 			if (turns == Integer.MAX_VALUE || chosenT - turns != 1
@@ -1970,9 +1972,8 @@ final class RaceAi {
 			final double trap = trapByDir[d.ordinal()];
 			if (trap > 0.0)
 				continue;
-			final double rest = scoreByDir[d.ordinal()] - trap;
-			final double restDelta = rest - chosenRest;
-			if (restDelta > AI1_STAGED_REST_SLACK)
+			final double scoreDelta = scoreByDir[d.ordinal()] - chosenScore;
+			if (scoreDelta > AI1_STAGED_REST_SLACK)
 				continue;
 			final int nvx = vel[0] + d.dx, nvy = vel[1] + d.dy;
 			final int speed2 = speedSquared(nvx, nvy);
@@ -2000,10 +2001,10 @@ final class RaceAi {
 				continue;
 			// Round 354: place first, then time (the verdict); the score orders equal verdicts only.
 			if (best == null || candidateFinal < bestFinal
-					|| candidateFinal == bestFinal && restDelta < bestRestDelta) {
+					|| candidateFinal == bestFinal && scoreDelta < bestScoreDelta) {
 				best = d;
 				bestFinal = candidateFinal;
-				bestRestDelta = restDelta;
+				bestScoreDelta = scoreDelta;
 			}
 		}
 		if (best != null && AI_DEBUG_DJS)
@@ -6563,8 +6564,9 @@ final class RaceAi {
 		return false;
 	}
 
-	/** Generic N-ply escape headroom: max over alive moves (dodging predicted
-	 *  traffic per ply) with the leaf ply scored as the alive-fraction. */
+	/** Generic N-ply escape headroom: max over legal moves onto alive landings
+	 *  (dodging predicted traffic per ply), the leaf ply scored as the share of its
+	 *  nine moves that are such or cross the line. */
 	private double fmRec(final int x, final int y, final int vx, final int vy,
 			final MobilitySearch search, final int ply) {
 		final long memoKey = mobilityMemoKey(x, y, vx, vy, ply);
@@ -6580,8 +6582,10 @@ final class RaceAi {
 		// the side-effect-free tests run cheapest first.
 		final boolean crossFrame = !lapAware || lapGate == 0;
 		// perf_aisearch (exact): reach.isAlive at every in-range landing from one
-		// probe of the state's alive plane (aliveMask).
-		final int aliveSucc = aliveMask(x, y, vx, vy);
+		// probe of the state's alive plane (aliveMask). Round 356: an escape is a
+		// legal move, not any alive landing (the way there may run through a wall);
+		// a crossing that scores a lap is judged up to the line only, as before.
+		final int aliveSucc = aliveMask(x, y, vx, vy) & succMask(x, y, vx, vy);
 		if (ply == search.depth) {
 			int cnt = 0;
 			for (final Direction d : DIRECTIONS) {
@@ -6811,7 +6815,14 @@ final class RaceAi {
 	}
 
 	/** Build an N-ply opponent world once per AI turn. Opponents advance N
-	 *  greedy steps, blocking their top-3 min-turns cells at each ply. */
+	 *  greedy steps, blocking their top-3 min-turns cells at each ply. Round 356:
+	 *  the turns are those of the opponent's own remaining race (its gate, its
+	 *  events owed) and the steps are legal moves. It stops after a finishing move
+	 *  that is legal as an ordinary move too; where its finish lands off the road,
+	 *  and on point-to-point courses, it is led on before the line. A person beyond
+	 *  the AI's speed cap has no move here and blocks nothing, as before. The world
+	 *  used to run each opponent to the nearest crossing of the line, past
+	 *  checkpoints and through walls. */
 	private MobilitySearch mobilitySearch(final int subjectNum, final boolean avoidOcc, final int depth) {
 		refreshLiveOccupancy();
 		final boolean nested = inScorerSim || simDepth != 0;
@@ -6834,17 +6845,14 @@ final class RaceAi {
 				continue;
 			final int[] position = opponent.getPosition();
 			final int[] velocity = opponent.getVelocity();
-			int x = position[0], y = position[1], vx = velocity[0], vy = velocity[1];
-			for (int k = 0; k < depth; k++) {
-				final int nc = greedyStepBlockTop3(x, y, vx, vy, avoidOcc, blocked[k],
-						blockedCount[k], mobilityMove);
+			final int idx = opponent.getNumber() - 1;
+			final int[] state = { position[0], position[1], velocity[0], velocity[1],
+					frameGate[idx], frameRemaining[idx] };
+			for (int k = 0; k < depth && (game.lapGates == null || state[5] > 0); k++) {
+				final int nc = stepBlockTop3(state, avoidOcc, blocked[k], blockedCount[k]);
 				if (nc < 0)
 					break;
 				blockedCount[k] = nc;
-				x = mobilityMove[0];
-				y = mobilityMove[1];
-				vx = mobilityMove[2];
-				vy = mobilityMove[3];
 			}
 		}
 		search.indexBlockedCells();
@@ -6867,100 +6875,41 @@ final class RaceAi {
 		return ((long) ply << 32) | (reach.aliveIdx(x, y, vx, vy) & 0xffffffffL);
 	}
 
-	/** Best greedy step; blocks the rival's up-to-3 lowest-turns cells by
-	 *  appending to the ply's cell array (duplicates fine -- the reader is a
-	 *  linear scan). Returns the new count, or -1 when no step exists. */
-	private int greedyStepBlockTop3(final int x, final int y, final int vx, final int vy,
-			final boolean avoidOcc, final long[] block, final int blockCount, final int[] out) {
-		// perf_aisearch (exact): the scan kept, among the moves whose velocity is in
-		// reach's range and whose landing is on the map, has finite turns and holds
-		// no live body, the three with the fewest turns by strict < (equal turns in
-		// Direction order). That is the stable turns order of those moves without
-		// the body test (greedyOrder, a function of the state and the turns map)
-		// with the occupied landings dropped, cut at three: the same cells in the
-		// same order, the same first move.
-		final long order = greedyOrder(x, y, vx, vy);
-		int count = blockCount, taken = 0;
-		for (int i = 0; i < DIRECTIONS.length && taken < 3; i++) {
-			final int ordinal = (int) (order >>> 4 * i) & 0xF;
-			if (ordinal == 0xF)
-				break;
-			final Direction direction = DIRECTIONS[ordinal];
-			final int nvx = vx + direction.dx, nvy = vy + direction.dy;
-			final int nx = x + nvx, ny = y + nvy;
-			if (avoidOcc && cellOccupiedByLive(nx, ny, x, y))
-				continue;
-			if (taken++ == 0)
-				writeMove(out, nx, ny, nvx, nvy);
-			block[count++] = ((long) nx << 32) | (ny & 0xffffffffL);
-		}
-		return taken == 0 ? -1 : count;
-	}
-
-	/** perf_aisearch: log2 of the greedyOrder table's slots. */
-	private static final int GREEDY_ORDER_BITS = 16;
-	/** perf_aisearch: greedyOrder keys (alive indexes) stay below this; an empty
-	 *  entry's key bits equal it. */
-	private static final int GREEDY_ORDER_KEY_LIMIT = (1 << 28) - 1;
-	/** perf_aisearch: the greedyOrder table (direct-mapped, entry = key << 36 |
-	 *  order) and the map and dimensions it was filled against. */
-	private long[] greedyOrderTab;
-	private int[] greedyOrderTurns;
-	private int greedyOrderAliveW = -1, greedyOrderAliveH = -1, greedyOrderVmax = -1,
-			greedyOrderSpan = -1;
-	private final int[] greedyOrderTurnsScratch = new int[DIRECTIONS.length];
-	private final int[] greedyOrderOrdinalScratch = new int[DIRECTIONS.length];
-
-	/** perf_aisearch: the moves of (x, y, vx, vy) whose velocity is in reach's
-	 *  range and whose landing is on the map with finite turns, sorted stably by
-	 *  those turns (equal turns keep Direction order) and packed by packOrder. A
-	 *  function of the state, the turns map and the map's dimensions alone, kept
-	 *  per state under its alive index (unique on the map's domain, checked
-	 *  whole); the table empties itself when the map or a dimension changes. */
-	private long greedyOrder(final int x, final int y, final int vx, final int vy) {
-		final Reachability r = reach;
-		if (x < 0 || y < 0 || x >= r.aliveW || y >= r.aliveH || r.velocityOutOfRange(vx, vy)
-				|| r.aliveSpan != 2 * r.aliveVMAX + 1)
-			return greedyOrderCompute(x, y, vx, vy);
-		final int key = r.aliveIdx(x, y, vx, vy);
-		if (key < 0 || key >= GREEDY_ORDER_KEY_LIMIT)
-			return greedyOrderCompute(x, y, vx, vy);
-		if (greedyOrderTab == null || greedyOrderTurns != r.turnsArr || greedyOrderAliveW != r.aliveW
-				|| greedyOrderAliveH != r.aliveH || greedyOrderVmax != r.aliveVMAX
-				|| greedyOrderSpan != r.aliveSpan) {
-			if (greedyOrderTab == null)
-				greedyOrderTab = new long[1 << GREEDY_ORDER_BITS];
-			java.util.Arrays.fill(greedyOrderTab, -1L);
-			greedyOrderTurns = r.turnsArr;
-			greedyOrderAliveW = r.aliveW;
-			greedyOrderAliveH = r.aliveH;
-			greedyOrderVmax = r.aliveVMAX;
-			greedyOrderSpan = r.aliveSpan;
-		}
-		final int slot = key * 0x9E3779B1 >>> 32 - GREEDY_ORDER_BITS;
-		final long entry = greedyOrderTab[slot];
-		if ((int) (entry >>> 36) == key)
-			return entry & ORDER_NONE;
-		final long order = greedyOrderCompute(x, y, vx, vy);
-		greedyOrderTab[slot] = (long) key << 36 | order;
-		return order;
-	}
-
-	/** perf_aisearch: greedyOrder computed -- the original scan's first three tests,
-	 *  then an insertion sort that moves an entry only past strictly larger turns. */
-	private long greedyOrderCompute(final int x, final int y, final int vx, final int vy) {
-		final int[] turnsBy = greedyOrderTurnsScratch, ordinals = greedyOrderOrdinalScratch;
+	/** One greedy step of an opponent's own race; blocks its up-to-3 lowest-turns
+	 *  cells by appending to the ply's cell array (duplicates fine -- the reader
+	 *  is a linear scan). {@code state} is x, y, vx, vy, the next gate and the gate
+	 *  events owed; it moves along the best free step. Returns the new count, or
+	 *  -1 when no step exists. */
+	private int stepBlockTop3(final int[] state, final boolean avoidOcc,
+			final long[] block, final int blockCount) {
+		final int legal = succMask(state[0], state[1], state[2], state[3]);
+		final int[] turnsBy = new int[DIRECTIONS.length], ordinals = new int[DIRECTIONS.length];
 		int n = 0;
-		for (final Direction direction : DIRECTIONS) {
-			final int nvx = vx + direction.dx, nvy = vy + direction.dy;
-			if (reach.velocityOutOfRange(nvx, nvy))
+		for (final Direction d : DIRECTIONS) {
+			if ((legal & 1 << d.ordinal()) == 0)
 				continue;
-			final int nx = x + nvx, ny = y + nvy;
-			if (nx < 0 || ny < 0 || nx >= reach.aliveW || ny >= reach.aliveH)
-				continue;
-			final int turns = reach.turnsArr[reach.aliveIdx(nx, ny, nvx, nvy)];
+			final int nvx = state[2] + d.dx, nvy = state[3] + d.dy;
+			final int nx = state[0] + nvx, ny = state[1] + nvy;
+			int turns;
+			if (game.lapGates == null)
+				turns = reach.turnsToFinish(nx, ny, nvx, nvy);
+			else {
+				final int events = game.gateEventsOnMove(state[4], state[0], state[1], nx, ny);
+				final int owed = state[5] - events;
+				if (owed <= 0)
+					turns = 0;
+				else if (exactPot != null)
+					turns = exactPot.movesToFinish(owed, nx, ny, nvx, nvy);
+				else { // over its budget: the events owed, then the next gate's map (RaceAiPrivateLane.gateProgress)
+					turns = owed == 1 ? reach.turnsToFinish(nx, ny, nvx, nvy)
+							: reach.turnsToGate(gateAfter(state[4], events), nx, ny, nvx, nvy);
+					if (turns < 1 << 16)
+						turns += owed << 16;
+				}
+			}
 			if (turns == Integer.MAX_VALUE)
 				continue;
+			// An insertion sort: equal turns keep the Direction order.
 			int i = n++;
 			while (i > 0 && turnsBy[i - 1] > turns) {
 				turnsBy[i] = turnsBy[i - 1];
@@ -6968,9 +6917,36 @@ final class RaceAi {
 				i--;
 			}
 			turnsBy[i] = turns;
-			ordinals[i] = direction.ordinal();
+			ordinals[i] = d.ordinal();
 		}
-		return packOrder(ordinals, n);
+		int count = blockCount, taken = 0;
+		int bestX = 0, bestY = 0, bestVx = 0, bestVy = 0;
+		for (int i = 0; i < n && taken < 3; i++) {
+			final Direction d = DIRECTIONS[ordinals[i]];
+			final int nvx = state[2] + d.dx, nvy = state[3] + d.dy;
+			final int nx = state[0] + nvx, ny = state[1] + nvy;
+			if (avoidOcc && cellOccupiedByLive(nx, ny, state[0], state[1]))
+				continue;
+			if (taken++ == 0) {
+				bestX = nx;
+				bestY = ny;
+				bestVx = nvx;
+				bestVy = nvy;
+			}
+			block[count++] = ((long) nx << 32) | (ny & 0xffffffffL);
+		}
+		if (taken == 0)
+			return -1;
+		if (game.lapGates != null) {
+			final int events = game.gateEventsOnMove(state[4], state[0], state[1], bestX, bestY);
+			state[4] = gateAfter(state[4], events);
+			state[5] -= events;
+		}
+		state[0] = bestX;
+		state[1] = bestY;
+		state[2] = bestVx;
+		state[3] = bestVy;
+		return count;
 	}
 
 	/** True iff the ALIVE state (x,y,vx,vy) has at least two one-step

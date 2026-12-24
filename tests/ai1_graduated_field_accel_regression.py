@@ -36,7 +36,8 @@ PROMOTED = {
     # Round 334: re-frozen from measurement (every other live rival plays its first forecast move by its full policy).
     # Round 335: measured (every rival but the relevant one plays its first two forecast moves by its full policy); the same summary, a different classification: no crash, p3 second in 59 (third before), p8 one own move faster, third in 59 (fifth in 60 before), p2 one slower, fourth in 60 (second in 59 before), p4 fifth in 60 (fourth before), p6 sixth in 61 (seventh before), p7 (the car still running at the end before, after 60 own moves) now finishes seventh in 61, and p5 (sixth home in 61 before) is the car still running at the end, after 61 own moves; p1 still wins in 58 (sum 418, unchanged).
     # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream); a new grid and a new race: no crash, p3 wins in 58 own moves, p4 and p8 second and third in 59, p7 fourth in 60, p1, p2 and p5 fifth to seventh in 61, and p6 is the car still running at the end, after 60 own moves (sum 419).
-    1: (7, 0, [58, 59, 59, 60, 61, 61, 61]),
+    # Round 356: re-frozen from measurement (the room test sees rivals and walls as they are, two overrides compare plain scores); six finishers and one crash (seven and none before) -- recorded, not vetoed (AGENTS.md): p5 is third on its 60th (seventh on its 61st before); p6 is fourth on its 60th (the car still running at the end before, after 60 moves); p7 is fifth on its 61st (fourth on its 60th before); p8 is sixth on its 61st (third on its 59th before); p1 is the car still running at the end, after 61 moves (fifth on its 61st before); p2 now crashes on its 29th (move 226: NW from (16,71) at v(2,4) to (17,74) at v(1,3)) (sixth on its 61st before); p3 and p4 as before. The race parts from round 354's on move 55 (p7's 7th: W from (81,26) at v(-2,-5) to (78,21) at v(-3,-5) rather than SW to (78,22) at v(-3,-4)).
+    1: (6, 1, [58, 59, 60, 60, 61, 61]),
     # Round 292b: re-frozen from measurement (the chooser judges the pace landing it adds).
     # Round 301a': re-frozen from measurement (the pace swap breaks only exact faithful ties).
     # Round 303: re-frozen from measurement (aware forecasts, the chooser lab's aware promoted).
@@ -84,9 +85,15 @@ EXPECTED = {kind: PROMOTED for kind in LABELS}
 # and no crash: p1 wins on its 58th move, p2 and p4 follow on their 59th, p8 on its 60th and p3, p5 and p6 on their
 # 61st, and p7 is the car still running at the end, after 60 moves (479 turns). With the moderate-gain admission off
 # in top-level decisions only, a twin scratch build races the same race through turn 114 and plays SE at turn 115.
+# Round 356 (the room test sees rivals and walls as they are, two overrides compare plain scores) moves this race from
+# turn 213 on (p5's 27th move), after the decision, which stands and was shown again on that round's code (2026-12-23):
+# a print build races the promoted jar's race and prints the switch at turn 115, SE to S, and its twin, the field
+# acceleration off in top-level decisions only, races that race through turn 114 and plays SE at turn 115. The summary
+# and the digest below are the new race's: p1 and p2 come home first and second as before, on their 58th and 59th move,
+# p3, p4, p5, p6 and p8 all on their 60th, and p7 is the car still running at the end, after 60 moves (477 turns).
 SPECIMEN = decision_specimen.Specimen(
-    "coil", 4, (7, 0, [58, 59, 59, 60, 61, 61, 61]),
-    "87009853eae2c7457a5ec35dd074acbf8cc6d3bf3dfc2df1e723bb16721d39ac",
+    "coil", 4, (7, 0, [58, 59, 60, 60, 60, 60, 60]),
+    "d94927b9e13a7035ed324f8011dbb575df1a2520e9910da1176dc70ef5e74681",
     "115 p3 AI S v(-6,1)→(-6,2) (36,10)→(30,12) ok",
 )
 

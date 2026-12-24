@@ -53,7 +53,8 @@ EXPECTED = {
     # Round 334: re-frozen from measurement (every other live rival plays its first forecast move by its full policy).
     # Round 335: re-frozen from measurement (every rival but the relevant one plays its first two forecast moves by its full policy).
     # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream); Zigzag s1 starts from a new grid and is a new race, with seven finishers and no crash: p1, p4 and p6 finish first to third on their 65th moves, p2 and p7 fourth and fifth on their 66th and p5 and p8 sixth and seventh on their 67th, and p3 is the car still running at the end, after 67 moves (sum 461).
-    ("zigzag", 1): [65, 65, 65, 66, 66, 67, 67],
+    # Round 356: re-frozen from measurement (the room test sees rivals and walls as they are, two overrides compare plain scores); seven finishers and no crash as before: p2 is third on its 66th (fourth on its 66th before); p5 is fourth on its 66th (sixth on its 67th before); p8 is sixth on its 66th (seventh on its 67th before); p3 is seventh on its 67th (the car still running at the end before, after 67 moves); p6 is the car still running at the end, after 66 moves (third on its 65th before); p1, p4 and p7 as before. The race parts from round 354's on move 63 (p7's 8th: NE from (42,58) at v(7,1) to (50,58) at v(8,0) rather than E to (50,59) at v(8,1)).
+    ("zigzag", 1): [65, 65, 66, 66, 66, 66, 67],
     # Round 228: the raw-distance policy saves eight finisher moves in this race.
     # Round 234: re-frozen from measurement (the seal guard left the decision); finishers and crashes unchanged.
     # Round 296: re-frozen from measurement (landings priced with the checkpoints they collect paid).
@@ -66,7 +67,8 @@ EXPECTED = {
     # Round 336: re-frozen from measurement (gates are ordinary landings wherever the exact potential prices them).
     # Round 341: re-frozen from measurement (the score's rival twin plays the rival's own gate rules).
     # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream); Cog s1 starts from a new grid and is a new race, with seven finishers and no crash: p1, p2 and p3 finish first to third on their 46th moves, p5, p6 and p7 fourth to sixth on their 47th and p4 seventh on its 48th, and p8 is the car still running at the end, after 47 moves (sum 327).
-    ("cog", 1): [46, 46, 46, 47, 47, 47, 48],
+    # Round 356: re-frozen from measurement (the room test sees rivals and walls as they are, two overrides compare plain scores); seven finishers and no crash as before: p4 is fourth on its 47th (seventh on its 48th before); p5 is fifth on its 47th (fourth on its 47th before); p6 is sixth on its 47th (fifth on its 47th before); p7 is seventh on its 47th (sixth on its 47th before); p8 is still the car running at the end, after 46 moves (47 before); p1, p2 and p3 as before. The race parts from round 354's on move 28 (p4's 4th: NW from (116,47) at v(-3,-3) to (112,43) at v(-4,-4) rather than N to (113,43) at v(-3,-4)).
+    ("cog", 1): [46, 46, 46, 47, 47, 47, 47],
 }
 # Round 326: the measured (finishers, crashes) of a case that no longer keeps
 # seven finishers and zero crashes; every other case takes the (7, 0) default.

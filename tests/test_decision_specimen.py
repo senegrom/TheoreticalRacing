@@ -11,12 +11,14 @@ ROOT = Path(__file__).resolve().parents[1]
 # Every pin with decision specimens, and how many it holds. A specimen is not dropped, added or re-frozen from
 # measurement silently (decision_specimen.py says what to do when its race moves): this list changes with it.
 SPECIMENS = {
-    "ai1_early_round_trap_regression": 1,
+    # ai1_early_round_trap_regression holds none since round 356 and says so: it awaits one
     "ai1_graduated_field_accel_regression": 1,
     "ai1_margin_regression": 2,  # round 350: the second one is a race of two cars
     "ai1_mirror_regression": 2,  # round 352: races of two cars
-    "ai1_place_first_regression": 4,  # round 354
+    "ai1_place_first_regression": 3,  # round 354; round 356 dropped the fourth, which the pin awaits
     "ai1_pace_regression": 3,
+    "ai1_plain_scores_regression": 1,  # round 356
+    "ai1_room_regression": 2,  # round 356
     "ai1_staged_pace_regression": 2,
 }
 

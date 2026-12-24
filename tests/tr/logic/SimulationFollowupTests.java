@@ -26,9 +26,11 @@ public final class SimulationFollowupTests {
         if (args.length == 0 || args[0].equals("predfinish")) testPredictedFinishLeaves();
         if (args.length == 0 || args[0].equals("losttime")) testLostForecastTime();
         if (args.length == 0 || args[0].equals("places")) testForecastPlaces();
+        if (args.length == 0 || args[0].equals("room")) testRoomWorld();
         System.out.println("SimulationFollowupTests: legal blockades, proxy continuations, mover progress,"
                 + " human rivals above the AI cap, the rival twin's gate rules and its finishes, the"
-                + " predictor's finishes, a lost forecast's time and the sprint's place forecasts OK");
+                + " predictor's finishes, a lost forecast's time, the sprint's place forecasts and the"
+                + " room test's rivals and escapes OK");
     }
 
     private static void testLegalBlockade() throws Exception {
@@ -1099,16 +1101,20 @@ public final class SimulationFollowupTests {
     }
 
     private static RaceGame circle() throws Exception {
+        return course("circle", 2);
+    }
+
+    private static RaceGame course(final String name, final int laps) throws Exception {
         // Read the unchanged fixture from the checkout; no installation or saved-settings writes.
         final Properties p = new Properties();
-        try (InputStream in = Files.newInputStream(Path.of("tracks/circle.track"))) { p.load(in); }
-        p.setProperty("laps", "2");
+        try (InputStream in = Files.newInputStream(Path.of("tracks/" + name + ".track"))) { p.load(in); }
+        p.setProperty("laps", String.valueOf(laps));
         p.setProperty("lastTrackLeft", p.getProperty("trackLeft"));
         p.setProperty("lastTrackRight", p.getProperty("trackRight"));
         final TrackIO.TrackData data = TrackIO.loadLastTrackData(p);
-        check(data != null, "invalid Circle fixture");
+        check(data != null, "invalid fixture: " + name);
         final RaceGame g = new RaceGame(p);
-        g.totalLaps = 2; g.gameCols = data.gameX(); g.gameRows = data.gameY();
+        g.totalLaps = laps; g.gameCols = data.gameX(); g.gameRows = data.gameY();
         g.track = new Track();
         for (final int[] xy : data.left()) g.track.addLeft(xy[0], xy[1]);
         for (final int[] xy : data.right()) g.track.addRight(xy[0], xy[1]);
@@ -1118,6 +1124,184 @@ public final class SimulationFollowupTests {
         build.setAccessible(true); build.invoke(g);
         g.reach.ensureReachabilityReady();
         return g;
+    }
+
+    /** Round 356: the room test (RaceAi.mobilitySearch and futureMobility) sees the rivals and the walls as they are.
+     *  A rival runs down its own remaining race over legal moves: past the line and owing a checkpoint it drives on,
+     *  where the old world turned it back to the nearest crossing; before a step in the wall its cells are legal
+     *  landings, where the old world cut the corner. And a landing is an escape only if the move there is legal.
+     *  Over the four moves the engine asks it runs on through the gates it passes, with the exact potential and
+     *  without it (the map over its budget, as on the Nordschleife), and leaves the board after its finish. */
+    private static void testRoomWorld() throws Exception {
+        final RaceGame lap = circle();
+        final Player rival = twinField(lap, 56, 8, 0, 0, 0, 1);
+        final long[] cells = blockedAtPly(lap, 1, 1, 0);
+        check(cells.length == 3, "fixture: the rival's three best landings are not all free");
+        int best = Integer.MAX_VALUE;
+        for (final Direction d : Direction.values())
+            if (referee(lap, rival, d).legal())
+                best = Math.min(best, turnsAfter(lap, rival, d));
+        for (int i = 0; i < cells.length; i++) {
+            final Direction d = towards(rival, cells[i]);
+            check(d != null && referee(lap, rival, d).legal(), "the room test blocks a cell the rival cannot reach");
+            check(i > 0 || turnsAfter(lap, rival, d) == best, "the rival past the line does not take its own fastest way");
+        }
+        final Direction back = turningBack(lap, rival);
+        check(back != null && turnsAfter(lap, rival, back) > best,
+                "fixture: the nearest crossing does not lie behind the rival");
+
+        ownWay(lap, true);
+        final String cap = System.getProperty("tr.optimalBuildBytes");
+        RaceGame.clearOptimalMemoForTests();
+        System.setProperty("tr.optimalBuildBytes", "0");
+        try {
+            final RaceGame capped = circle();
+            check(capped.optimalPotential() == null && capped.lapGates != null, "fixture: the capped Circle has an exact potential");
+            ownWay(capped, false);
+        } finally {
+            if (cap == null) System.clearProperty("tr.optimalBuildBytes"); else System.setProperty("tr.optimalBuildBytes", cap);
+            RaceGame.clearOptimalMemoForTests();
+        }
+
+        // The step: a state whose landing with the fewest map turns runs through the wall's corner.
+        final RaceGame step = stepCorridor();
+        step.players = new Player[]{car(1, 10, 15, 0, 0), car(2, 20, 15, 0, 0)};
+        step.reach.computeDistMap(); step.reach.computeReachability();
+        step.subgamestate = 0;
+        int corners = 0, escapes = 0;
+        for (int x = 135; x < 150; x++)
+            for (int y = 5; y <= 11; y++)
+                for (int vx = 3; vx <= 9; vx++)
+                    for (int vy = -2; vy <= 5; vy++) {
+                        if (!step.reach.isAlive(x, y, vx, vy))
+                            continue;
+                        int alive = 0, legal = 0, fewest = Integer.MAX_VALUE;
+                        boolean cornerBest = false;
+                        for (final Direction d : Direction.values()) {
+                            final int nvx = vx + d.dx, nvy = vy + d.dy, nx = x + nvx, ny = y + nvy;
+                            if (RaceGame.aiVelocityOutOfRange(nvx, nvy) || !step.reach.isAlive(nx, ny, nvx, nvy))
+                                continue;
+                            final boolean open = step.isMoveLegalGeometry(x, y, nx, ny);
+                            alive++;
+                            if (open)
+                                legal++;
+                            final int turns = step.reach.turnsToFinish(nx, ny, nvx, nvy);
+                            if (turns < fewest) {
+                                fewest = turns;
+                                cornerBest = !open;
+                            }
+                        }
+                        final Player other = car(2, x, y, vx, vy);
+                        step.players = new Player[]{car(1, 10, 15, 0, 0), other};
+                        decisionFrame(step);
+                        for (final long cell : blockedAtPly(step, 1, 1, 0))
+                            check(step.isMoveLegalGeometry(x, y, (int) (cell >> 32), (int) cell),
+                                    "the room test sends a rival through the wall from " + x + "," + y);
+                        if (cornerBest)
+                            corners++;
+                        // The mover's own room there, one move deep, with the rival far behind it.
+                        step.players = new Player[]{car(1, x, y, vx, vy), car(2, 10, 15, 0, 0)};
+                        decisionFrame(step);
+                        final double room = room(step, 1, 1, x, y, vx, vy);
+                        check(Math.abs(room * 9 - legal) < 1e-9, "the room of " + x + "," + y + " at " + vx + "," + vy + " is "
+                                + room * 9 + " landings, not its " + legal + " legal ones (" + alive + " alive)");
+                        if (alive > legal)
+                            escapes++;
+                    }
+        check(corners > 0 && escapes > 0, "fixture: no landing through the wall's corner: " + corners + ", " + escapes);
+    }
+
+    /** Round 356: a rival two moves before CP1 of the two-lap Circle. At each of four plies the first cell the room
+     *  test's world blocks is the legal landing that owes the fewest gate events and is then the fewest turns away,
+     *  computed here through the referee; one of the four moves passes the gate. A rival about to finish blocks its
+     *  finishing cells and nothing after. */
+    private static void ownWay(final RaceGame g, final boolean priced) throws Exception {
+        final String world = priced ? "with the exact potential" : "without the exact potential";
+        final Player rival = twinField(g, 80, 65, -2, 4, 0, 1);
+        final Object search = mobilityWorld(g, 1, 4);
+        int x = 80, y = 65, vx = -2, vy = 4, lap = 0, gate = 1, passed = 0;
+        for (int ply = 0; ply < 4; ply++) {
+            long best = Long.MAX_VALUE;
+            Direction way = null;
+            RaceGame.MoveResult by = null;
+            for (final Direction d : Direction.values()) {
+                final int nvx = vx + d.dx, nvy = vy + d.dy, nx = x + nvx, ny = y + nvy;
+                if (RaceGame.aiVelocityOutOfRange(nvx, nvy) || !g.aiMoveLegal(x, y, nx, ny))
+                    continue;
+                final RaceGame.MoveResult move = g.evaluateMove(lap, gate, x, y, nx, ny, false);
+                final int owed = OptimalPotential.remainingEvents(move.gateAfter(), move.lapAfter(), g.totalLaps);
+                final long turns = priced ? g.optimalPotential().movesToFinish(owed, nx, ny, nvx, nvy)
+                        : owed * 65536L + g.reach.turnsToGate(move.gateAfter(), nx, ny, nvx, nvy);
+                if (turns < best) {
+                    best = turns;
+                    way = d;
+                    by = move;
+                }
+            }
+            check(way != null, "fixture: the rival has no legal move, " + world);
+            vx += way.dx; vy += way.dy; x += vx; y += vy;
+            final long[] cells = Arrays.copyOf(((long[][]) get(search, "blocked"))[ply], ((int[]) get(search, "blockedCount"))[ply]);
+            check(cells.length > 0 && cells[0] == ((long) x << 32 | y & 0xffffffffL), "ply " + (ply + 1) + ", " + world
+                    + ": the rival's way is " + x + "," + y + ", the room test's world has "
+                    + (cells.length == 0 ? "no cell" : (int) (cells[0] >> 32) + "," + (int) cells[0]));
+            if (by.gateAfter() != gate)
+                passed++;
+            lap = by.lapAfter();
+            gate = by.gateAfter();
+        }
+        check(passed > 0, "fixture: the rival passes no gate in four moves, " + world);
+        final Player last = twinField(g, 47, 10, 5, -2, 1, 0);
+        final Object finish = mobilityWorld(g, 1, 4);
+        final int[] counts = (int[]) get(finish, "blockedCount");
+        check(referee(g, last, Direction.NONE).finishes() && counts[0] > 0, "fixture: the rival does not finish with its first move, " + world);
+        check(counts[1] == 0 && counts[2] == 0 && counts[3] == 0, "a rival that is home still blocks cells, " + world);
+        check(rival != last, "fixture: one rival twice");
+    }
+
+    /** The cells the room test's opponent world blocks at a ply, in the order it added them. */
+    private static long[] blockedAtPly(final RaceGame g, final int subject, final int depth, final int ply) throws Exception {
+        final Object search = mobilityWorld(g, subject, depth);
+        return Arrays.copyOf(((long[][]) get(search, "blocked"))[ply], ((int[]) get(search, "blockedCount"))[ply]);
+    }
+
+    private static Object mobilityWorld(final RaceGame g, final int subject, final int depth) throws Exception {
+        final Method m = RaceAi.class.getDeclaredMethod("mobilitySearch", int.class, boolean.class, int.class);
+        m.setAccessible(true);
+        return m.invoke(g.ai, subject, true, depth); // avoiding live bodies, as the engine asks
+    }
+
+    private static double room(final RaceGame g, final int subject, final int depth, final int x, final int y, final int vx,
+            final int vy) throws Exception {
+        final Object search = mobilityWorld(g, subject, depth);
+        final Method m = RaceAi.class.getDeclaredMethod("futureMobility", int.class, int.class, int.class, int.class,
+                search.getClass());
+        m.setAccessible(true);
+        return (double) m.invoke(g.ai, x, y, vx, vy, search);
+    }
+
+    private static Direction towards(final Player car, final long cell) {
+        for (final Direction d : Direction.values()) {
+            final int[] n = landing(car, d);
+            if (n[0] == (int) (cell >> 32) && n[1] == (int) cell)
+                return d;
+        }
+        return null;
+    }
+
+    /** The landing with the fewest turns to any forward crossing of the line: where the old world sent the rival. */
+    private static Direction turningBack(final RaceGame g, final Player rival) {
+        final int[] v = rival.getVelocity();
+        Direction found = null;
+        int fewest = Integer.MAX_VALUE;
+        for (final Direction d : Direction.values()) {
+            final int[] n = landing(rival, d);
+            final int turns = g.reach.turnsToFinish(n[0], n[1], v[0] + d.dx, v[1] + d.dy);
+            if (turns < fewest) {
+                fewest = turns;
+                found = d;
+            }
+        }
+        return found;
     }
 
     private static void testMoverProgress() throws Exception {

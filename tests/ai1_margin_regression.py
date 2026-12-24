@@ -45,23 +45,21 @@ sys.path.insert(0, str(ROOT / "tracks"))
 import bench_ai  # noqa: E402
 import decision_specimen  # noqa: E402
 
-# Zandvoort s1, the live track, eight AI2 cars, one lap: at turn 390 p6, on its 49th move, stands at (82,75) with
-# v(9,1) and three live rivals within twenty cells of it: p8 beside it on (83,75), p7 on (89,76) and p4 on (100,76).
-# Two of its landings carry the same verdict, six rivals projected to finish before it and its own finish projected
-# in round 89: NONE, to (91,76) at v(9,1), which the score puts first (88.67 against 88.69), and W, to (90,76) at
-# v(8,1). In NONE's forecast p8, the one car projected behind p6, finishes in round 89 too; in W's it finishes in
-# round 90. The margins are -23 and -21, and the chooser takes W: p6 lifts where it would have held its speed, and
-# the car behind it loses a round in the forecast. A print build of the promoted round (2026-11-22) races the
-# promoted jar's race and prints the decision, NONE to W, margin -23 to -21, the only one of its kind in the race;
-# its twin, the margin off in top-level decisions only (forecasts keep it), races that race through turn 389 and
-# plays NONE at turn 390. The race has seven finishers and no crash: p2 wins on its 135th move, p3 and p4 follow on
-# their 136th and 137th, p5 and p6 on their 138th and p7 and p8 on their 139th, and p1 is the car still running at
-# the end, after 139 moves (1,101 turns). The twin's race ends in the same classification on the same moves: the
-# specimen shows that the margin acts, not that it pays.
+# Hybrid14 s8, the live track, eight AI2 cars, one lap: at turn 473 p1, the leader, on its 60th of 88 moves, stands at
+# (6,93) with v(0,8); three live rivals are within twenty cells of it, all behind: p3 at (7,89), p4 at (6,85) and p7 at
+# (6,76). Three of its landings carry the same verdict, no rival projected to finish before it and its own finish
+# projected 28 rounds on. Among them the score puts N first, to (6,100) at v(0,7), with a margin of 29; NONE, to
+# (6,101) at v(0,8), has 31, a round more in sum over the rivals, and the chooser takes it. A print build of round 356
+# (2026-12-23) races the promoted jar's race and prints the decision, N to NONE, margin 29 to 31, the only one of its
+# kind in the race; its twin, the margin off in top-level decisions only (forecasts keep it), races that race through
+# turn 472 and plays N at turn 473. The race has seven finishers and no crash: p1 wins on its 88th move, p3 and p4
+# follow on their 89th, p5 and p7 on their 90th, p6 on its 91st and p2 on its 92nd, and p8 is the car still running at
+# the end, after 91 moves (720 turns). The specimen shows that the margin acts, not that it pays. Until round 356 it
+# was Zandvoort s1 (p6 at turn 390); that round moves its race from turn 7 on.
 MARGIN_SPECIMEN = decision_specimen.Specimen(
-    "zandvoort", 1, (7, 0, [135, 136, 137, 138, 138, 139, 139]),
-    "1e3ccce1d1fd013a77653692d47db163885e30307607c10f7b95273d69f7d648",
-    "390 p6 AI W v(9,1)→(8,1) (82,75)→(90,76) ok",
+    "hybrid14", 8, (7, 0, [88, 89, 89, 90, 90, 91, 92]),
+    "142e6846289210ef50e86d573c2b6f37e8db77382806a2ca847d24a07cb684bd",
+    "473 p1 AI NONE v(0,8)→(0,8) (6,93)→(6,101) ok",
 )
 
 # Spiral s1, the live course (point-to-point), two AI2 cars: at turn 17 p1, on its ninth move, stands at (107,32)
@@ -99,7 +97,7 @@ def main() -> int:
         raise SystemExit("theoreticRacing.jar not found; run build_main.sh first")
     decision_specimen.check("margin", MARGIN_SPECIMEN)
     decision_specimen.check("margin with two live cars", DUEL_MARGIN_SPECIMEN)
-    print("AI1MarginRegression: OK (decision specimens pinned on Zandvoort s1 and, in a race of two cars, on "
+    print("AI1MarginRegression: OK (decision specimens pinned on Hybrid14 s8 and, in a race of two cars, on "
           "Spiral s1)")
     return 0
 

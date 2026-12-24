@@ -1,5 +1,123 @@
 # racing-memory.md — full working state for continuing the AI campaign
 
+## Round 356 promoted (2026-12-24): the room test sees the rivals and the walls as they are, and two overrides compare plain scores
+
+The go, on 2026-12-24, came from the operator for rounds 355, 357 and 356 together: "go ahead with all three rounds.
+Push 355, 357 and 356 to master, one after the other, and wait for the automatic tests after each, as you proposed."
+It is the operator's decision under the owner's word of that morning, "Try to answer yourself most questions"; the
+owner can still change it.
+
+Two findings of the rescan of 2026-12-22, repaired for every car.
+
+**What enters** (promote356.py: RaceAi.java only, which the browser build copies byte for byte):
+
+- The room test. A landing that is faster on the map than the pick may be taken only where the car keeps room: the
+  share of its nine moves, four moves deep, that stay open while every rival runs its greedy line. What passes goes
+  to the chooser as one more landing to forecast (round 292b), and the pace swap after the chooser may still take it
+  (round 34). The test's world sent each rival to the nearest crossing of the finish line in any lap, past
+  checkpoints and through walls, and it counted an alive landing as an escape even where a wall stood in the way. Now
+  a rival runs down its own remaining race over legal moves: by the exact distance through the gates it owes, and
+  where that map is over its budget (the Nordschleife at three laps, very long races) by the gates owed and then the
+  next gate's map. And an escape is a legal move. Rounds 222 to 224 had given the other rival models each car's own
+  frame; this one was missed. The old rival step (greedyStepBlockTop3), its order table and its scratch are gone.
+- Plain scores. The private lane and the staged override took a trap penalty out of the scores they compare. The
+  scores have held none since round 229, so a trapped landing's score came out too good by its whole penalty: in the
+  private lane, which asks trapped landings only, the lane's own; in the staged override, which never switches to
+  one, the pick's. Both compare the scores as they are now, so the private lane mostly switches less and the staged
+  override a little more.
+
+Left as they were, because changing them would change decisions no one has measured: a rival whose finishing move
+lands off the road is led on before the line, and so is every rival on a point-to-point course; a crossing that
+scores a lap is judged up to the line only; and a person faster than the AI's speed cap has no move in this world and
+blocks nothing.
+
+A third correction was built and measured with these two (arm 407) and left the round on the evening of 2026-12-23: a
+map that was to tell who is ahead in driving order. A unit test written for the landing showed that it did not (last
+paragraph).
+
+**What changes.** In 51 one-lap races of eight cars (random starts, fifteen courses) 40 are another race than round
+354's, and the room test explains the first move that differs in every one of them: in 5 with the old world put back
+in the final choice alone, in the other 35 with it put back at every depth, so mostly through the car's forecasts.
+The plain scores explain none of the 40. In 160 more such races on twelve courses, raced with and without them in the
+final choice, they change two real decisions, both of the private lane: Hungaroring s3 at turn 297 and Rand14 s5 at
+turn 128.
+
+**Measured** as arm 409 against round 354's cars, one lap, 83 courses, places, corrected cars minus round 354's
+(negative is better), errors corrected for repeated races and, in brackets, by course; the reading rule was written
+before the first of these races (behind by more than two errors in none of the four):
+
+| Field | places | wins |
+|---|---|---|
+| eight cars, random starts, seeds 1-5, 415 pairs | -0.0036 ± 0.0271 [0.0268] | +2 ± 9 [9] |
+| eight cars, computed starts, seeds 1-5, 415 pairs | +0.0151 ± 0.0216 [0.0181] | -8 ± 7 [8] |
+| four cars, computed starts, seeds 1-20, 1,660 pairs | -0.0024 ± 0.0069 [0.0088] | +54 ± 17 [38] |
+| duels, computed starts, seeds 1-20, 1,660 pairs | -0.0048 ± 0.0019 [0.0055] | +16 ± 6 [18] |
+
+Behind in none, so by the rule the round went to the owner with these numbers. With four cars the wins come with 58
+more last places; the duels' reading is one course, Fractal20 (without it +0.0006). In these mixed fields the
+corrected cars crash as often as round 354's: 81 against 77 of 16,600 cars each, and seat for seat in the mirrored
+pair only the corrected car crashes 26 times, only round 354's 22 times.
+
+The lone candidate, one corrected car among three of round 354's in every seat: +0.0054 ± 0.0050 [0.0056] over 830
+pairs, 829 wins against 830. Arm 407, the three corrections, had read with eight cars +0.0018 ± 0.0272 [0.0269] on
+random and +0.0175 ± 0.0216 [0.0175] on computed starts, with four -0.0024 ± 0.0070 [0.0089], in duels -0.0048 ±
+0.0019 [0.0055], all of it Fractal20 (+0.001 without it), and as a lone car +0.0054 ± 0.0050 [0.0056]. The
+Nordschleife was not in these screens.
+
+**The fleet** (three laps, every car corrected, against round 354's fleet; it describes and never vetoes): Seven
+slices as in round 354, 84 of 84 courses each, 9,240 races, none unusable. The Nordschleife was raced with the final
+code, the other 83 courses with the code before the review's gate fix, which does not act where the exact map exists
+(20 races compared, all the same). 2,998 are another race than round 354's: 319 duels, 1,132 races of four cars and
+1,547 of eight. In 1,581 of them every car keeps its place, in 516 another car wins. 178 cars crash instead of 150:
+70 in duels (71 before), 12 with four cars (6), 96 with eight (73); more in 74 races, fewer in 49. The largest rise
+on one course is the Nordschleife's, 11 instead of 4 in its thirty races of eight cars; the review's fix changes one
+of its 110 races and none of these numbers, so the rise does not come from what it repaired. In duels with both cars
+corrected another car wins in 21 of 5,040 races, and 18 of the 21 are on Fractal20: there round 354's first car won
+all 40 on computed and random starts, and now the second wins 18. At one lap against round 354's cars the corrected
+car wins there from the second seat in 9 of 20 races, which round 354's never did against it, and from the first seat
+it loses none. In mixed fields of one lap the corrected cars do not crash more often (above).
+
+**The corpus.** Nine of the twelve goldens move: Zigzag s4 and s22, Hungaroring s13, Le Mans s4, Monaco s16,
+Nürburgring s19, Interlagos s10 and Zandvoort s45 with eight cars, Monaco s9 with four. Of the 29 pins 16 hold a race
+or an example that changes; every new value has a note written from both rounds' logs, and a car more or less that
+crashes is recorded, not vetoed. Six decision examples were shown again or replaced by a print build and its twin:
+Coil s4 and s6 stand, Lobe2 s10's doomed pick comes back at the same turn, and the margin (Hybrid14 s8), the private
+lane (Gear s4) and the staged override with three rivals ahead (Le Mans s1) have new ones. Two found no successor in
+330 one-lap races of eight cars: round 124's trapped landing, and the staged override's better verdict of round 354.
+Their pins drop the example and say that they await one.
+
+**New tests.** SimulationFollowupTests.testRoomWorld checks the room test's world state by state: over four moves a
+rival takes its own way home through the gate it passes, with the exact potential and without it, computed in the
+test through the referee; one that finishes leaves the board; before a step in the wall it takes legal landings only;
+and the room counted one move deep is the number of legal landings. Round 354's engine fails it.
+tests/ai1_room_regression.py holds two real decisions: on Lobe2 s1 a landing that leaves too little room is no longer
+offered to the chooser, on Rand14 s1 one that used to be refused is taken. tests/ai1_plain_scores_regression.py holds
+one of the two real decisions found that the plain scores change (Hungaroring s3, the private lane); the staged
+override's half is held by reading only.
+
+**Checks.** On the box, on the final tree, which holds rounds 355 and 357 too: the Java suites and the page engine's
+build and tests pass, with RaceAi.java copied byte for byte; 18 complete races are equal byte for byte between the
+desktop engine and the page's; the 31 pins, the goldens and the smoke checks pass, 37 of 37. The code that lands
+differs from the arm that was measured in two ways: a projected rival passes its gates without the exact map too (the
+same races on the 20 compared elsewhere, one of 110 changed on the Nordschleife), and round 357's maps, under which
+every pin, golden and parity race stays what it is. Check mode printed no PERF-AWARE line.
+
+**The review.** Eight agents that had not seen the work read rounds 355 to 357 before the landing (2026-12-24). In
+this round they found that without the exact potential a projected rival never passed its gate, near the second
+checkpoint worse than before the round; that nothing held the plain scores; that one example was explained by the
+wrong rule; and that the landing script would have put round 355's web page back over round 357's. All four are
+repaired above.
+
+**Which way is ahead: open.** The distance map reach.distAt floods both ways from the finish line. Along a real lap
+it rises for the first half and falls for the second, so over the first half of a lap a car further on counts as
+further behind: in the staged override at the start, in the score's two counts of stalled cars ahead, in the choice
+of the decisive rival, and in the field acceleration, which asks for cells gained on the cars ahead and so can hardly
+act there at all. Checked against driven laps on 72 of the 73 lap courses (not the Nordschleife), it reads a car just
+ahead as behind on 71 of them, in 3,960 of 10,314 cases. The entry of round 354 said this of Interlagos only; that
+was wrong (corrected there). The third correction was meant to repair it, and its map had been checked against the
+old one, which has the same fault, instead of against a lap. The repair is an arm of its own now (408); its map had 7
+wrong cases of the 10,314 before any race was run with it.
+
 ## Round 357 promoted (2026-12-24): Monaco and six more courses fit the web page, and a first race on the default course starts sooner; no decision changes
 
 The go, on 2026-12-24, came from the operator for rounds 355, 357 and 356 together: "go ahead with all three rounds.

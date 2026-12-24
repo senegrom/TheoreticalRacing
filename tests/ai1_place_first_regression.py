@@ -7,7 +7,7 @@ a doomed forecast ranks below any live one. Round 354 brought the rule to the
 finish sprint, the survival tests, the staged override, the private lane and
 the time of a lost forecast. Unit tests hold the measures themselves
 (SimulationFollowupTests.testForecastPlaces and testLostForecastTime). This pin
-holds four real decisions that became others, as tests/decision_specimen.py
+held four real decisions that became others (three since round 356), as tests/decision_specimen.py
 describes: the race's summary, its trajectory digest and the decision's line.
 They are the kinds found in the 400 shortest of 830 one-lap races of eight cars
 (2026-12-22). There the places of the finish sprint and of the private lane, and
@@ -16,6 +16,9 @@ lost pick yielded in the field acceleration or the private lane; the finish
 sprint's places changed one decision through a forecast (Cog s1, turn 172). The
 pace tie-break's survival check runs in real decisions on the Nordschleife only,
 which the scan left out.
+
+Round 356 moved the race of the staged override's decision, and no other was
+found: the pin holds three decisions now and awaits a fourth (below).
 """
 
 from pathlib import Path
@@ -27,18 +30,13 @@ sys.path.insert(0, str(ROOT / "tracks"))
 import bench_ai  # noqa: E402
 import decision_specimen  # noqa: E402
 
-# Gear s7, the live track, eight AI2 cars, one lap: at turn 37 p5, on its fifth move, stands at (82,28) with v(-4,-4)
-# and seven rivals around it. Its pick is SW, 36 turns from home on the map; W and NONE are 35. The staged override
-# asks a forecast of eight rounds: SW ends 31 turns from home, W 30 and NONE 29, with no rival home before it in any.
-# Both beat the pick. Until round 354 the better score took it: W, to (77,24) at v(-5,-4). Now the better verdict
-# does: NONE, to (78,24) at v(-4,-4). A print build (2026-12-22) races the round's race and prints these verdicts;
-# round 353's jar races that race through turn 36 and plays W at turn 37. The decision shows the rule, not a gain:
-# p5 was sixth home there and is seventh here.
-STAGED_SPECIMEN = decision_specimen.Specimen(
-    "gear", 7, (7, 0, [40, 41, 42, 42, 42, 42, 43]),
-    "b2c05afce9080fd5b498e06de28a90e2a99cc869e99e69ff4de868e85af6d0af",
-    "37 p5 AI NONE v(-4,-4)→(-4,-4) (82,28)→(78,24) ok",
-)
+# The staged override's better verdict: AWAITED since round 356. Of several landings that beat the pick the override
+# takes the one with the better verdict, place first and then time, not the one with the better score. Gear s7 held
+# such a decision in round 354 (p5 at turn 37); round 356 (the room test sees rivals and walls as they are, two
+# overrides compare plain scores) moves its race from turn 36 on. No real decision in 330 one-lap races of eight cars
+# raced by a print build of that round takes a better verdict over a better score (2026-12-23: Gear over seeds 1-60,
+# Cog and Hybrid14 over 1-40, Lobe2, Rand1 and Triangle over 1-30, Zigzag, Coil, Lobe3, Rand14 and Hungaroring over
+# 1-20). By the rule of tests/decision_specimen.py the specimen is dropped, not re-frozen.
 
 # Rand1 s4, the live track, eight AI2 cars, one lap: at turn 143 p7, on its 18th move, stands at (87,22) with
 # v(-7,-3). Its pick is SE, 41 turns from home on the map; E is 40. In the staged override's forecast of eight rounds
@@ -58,9 +56,14 @@ LOST_PICK_SPECIMEN = decision_specimen.Specimen(
 # Now a doomed forecast is lost like a death, and p2 plays NE, to (6,78) at v(0,7). A print build (2026-12-22) races
 # the round's race and prints it; round 353's jar races it through turn 241 and plays SE at turn 242. p2 is the car
 # still running at the end of both races, after 54 moves.
+# Round 356 (the room test sees rivals and walls as they are, two overrides compare plain scores) moves this race from
+# turn 37 on (p5's 5th move) and brings p2 to the same cell at the same turn, with the same decision; it was shown
+# again on that round's code (2026-12-23): a print build races the promoted jar's race and prints SE to NE at turn 242,
+# SE doomed and NE 16 turns from home, and its twin, a doomed forecast kept in top-level decisions only, parts there
+# with SE. The digest below is the new race's; the finishers and their moves are as before.
 DOOMED_SPECIMEN = decision_specimen.Specimen(
     "lobe2", 10, (7, 0, [51, 52, 52, 53, 53, 53, 54]),
-    "4ff2c638f743ca06d565be4ddcc9f687e9681c9c1b44a71248a864a0f770511c",
+    "6daddee0d0f0c88786394a9d80b7151efc319dba23814f3f48bd2d014a633812",
     "242 p2 AI NE v(-1,8)→(0,7) (6,71)→(6,78) ok",
 )
 
@@ -81,12 +84,11 @@ LOST_TIME_SPECIMEN = decision_specimen.Specimen(
 def main() -> int:
     if not Path(bench_ai.JAR).is_file():
         raise SystemExit("theoreticRacing.jar not found; run build_main.sh first")
-    decision_specimen.check("place first in the staged override", STAGED_SPECIMEN)
     decision_specimen.check("a lost pick yields in the staged override", LOST_PICK_SPECIMEN)
     decision_specimen.check("a doomed forecast is lost in the kinematic confirm", DOOMED_SPECIMEN)
     decision_specimen.check("a lost forecast's own time", LOST_TIME_SPECIMEN)
-    print("AI1PlaceFirstRegression: OK (decision specimens pinned in one-lap races of eight cars on Gear, s7, Rand1, s4, "
-          "Lobe2, s10, and Triangle, s6)")
+    print("AI1PlaceFirstRegression: OK (decision specimens pinned in one-lap races of eight cars on Rand1, s4, Lobe2, "
+          "s10, and Triangle, s6; the staged override's is awaited)")
     return 0
 
 

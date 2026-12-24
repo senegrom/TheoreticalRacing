@@ -42,6 +42,10 @@ vetoed (AGENTS.md) -- and seed 45 keeps its totals on a new trajectory.
 Round 354 (place first, time second in the pace overrides and in a lost
 forecast's time): seed 36 is crash-free again, and seed 45 keeps its totals on
 a new trajectory.
+
+Round 356 (the room test sees rivals and walls as they are, plain scores):
+seed 36 loses one car, p2 (AI2) -- recorded, not vetoed (AGENTS.md) -- and
+seed 45 keeps its totals on a new trajectory.
 """
 
 from pathlib import Path
@@ -72,7 +76,8 @@ EXPECTED = {
     # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream); seed 36 is a new race from a new grid, crash-free: p4 (AI2) wins on its 66th move, p5 and p7 (AI1) are second and third on their 67th and 68th, p8 (AI2) fourth on its 69th, p1 (AI1) fifth on its 71st, and p2 (AI2) and p3 (AI1) sixth and seventh on their 72nd; p6 (AI2) is the car still running at the end, after 71 moves, and is placed eighth (AI1 5 + 7 + 2 + 3 = 17, AI2 6 + 1 + 8 + 4 = 19).
     # Round 348: re-frozen from measurement (in a small group the chooser's equal forecasts go to the larger margin); p8 (AI2), fourth home on its 69th move before, now crashes on its 37th (move 296: NW from (85,166) at v(0,5) to (84,170) at v(-1,4)) -- six finishers, recorded, not vetoed (AGENTS.md): p5 (AI1) wins on its 67th, p3 (AI1) and p4 (AI2) are second and third on their 69th and 70th, p6 (AI2), p7 (AI1) and p1 (AI1) fourth to sixth on their 71st, 72nd and 74th, and p2 (AI2) is the car still running at the end, after 73 moves. The race parts from round 347's on move 191 (p7's 24th: NW from (56,41) at v(3,8) to (58,48) at v(2,7) rather than S to (59,50) at v(3,9)).
     # Round 354: re-frozen from measurement (place first, time second in the pace overrides and in a lost forecast's time); seven finishers and no crash (six and one before) -- recorded, not vetoed (AGENTS.md): p4 (AI2) is first on its 66th (third on its 70th before); p5 (AI1) is second on its 67th (first on its 67th before); p7 (AI1) is third on its 68th (fifth on its 72nd before); p3 (AI1) is fourth on its 70th (second on its 69th before); p6 (AI2) is fifth on its 71st (fourth on its 71st before); p8 (AI2) is sixth on its 72nd (lost on its 37th, move 296, before); p1 (AI1) is seventh on its 74th (sixth on its 74th before); p2 (AI2) as before. The race parts from round 353's on move 42 (p2's 6th: S from (5,35) at v(0,-3) to (5,33) at v(0,-2) rather than NE to (6,31) at v(1,-4)).
-    36: {"AI1": (16, 4, 0), "AI2": (20, 4, 0)},
+    # Round 356: re-frozen from measurement (the room test sees rivals and walls as they are, two overrides compare plain scores); six finishers and one crash (seven and none before) -- recorded, not vetoed (AGENTS.md): p6 (AI2) is third on its 68th (fifth on its 71st before); p8 (AI2) is fourth on its 69th (sixth on its 72nd before); p3 (AI1) is fifth on its 71st (fourth on its 70th before); p7 (AI1) is sixth on its 72nd (third on its 68th before); p1 (AI1) is the car still running at the end, after 72 moves (seventh on its 74th before); p2 (AI2) now crashes on its 40th (move 314: NW from (86,161) at v(1,5) to (86,165) at v(0,4)) (the car still running at the end before, after 73 moves); p4 (AI2) and p5 (AI1) as before. The race parts from round 354's on move 18 (p2's 3rd: NE from (4,41) at v(0,0) to (5,40) at v(1,-1) rather than N to (4,40) at v(0,-1)).
+    36: {"AI1": (20, 4, 0), "AI2": (16, 4, 1)},
     # Round 234: re-frozen from measurement. Eight cars share places 1-8,
     # so the two cohort sums always add to 36 whether or not one crashes.
     # Round 260: seed 45 is crash-free again.
@@ -83,6 +88,7 @@ EXPECTED = {
     # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream); seed 45 is a new race from a new grid, crash-free: p1 (AI1) wins on its 66th move, p2 and p4 (AI2) are second and third on their 67th and 68th, p5 (AI1) fourth on its 69th, p6 (AI2) and p7 (AI1) fifth and sixth on their 70th, and p8 (AI2) seventh on its 71st; p3 (AI1) is the car still running at the end, after 71 moves, and is placed eighth (AI1 1 + 8 + 4 + 6 = 19, AI2 2 + 3 + 5 + 7 = 17).
     # Round 348: measured, nothing re-frozen (in a small group the chooser's equal forecasts go to the larger margin); the same seven finish in the same order on the same moves, on a trajectory that parts from round 347's on move 246 (p6's 31st: N from (72,98) at v(3,12) to (75,109) at v(3,11) rather than NW to (74,109) at v(2,11)).
     # Round 354: measured, nothing re-frozen (place first, time second in the pace overrides and in a lost forecast's time); seven finishers and no crash as before: p7 (AI1) is still sixth, on its 71st (70th before); p8 (AI2) is still seventh, on its 72nd (71st before); p3 (AI1) is still the car running at the end, after 72 moves (71 before); p1 (AI1), p2 (AI2), p4 (AI2), p5 (AI1) and p6 (AI2) as before. The race parts from round 353's on move 365 (p5's 46th: W from (64,157) at v(-5,-3) to (58,154) at v(-6,-3) rather than holding v(-5,-3) to (59,154)).
+    # Round 356: measured, nothing re-frozen (the room test sees rivals and walls as they are, two overrides compare plain scores); the same classification on the same own moves, a different trajectory from move 11 (p3's 2nd: NW from (4,41) at v(1,0) to (4,40) at v(0,-1) rather than holding v(1,0) to (5,41)).
     45: {"AI1": (19, 4, 0), "AI2": (17, 4, 0)},
 }
 
