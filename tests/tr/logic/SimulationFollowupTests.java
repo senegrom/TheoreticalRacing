@@ -6,8 +6,10 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Properties;
 import java.util.Set;
 import tr.gui.RaceUI;
@@ -27,10 +29,11 @@ public final class SimulationFollowupTests {
         if (args.length == 0 || args[0].equals("losttime")) testLostForecastTime();
         if (args.length == 0 || args[0].equals("places")) testForecastPlaces();
         if (args.length == 0 || args[0].equals("room")) testRoomWorld();
+        if (args.length == 0 || args[0].equals("road")) testRoadAhead();
         System.out.println("SimulationFollowupTests: legal blockades, proxy continuations, mover progress,"
                 + " human rivals above the AI cap, the rival twin's gate rules and its finishes, the"
                 + " predictor's finishes, a lost forecast's time, the sprint's place forecasts and the"
-                + " room test's rivals and escapes OK");
+                + " room test's rivals and escapes, and who is ahead on the road OK");
     }
 
     private static void testLegalBlockade() throws Exception {
@@ -1124,6 +1127,166 @@ public final class SimulationFollowupTests {
         build.setAccessible(true); build.invoke(g);
         g.reach.ensureReachabilityReady();
         return g;
+    }
+
+    /** Round 358: who is ahead is read on the road (RoadMap). The truth is a driven lap: a car races round the Circle by
+     *  its exact potential and the referee's moves, and a cell it reaches lies ahead of one it has left, on both halves
+     *  of the lap. The distance from the line tells the first half the other way round, and the AI's readings went by
+     *  it: a stalled car just ahead was no queue and one just behind was, and of two rivals the decisive one was the
+     *  one with the longer way to go. */
+    private static void testRoadAhead() throws Exception {
+        final RaceGame g = circle();
+        final RoadMap road = RoadMap.of(g, g.reach.distToFinish);
+        check(road != null, "the Circle has no road map");
+        final List<int[]> way = drivenLap(g);
+        int cases = 0, otherWayRound = 0;
+        for (int i = 0; i < way.size(); i++) {
+            int driven = 0;
+            for (int j = i + 1; j < way.size() && driven <= 40; j++) {
+                driven += steps(way.get(j - 1), way.get(j));
+                if (driven < 4 || driven > 40)
+                    continue;
+                final int[] a = way.get(i), b = way.get(j);
+                final int cells = road.ahead(a[0], a[1], b[0], b[1]);
+                check(cells > 0 && cells <= driven + 1 && 2 * cells >= driven, "after " + driven + " driven cells the road puts "
+                        + b[0] + "," + b[1] + " " + cells + " cells ahead of " + a[0] + "," + a[1]);
+                check(road.ahead(b[0], b[1], a[0], a[1]) == -cells, "ahead one way is not behind the other way");
+                cases++;
+                if (g.reach.distAt(b[0], b[1]) >= g.reach.distAt(a[0], a[1]))
+                    otherWayRound++;
+            }
+        }
+        check(cases > 100 && 3 * otherWayRound > cases, "fixture: the distance from the line tells this lap's order");
+
+        // A stalled car a little further on is a queue ahead, one a little way back is not: where the distance
+        // from the line says the opposite.
+        final Method queue = RaceAi.class.getDeclaredMethod("countStalledRivalsAhead", int.class, int.class, int.class);
+        queue.setAccessible(true);
+        final Method within = RaceAi.class.getDeclaredMethod("countStalledRivalsWithin", int.class, int.class, double.class,
+                int.class);
+        within.setAccessible(true);
+        int queues = 0;
+        for (int i = 0; i + 1 < way.size(); i++) {
+            final int[] here = way.get(i), on = way.get(i + 1);
+            if (steps(here, on) < 5 || !within(here, on, 6) // up to three cells either way a car counts as level
+                    || g.reach.distAt(on[0], on[1]) < g.reach.distAt(here[0], here[1]) + 4)
+                continue;
+            twinField(g, on[0], on[1], 0, 0, 0, 1);
+            check((int) queue.invoke(g.ai, here[0], here[1], 1) == 1, "a stalled car just ahead is not seen as a queue");
+            check((int) within.invoke(g.ai, here[0], here[1], 8.0, 1) == 1, "a stalled car just ahead is not seen on braking");
+            twinField(g, here[0], here[1], 0, 0, 0, 1);
+            check((int) queue.invoke(g.ai, on[0], on[1], 1) == 0, "a stalled car just behind is seen as a queue ahead");
+            check((int) within.invoke(g.ai, on[0], on[1], 8.0, 1) == 0, "a stalled car just behind is seen ahead on braking");
+            twinField(g, 0, 0, 0, 0, 0, 1); // off the map
+            check((int) queue.invoke(g.ai, 3, 3, 1) == 0 && (int) within.invoke(g.ai, 3, 3, 8.0, 1) == 0,
+                    "a car off the map is a queue");
+            queues++;
+        }
+        check(queues > 0, "fixture: no move of five or six cells away from the line");
+
+        // Of two rivals on the same lap the one further on is the one to beat, also where the steps to come say nothing:
+        // on the start straight both have equally many. A rival that owes fewer gates is nearer home wherever it stands.
+        final Method decisive = RaceAi.class.getDeclaredMethod("decisivePlaceRival", int.class);
+        decisive.setAccessible(true);
+        check(road.ahead(57, 7, 62, 6) == 5, "five cells along the start straight are not five");
+        final Player front = car(3, 62, 6, 0, 0);
+        front.setNextGate(1); front.leaveGrid();
+        twinField(g, 57, 7, 0, 0, 0, 1, front);
+        check((int) decisive.invoke(g.ai, 1) == 2, "the decisive rival is not the one further on the road");
+        front.setNextGate(0);
+        twinField(g, 57, 7, 0, 0, 1, 1, front);
+        check((int) decisive.invoke(g.ai, 1) == 1, "a rival on its last lap is not nearer home than one before the line");
+        front.setNextGate(1);
+        twinField(g, 57, 7, 0, 0, 0, 2, front);
+        check((int) decisive.invoke(g.ai, 1) == 1, "a rival that owes CP2 is not nearer home than one that owes CP1");
+
+        // Side by side is level, half a lap is half a lap, and off the road is nothing.
+        check(road.ahead(60, 5, 60, 10) == 0, "two cars side by side on the straight are not level");
+        final int[] half = way.stream().filter(c -> Math.abs(road.ahead(56, 8, c[0], c[1])) >= road.lap() / 2 - 8).findFirst()
+                .orElse(null);
+        check(half != null, "no cell of the lap is told about half a lap away");
+        check(road.ahead(0, 0, 56, 8) == RoadMap.UNKNOWN && road.ahead(56, 8, 0, 0) == RoadMap.UNKNOWN,
+                "a cell off the road has a place");
+
+        // Point-to-point courses keep their distance map: it runs one way.
+        final RaceGame p2p = stepCorridor();
+        p2p.players = new Player[]{car(1, 10, 15, 0, 0), car(2, 20, 15, 0, 0)};
+        p2p.reach.computeDistMap();
+        check(RoadMap.of(p2p, p2p.reach.distToFinish) == null, "a point-to-point course has a lap's road");
+        final Method ahead = RaceAi.class.getDeclaredMethod("cellsAhead", int.class, int.class, int.class, int.class);
+        ahead.setAccessible(true);
+        check((int) ahead.invoke(p2p.ai, 10, 15, 20, 15) == p2p.reach.distAt(10, 15) - p2p.reach.distAt(20, 15)
+                && (int) ahead.invoke(p2p.ai, 10, 15, 20, 15) > 0, "a point-to-point course is read another way");
+
+        // Drawn courses (found by review, 2026-12-24). On the first no chain of single steps passes the narrow place between
+        // CP1 and CP2, though longer moves do: no road, and no crash. On the second CP1 ends on the tip of a thin island and
+        // the road goes on round it: another gate cuts the lap open.
+        final RaceGame narrow = drawn("23,27;24,23;25,20;26,16;31,11;40,11;45,12;53,12;62,12;67,20;64,24;61,26;61,29;56,32;"
+                + "51,34;47,37;40,39;27,37;24,32;23,28", "26,26;25,25;26,23;28,21;29,19;30,18;32,18;36,17;40,17;46,16;51,15;"
+                + "54,14;62,14;64,16;63,17;59,20;56,22;55,26;55,27;56,28;55,30;52,31;48,33;45,34;39,35;35,34;32,32;30,30;"
+                + "29,29;27,27");
+        check(narrow.lapGates != null && RoadMap.of(narrow, narrow.reach.distToFinish) == null,
+                "a road was made where no chain of steps leads round");
+        final RaceGame island = drawn("40,44;35,44;30,44;24,44;17,41;11,35;10,27;10,22;11,14;16,8;24,5;30,5;35,5;40,5;45,5;50,5;"
+                + "55,5;60,5;67,6;74,9;78,17;78,24;78,30;75,37;70,42;62,44;57,44;52,44;47,44;41,44", "40,26;33,26;25,25;18,24;"
+                + "25,24;32,23;40,23;47,23;54,23;62,23;69,24;70,24;64,25;57,26;49,26;41,26");
+        final RoadMap round = RoadMap.of(island, island.reach.distToFinish);
+        check(round != null && round.lap() > 60, "a thin island has no road round it");
+    }
+
+    /** The cells of one lap from rest just past the line, by the exact potential's fastest landings and the referee. */
+    private static List<int[]> drivenLap(final RaceGame g) {
+        final List<int[]> way = new ArrayList<>();
+        int x = 56, y = 8, vx = 0, vy = 0, lap = 0, gate = 1;
+        way.add(new int[]{x, y});
+        while (lap == 0) {
+            int best = Integer.MAX_VALUE;
+            Direction by = null;
+            RaceGame.MoveResult move = null;
+            for (final Direction d : Direction.values()) {
+                final int nvx = vx + d.dx, nvy = vy + d.dy;
+                if (RaceGame.aiVelocityOutOfRange(nvx, nvy) || !g.aiMoveLegal(x, y, x + nvx, y + nvy))
+                    continue;
+                final RaceGame.MoveResult m = g.evaluateMove(lap, gate, x, y, x + nvx, y + nvy, false);
+                final int turns = g.optimalPotential().movesToFinish(OptimalPotential.remainingEvents(m.gateAfter(),
+                        m.lapAfter(), g.totalLaps), x + nvx, y + nvy, nvx, nvy);
+                if (m.legal() && turns < best) {
+                    best = turns;
+                    by = d;
+                    move = m;
+                }
+            }
+            check(by != null, "fixture: the lap ends at " + x + "," + y);
+            vx += by.dx; vy += by.dy; x += vx; y += vy;
+            lap = move.lapAfter(); gate = move.gateAfter();
+            way.add(new int[]{x, y});
+        }
+        return way;
+    }
+
+    /** A drawn lap course on the default board, two laps. */
+    private static RaceGame drawn(final String left, final String right) throws Exception {
+        final RaceGame g = new RaceGame(new Properties());
+        g.totalLaps = 2; g.gameCols = 86; g.gameRows = 48;
+        g.track = new Track();
+        for (final String xy : left.split(";"))
+            g.track.addLeft(Integer.parseInt(xy.split(",")[0]), Integer.parseInt(xy.split(",")[1]));
+        for (final String xy : right.split(";"))
+            g.track.addRight(Integer.parseInt(xy.split(",")[0]), Integer.parseInt(xy.split(",")[1]));
+        set(g, "rui", new RaceUI(g.gameRows, g.gameCols));
+        final Method build = RaceGame.class.getDeclaredMethod("buildTrackGeometry");
+        build.setAccessible(true); build.invoke(g);
+        g.reach.computeDistMap();
+        return g;
+    }
+
+    private static int steps(final int[] a, final int[] b) {
+        return Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]));
+    }
+
+    private static boolean within(final int[] a, final int[] b, final int cells) {
+        final int dx = a[0] - b[0], dy = a[1] - b[1];
+        return dx * dx + dy * dy <= cells * cells;
     }
 
     /** Round 356: the room test (RaceAi.mobilitySearch and futureMobility) sees the rivals and the walls as they are.

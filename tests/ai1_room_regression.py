@@ -30,22 +30,28 @@ import decision_specimen  # noqa: E402
 # landing at speed 5 needs, S and SE keep 6 of 9, so none is offered and SE stands. A print build of the round
 # (2026-12-24) races this race and prints these shares; its twin with the old world races it through turn 134 and plays
 # E at turn 135.
+# Round 358 (who is ahead is read on the road) moves this race from turn 15 on (p7's 2nd move) and brings p7 to the
+# same cell at the same turn, where the room test prints the same shares and the decision is the same; both were shown
+# again on that round's code (2026-12-25). Its race has seven finishers and no crash: p7 is seventh on its 54th move
+# now. The summary and the digest below are the new race's.
 REFUSED_SPECIMEN = decision_specimen.Specimen(
-    "lobe2", 1, (7, 0, [51, 52, 52, 53, 53, 53, 54]),
-    "00dc36041fc1b7da05c08a947a6f3d6c108732ab530b8dae9c57c2b022ecd863",
+    "lobe2", 1, (7, 0, [51, 52, 53, 53, 53, 54, 54]),
+    "651cb8f95849140178b6e239e97fe894019e02dda2106366cb61c8a513aaa2ae",
     "135 p7 AI SE v(-6,3)→(-5,4) (61,15)→(56,19) ok",
 )
 
-# Rand14 s1, the live track, eight AI2 cars, one lap: at turn 152 p8, on its 19th of 63 moves, stands at (72,23) with
-# v(-6,-5), all seven rivals ahead of it. The room test is asked of SW, to (65,19) at v(-7,-4), 43 map turns from home.
-# In the old world the rivals' cells left it 6 of 9 moves, 0.67, too few, and p8 played S, to (66,19) at v(-6,-4). On
-# their own way they leave 8 of 9, 0.89, above the 0.88 that a landing at any speed needs, and p8 takes SW. A print
-# build of the round (2026-12-24) races this race and prints these shares; its twin with the old world races it through
-# turn 151 and plays S at turn 152.
+# Zandvoort s2, the live track, eight AI2 cars, one lap: at turn 12 p4, on its 2nd of 142 moves, stands at rest on the
+# grid at (15,99). The room test is asked of N, to (15,98) at v(0,-1), 135 map turns from home. In the old world no
+# move of N stays open, 0.0, and p4 stays where it is; with the rivals on their own way all stay open, 1.0, N goes to
+# the chooser as one more landing and is taken. A print build of round 358 (2026-12-25) races this race and prints
+# these shares; its twin with the old world races it through turn 11 and stays at turn 12. The race has seven finishers
+# and no crash: p2 wins on its 135th move and p4 is seventh on its 142nd (1,110 turns). Until round 358 the specimen
+# was Rand14 s1 (p8 at turn 152); that round moves its race from turn 3 on, and the correction changes no real decision
+# of the new one.
 ALLOWED_SPECIMEN = decision_specimen.Specimen(
-    "rand14", 1, (7, 0, [61, 61, 62, 62, 63, 63, 64]),
-    "3b211539816950a2db2829afe57b05648599bb65b88725d02303833be522421a",
-    "152 p8 AI SW v(-6,-5)→(-7,-4) (72,23)→(65,19) ok",
+    "zandvoort", 2, (7, 0, [135, 136, 137, 138, 140, 141, 142]),
+    "787e1805194aecfe42374ee81400cb7232a64232e882f028560b8cdf095be3a5",
+    "12 p4 AI N v(0,0)→(0,-1) (15,99)→(15,98) ok",
 )
 
 
@@ -54,7 +60,7 @@ def main() -> int:
         raise SystemExit("theoreticRacing.jar not found; run build_main.sh first")
     decision_specimen.check("room refused", REFUSED_SPECIMEN)
     decision_specimen.check("room allowed", ALLOWED_SPECIMEN)
-    print("AI1RoomRegression: OK (decision specimens pinned in one-lap races of eight cars on Lobe2, s1, and Rand14, s1)")
+    print("AI1RoomRegression: OK (decision specimens pinned in one-lap races of eight cars on Lobe2, s1, and Zandvoort, s2)")
     return 0
 
 

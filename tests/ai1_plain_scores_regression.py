@@ -24,16 +24,20 @@ sys.path.insert(0, str(ROOT / "tracks"))
 import bench_ai  # noqa: E402
 import decision_specimen  # noqa: E402
 
-# Hungaroring s3, the live track, eight AI2 cars, one lap: at turn 297 p1, on its 38th of 117 moves, stands at (33,101)
-# with v(5,3) and six live rivals within twenty cells. Its pick is E, to (39,104) at v(6,3), scored 77.62 (lower is
-# better). The private lane offers SE, to (39,105) at v(6,4), scored 77.76 with a trap penalty of 0.5. Until round 356
-# the penalty came off that score once more, 77.26, and the lane took it. Now SE scores worse than the pick and E
-# stands. A print build of the round (2026-12-24) races this race; its twin, which takes the penalty off once more,
-# races it through turn 296 and plays SE at turn 297.
+# Le Mans s1, the live track, eight AI2 cars, one lap: at turn 299 p3, on its 38th of 153 moves, stands at (101,130)
+# with v(1,5) and seven live rivals within 25 cells. Its pick is W, to (101,135) at v(0,5), scored 113.86 (lower is
+# better) with a trap penalty of 30. The private lane offers NW, to (101,134) at v(0,4), one map turn faster (114 to
+# 113), scored 112.87 with a penalty of 0.5. Until round 356 both penalties came off those scores once more, and the
+# pick's 83.86 beat the lane's 112.37. Now the lane has the better score and NW is taken. A print build of round 358
+# (2026-12-25) races this race; its twin, which takes the penalties off once more in top-level decisions only, races it
+# through turn 298 and plays W at turn 299. The race has seven finishers and no crash: p1 wins on its 146th move, and
+# p3 is the car still running at the end, after 153 moves (1,201 turns). Until round 358 the specimen was Hungaroring
+# s3 (p1 at turn 297, where the lane's score came out too good); that round moves its race from turn 19 on, and no real
+# decision of the new one is changed by the correction.
 PLAIN_SPECIMEN = decision_specimen.Specimen(
-    "hungaroring", 3, (7, 0, [111, 113, 114, 115, 116, 117, 118]),
-    "0421db79bbb3c1d7c7d6ca6a2fc6e0d1036cc14ce6a1921d69f03bff021ed162",
-    "297 p1 AI E v(5,3)→(6,3) (33,101)→(39,104) ok",
+    "lemans", 1, (7, 0, [146, 148, 149, 149, 151, 152, 153]),
+    "66c0ac95fa225fd039a20bbe5960672675482d684d49b7b5c7a01c29fdcf54ac",
+    "299 p3 AI NW v(1,5)→(0,4) (101,130)→(101,134) ok",
 )
 
 
@@ -41,7 +45,7 @@ def main() -> int:
     if not Path(bench_ai.JAR).is_file():
         raise SystemExit("theoreticRacing.jar not found; run build_main.sh first")
     decision_specimen.check("plain scores", PLAIN_SPECIMEN)
-    print("AI1PlainScoresRegression: OK (decision specimen pinned in a one-lap race of eight cars on Hungaroring, s3)")
+    print("AI1PlainScoresRegression: OK (decision specimen pinned in a one-lap race of eight cars on Le Mans, s1)")
     return 0
 
 

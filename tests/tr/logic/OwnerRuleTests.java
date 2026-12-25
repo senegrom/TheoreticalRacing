@@ -110,8 +110,13 @@ public final class OwnerRuleTests {
         target.setAccessible(true);
         final Method nearest = RaceAi.class.getDeclaredMethod("decisiveRival", int.class);
         nearest.setAccessible(true);
-        check((int) nearest.invoke(g.ai, 1) == 1, "the fixture's lapped car is not the one nearest the line");
         check((int) target.invoke(g.ai, 1) == 2, "the seal targets a car it has lapped");
+        // Round 358: the decisive rival is the one with the fewest gate events to go, however near the line another
+        // stands, so a lapped car can only be it where no other rival is left. Then the seal has no target.
+        check((int) nearest.invoke(g.ai, 1) == 2, "the decisive rival is a lapped car while another is left");
+        g.players = new Player[]{me, lapped};
+        check((int) nearest.invoke(g.ai, 1) == 1 && (int) target.invoke(g.ai, 1) == -1 && (int) count.invoke(g.ai, 1) == 0,
+                "the seal targets the lapped car when it is the only rival left");
         final RaceGame p = straight();
         p.players = new Player[]{car(1, 50, 10, 3, 0), car(2, 160, 10, 0, 0)};
         check(!(boolean) isLapped.invoke(p.ai, p.players[1], 1), "a point-to-point race has laps");

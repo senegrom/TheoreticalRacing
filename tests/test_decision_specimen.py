@@ -18,6 +18,7 @@ SPECIMENS = {
     "ai1_place_first_regression": 3,  # round 354; round 356 dropped the fourth, which the pin awaits
     "ai1_pace_regression": 3,
     "ai1_plain_scores_regression": 1,  # round 356
+    "ai1_road_ahead_regression": 4,  # round 358: the fourth is a race of four cars
     "ai1_room_regression": 2,  # round 356
     "ai1_staged_pace_regression": 2,
 }

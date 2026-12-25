@@ -45,21 +45,20 @@ sys.path.insert(0, str(ROOT / "tracks"))
 import bench_ai  # noqa: E402
 import decision_specimen  # noqa: E402
 
-# Hybrid14 s8, the live track, eight AI2 cars, one lap: at turn 473 p1, the leader, on its 60th of 88 moves, stands at
-# (6,93) with v(0,8); three live rivals are within twenty cells of it, all behind: p3 at (7,89), p4 at (6,85) and p7 at
-# (6,76). Three of its landings carry the same verdict, no rival projected to finish before it and its own finish
-# projected 28 rounds on. Among them the score puts N first, to (6,100) at v(0,7), with a margin of 29; NONE, to
-# (6,101) at v(0,8), has 31, a round more in sum over the rivals, and the chooser takes it. A print build of round 356
-# (2026-12-23) races the promoted jar's race and prints the decision, N to NONE, margin 29 to 31, the only one of its
-# kind in the race; its twin, the margin off in top-level decisions only (forecasts keep it), races that race through
-# turn 472 and plays N at turn 473. The race has seven finishers and no crash: p1 wins on its 88th move, p3 and p4
-# follow on their 89th, p5 and p7 on their 90th, p6 on its 91st and p2 on its 92nd, and p8 is the car still running at
-# the end, after 91 moves (720 turns). The specimen shows that the margin acts, not that it pays. Until round 356 it
-# was Zandvoort s1 (p6 at turn 390); that round moves its race from turn 7 on.
+# Hybrid14 s8, the live track, eight AI2 cars, one lap: at turn 488 p8, on its 61st of 91 moves, stands at (6,76) with
+# v(-1,8). Four of its landings carry the same verdict, six rivals projected to finish before it and its own finish
+# projected 30 rounds on. Among them the score puts SE first, to (6,85) at v(0,9), with a margin of -23; E, to (6,84)
+# at v(0,8), has -21, two rounds more in sum over the rivals, and the chooser takes it. A print build of round 358
+# (2026-12-25) races the promoted jar's race and prints the decision, the first of three of its kind in the race; its
+# twin, the margin off in top-level decisions only (forecasts keep it), races that race through turn 487 and plays SE
+# at turn 488. The race has seven finishers and no crash: p1 wins on its 88th move, p3, p4 and p5 follow on their 89th,
+# p6 and p7 on their 90th and p8 on its 91st, and p2 is the car still running at the end, after 91 moves (717 turns).
+# The specimen shows that the margin acts, not that it pays. Until round 358 the decision was p1's at turn 473 of the
+# same start's race; that round moves the race from turn 13 on. Until round 356 the specimen was Zandvoort s1.
 MARGIN_SPECIMEN = decision_specimen.Specimen(
-    "hybrid14", 8, (7, 0, [88, 89, 89, 90, 90, 91, 92]),
-    "142e6846289210ef50e86d573c2b6f37e8db77382806a2ca847d24a07cb684bd",
-    "473 p1 AI NONE v(0,8)→(0,8) (6,93)→(6,101) ok",
+    "hybrid14", 8, (7, 0, [88, 89, 89, 89, 90, 90, 91]),
+    "63a1af73f3609f86b2f4a2261c6e171b1844ddc15d897ffb4c77961d72521a63",
+    "488 p8 AI E v(-1,8)→(0,8) (6,76)→(6,84) ok",
 )
 
 # Spiral s1, the live course (point-to-point), two AI2 cars: at turn 17 p1, on its ninth move, stands at (107,32)

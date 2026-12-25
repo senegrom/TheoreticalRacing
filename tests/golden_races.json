@@ -50,7 +50,7 @@
       "track": "hungaroring",
       "seed": 13,
       "players": 8,
-      "sha256": "442cd12e2fb338fd08ef0d76afd5afe94358cd1bcddcb2fcea4acdf4a2c339b9",
+      "sha256": "8d6dbc395e73aee4c910c6e8886216d2795f3f874237e1d0d28a75c58b5af521",
       "summary": {
         "turns": 917,
         "finishes": 7,
@@ -72,20 +72,20 @@
       "track": "lemans",
       "seed": 4,
       "players": 8,
-      "sha256": "e6a639f2c8ab0291e5887e465d429501c1c22a671c8f38b2cb0a3c61fa3f89b1",
+      "sha256": "6017769bdd71d9ded55f0b5265ebcced9d01b13d7c6dd7cfb477aee10ad9afff",
       "summary": {
-        "turns": 1197,
+        "turns": 1202,
         "finishes": 7,
         "crashes": 0,
         "results": [
+          "B",
           "C",
           "D",
-          "E",
-          "F",
+          "A",
           "G",
           "H",
-          "B",
-          "A"
+          "E",
+          "F"
         ]
       }
     },
@@ -110,7 +110,7 @@
       "track": "monaco",
       "seed": 9,
       "players": 4,
-      "sha256": "a21e197fae239a856d2219c69ebf53a9174c323b07ae5852c2d212dbbbd4a998",
+      "sha256": "ae5d258af940cdc5c0cae8bb76a9bb4d88645c9ac2ca7e6575d843d619b6343a",
       "summary": {
         "turns": 540,
         "finishes": 3,
@@ -128,20 +128,20 @@
       "track": "monaco",
       "seed": 16,
       "players": 8,
-      "sha256": "17e6931a84ce471a1456bc8c5ce89b44a53d4b1b82af339ef69d1841e3c52727",
+      "sha256": "37491f0bf8db5a44a80794ce2a3e411d5847cca142900ec75fa3d365336a0d67",
       "summary": {
-        "turns": 987,
+        "turns": 969,
         "finishes": 6,
         "crashes": 1,
         "results": [
           "C",
-          "A",
           "F",
           "G",
+          "H",
+          "A",
           "B",
-          "D",
           "E",
-          "H"
+          "D"
         ]
       }
     },
@@ -150,20 +150,20 @@
       "track": "nurburgring",
       "seed": 19,
       "players": 8,
-      "sha256": "76b5f479351d3e9d00e795dba61a8b91092f8fc1623ff88a7d8a45ff5c3b880d",
+      "sha256": "a71b5182b7fa0006fb96011e05e889901a5df90c178c1607f85445a0f83ef035",
       "summary": {
-        "turns": 1122,
+        "turns": 1128,
         "finishes": 7,
         "crashes": 0,
         "results": [
-          "A",
           "G",
+          "H",
+          "A",
           "B",
           "C",
-          "D",
           "E",
-          "F",
-          "H"
+          "D",
+          "F"
         ]
       }
     },
@@ -172,11 +172,11 @@
       "track": "interlagos",
       "seed": 10,
       "players": 8,
-      "sha256": "17a8a5261d08e286d49ef7c96c379d4a52186bcfa2de11b7da495e2269a3d5e9",
+      "sha256": "3bfc0cdb8adf9f58a42112ead943f9184db45488cd6ec71729325cb89831f61c",
       "summary": {
-        "turns": 918,
-        "finishes": 6,
-        "crashes": 1,
+        "turns": 990,
+        "finishes": 7,
+        "crashes": 0,
         "results": [
           "E",
           "F",
@@ -216,7 +216,7 @@
       "track": "zandvoort",
       "seed": 45,
       "players": 8,
-      "sha256": "f363bd95af894f5d88a01a4bbebb4e857d620c8979c0f8f4333274f9333ee09e",
+      "sha256": "0acea1b7924372754f31aa12f4e05da4a67de3dbd5b7bf1c7876030a2760275c",
       "summary": {
         "turns": 1109,
         "finishes": 7,
@@ -226,10 +226,10 @@
           "C",
           "E",
           "F",
-          "G",
+          "H",
           "A",
           "D",
-          "H"
+          "G"
         ]
       }
     },

@@ -1688,21 +1688,19 @@ final class RaceAi {
 		long aheadProgress = 0L;
 		final boolean stagedLaunch = useTrackDistanceForStagedLaunch(vel[0], vel[1],
 				game.startZoneA.contains(pos[0], pos[1]));
-		final int moverProgress = reach.distAt(pos[0], pos[1]);
 		for (final Player rival : game.players) {
 			if (rival.getNumber() == playerNum || rival.isFinished())
 				continue;
 			liveRivals++;
 			final int[] rivalPos = rival.getPosition();
-			final int rivalProgress = reach.distAt(rivalPos[0], rivalPos[1]);
-			final boolean ahead = stagedLaunch
-					? isStrictlyAheadByTrackDistance(moverProgress, rivalProgress)
+			final int cells = cellsAhead(pos[0], pos[1], rivalPos[0], rivalPos[1]);
+			final boolean ahead = stagedLaunch ? cells > 0
 					: ((long) rivalPos[0] - pos[0]) * vel[0]
 							+ ((long) rivalPos[1] - pos[1]) * vel[1] > 0L;
 			if (ahead) {
 				rivalsAhead++;
-				if (moverProgress != Integer.MAX_VALUE && rivalProgress != Integer.MAX_VALUE)
-					aheadProgress += (long) moverProgress - rivalProgress;
+				if (cells != RoadMap.UNKNOWN)
+					aheadProgress += cells;
 			}
 		}
 		// Round 129 promotion: Rounds 115, 117 and 124 cleared the frontier census; every car
@@ -1765,8 +1763,10 @@ final class RaceAi {
 			final int nx = pos[0] + nvx, ny = pos[1] + nvy;
 			final int candidateInf = Math.max(Math.abs(nvx), Math.abs(nvy));
 			final int candidateSpan = candidateInf * (candidateInf + 1) / 2;
-			final int candidateRing = reach.minRingWidthAhead(nx, ny, candidateSpan);
-			if (candidateRing < AI1_FUNNEL_WIDTH) {
+			// Point-to-point courses only: a ring of a lap course holds two stretches of road and was never
+			// this narrow (two cells of its 73 courses). With one stretch a ring (round 358) the test would
+			// hold almost everywhere on the narrow circuits; that is another rule, and not a measured one.
+			if (game.lapGates == null && reach.minRingWidthAhead(nx, ny, candidateSpan) < AI1_FUNNEL_WIDTH) {
 				final int chosenInf = Math.max(Math.abs(chosenVx), Math.abs(chosenVy));
 				final int chosenSpan = chosenInf * (chosenInf + 1) / 2;
 				if (rivalsAhead < AI1_FIELD_ACCEL_MAX_AHEAD
@@ -1929,18 +1929,16 @@ final class RaceAi {
 		int rivalsAhead = 0;
 		final boolean stagedLaunch = useTrackDistanceForStagedLaunch(vel[0], vel[1],
 				game.startZoneA.contains(pos[0], pos[1]));
-		final int moverProgress = reach.distAt(pos[0], pos[1]);
 		for (final Player p : game.players) {
 			if (p.getNumber() == playerNum || p.isFinished())
 				continue;
 			final int[] rivalPos = p.getPosition();
 			// Round 91: a stationary starting-grid car has no velocity
-			// half-plane, so use the track-distance heuristic for that launch
-			// only. Moving cars retain the promoted geometric rule. Equal or
-			// unavailable map distances fail closed.
+			// half-plane, so the road says who is ahead at that launch only
+			// (round 358). Moving cars retain the promoted geometric rule. A
+			// car level with it or off the map is not ahead.
 			final boolean ahead = stagedLaunch
-					? isStrictlyAheadByTrackDistance(moverProgress,
-							reach.distAt(rivalPos[0], rivalPos[1]))
+					? cellsAhead(pos[0], pos[1], rivalPos[0], rivalPos[1]) > 0
 					: ((long) rivalPos[0] - pos[0]) * vel[0]
 							+ ((long) rivalPos[1] - pos[1]) * vel[1] > 0L;
 			if (ahead)
@@ -2053,9 +2051,7 @@ final class RaceAi {
 	 *  progress. Ahead-ness keeps the same-progress +3 slack and the 15-cell
 	 *  wall exclusion used by the original Zandvoort forensic. */
 	private int countStalledRivalsAhead(final int x, final int y, final int playerNum) {
-		final int myDist = reach.distAt(x, y);
-		if (myDist == Integer.MAX_VALUE)
-			return 0;
+		final boolean finishing = finishesAtTheLine(playerNum);
 		int count = 0;
 		for (final Player p : game.players) {
 			if (p.getNumber() == playerNum || p.isFinished())
@@ -2065,9 +2061,9 @@ final class RaceAi {
 			final int dy = y - pp[1];
 			if (distanceSquared(dx, dy) > 36L)
 				continue;
-			final int oDist = reach.distAt(pp[0], pp[1]);
-			if (oDist == Integer.MAX_VALUE || Math.abs(oDist - myDist) > 15 || oDist > myDist + 3)
-				continue; // behind me, or across a wall: no compression
+			final int ahead = cellsAhead(x, y, pp[0], pp[1]);
+			if (ahead > 15 || ahead < -3 || finishing && p.getNextGate() != 0)
+				continue; // behind me, across a wall, off the map or past the flag: no compression
 			final int[] pv = p.getVelocity();
 			// v2: only genuinely STALLED rivals count as a boxing queue (the
 			// zandvoort doom queue crawled at |v| 1-2). A merely-slower but
@@ -2090,9 +2086,7 @@ final class RaceAi {
 	 *  scales with reach (a rival physically near but further along the
 	 *  corridor than I can even travel while stopping is across a wall). */
 	private int countStalledRivalsWithin(final int x, final int y, final double reachCells, final int playerNum) {
-		final int myDist = reach.distAt(x, y);
-		if (myDist == Integer.MAX_VALUE)
-			return 0;
+		final boolean finishing = finishesAtTheLine(playerNum);
 		final double reachSq = reachCells * reachCells;
 		int count = 0;
 		for (final Player p : game.players) {
@@ -2103,9 +2097,9 @@ final class RaceAi {
 			final int dy = y - pp[1];
 			if (distanceSquared(dx, dy) > reachSq)
 				continue;
-			final int oDist = reach.distAt(pp[0], pp[1]);
-			if (oDist == Integer.MAX_VALUE || myDist - oDist > reachCells + 3 || oDist > myDist + 3)
-				continue; // behind me, or across a wall: no compression
+			final int ahead = cellsAhead(x, y, pp[0], pp[1]);
+			if (ahead > reachCells + 3 || ahead < -3 || finishing && p.getNextGate() != 0)
+				continue; // behind me, across a wall, off the map or past the flag: no compression
 			final int[] pv = p.getVelocity();
 			if (speedSquared(pv[0], pv[1]) <= STALLED_RIVAL_SPEED2)
 				count++;
@@ -2779,12 +2773,6 @@ final class RaceAi {
 
 	private static int speedSquared(final int vx, final int vy) {
 		return vx * vx + vy * vy;
-	}
-
-	static boolean isStrictlyAheadByTrackDistance(final int moverDistance,
-			final int rivalDistance) {
-		return moverDistance != Integer.MAX_VALUE && rivalDistance != Integer.MAX_VALUE
-				&& rivalDistance < moverDistance;
 	}
 
 	static boolean useTrackDistanceForStagedLaunch(final int vx, final int vy,
@@ -5526,6 +5514,49 @@ final class RaceAi {
 		return n;
 	}
 
+	private RoadMap road;
+	private int[][] roadOf;
+	private java.awt.geom.Line2D[] roadGates;
+
+	/** Round 358: the road of a lap course; null where there is none to read (RoadMap.of). Made at the first question and
+	 *  again when the corridor's distance map or the gates change. */
+	private RoadMap roadMap() {
+		if (roadOf != reach.distToFinish || roadGates != game.lapGates) {
+			road = RoadMap.of(game, reach.distToFinish);
+			roadOf = reach.distToFinish;
+			roadGates = game.lapGates;
+		}
+		return road;
+	}
+
+	/** Round 358: how many cells further on the road (rx,ry) lies than (x,y), negative behind; RoadMap.UNKNOWN where one of
+	 *  them is off the map. A point-to-point course runs one way, so its distance map says it; a lap course without a road
+	 *  (RoadMap.of) has nothing better. */
+	private int cellsAhead(final int x, final int y, final int rx, final int ry) {
+		if (roadMap() != null)
+			return road.ahead(x, y, rx, ry);
+		final int mine = reach.distAt(x, y), other = reach.distAt(rx, ry);
+		return mine == Integer.MAX_VALUE || other == Integer.MAX_VALUE ? RoadMap.UNKNOWN : mine - other;
+	}
+
+	/** Round 358: is {@code p} nearer the finish than {@code q}: fewer gate events to go, or as many and further on the
+	 *  road? Without a {@code q}: is it on the map at all? */
+	private boolean nearerHome(final Player p, final Player q) {
+		final int[] at = p.getPosition();
+		if (q == null)
+			return cellsAhead(at[0], at[1], at[0], at[1]) == 0;
+		final int[] other = q.getPosition();
+		final int fewer = OptimalPotential.remainingEvents(q.getNextGate(), q.getLap(), game.totalLaps)
+				- OptimalPotential.remainingEvents(p.getNextGate(), p.getLap(), game.totalLaps);
+		final int cells = cellsAhead(other[0], other[1], at[0], at[1]);
+		return cells != RoadMap.UNKNOWN && (game.lapGates != null && fewer != 0 ? fewer > 0 : cells > 0);
+	}
+
+	/** Round 358: the mover's next crossing of the line is its finish, so nothing beyond the line concerns it. */
+	private boolean finishesAtTheLine(final int playerNum) {
+		return game.lapGates != null && lapGate == 0 && game.onFinalLap(playerNum);
+	}
+
 	/** Round 277: has the mover lapped this rival -- is it a full lap of gate
 	 *  events or more behind? Point-to-point races have no laps. */
 	private boolean lappedByMover(final Player rival, final int playerNum) {
@@ -5549,17 +5580,12 @@ final class RaceAi {
 
 	/** Round 277: decisiveRival among the rivals the mover has not lapped. */
 	private int decisivePlaceRival(final int playerNum) {
-		int best = -1, bestDist = Integer.MAX_VALUE;
+		int best = -1;
 		for (int i = 0; i < game.players.length; i++) {
 			final Player p = game.players[i];
-			if (p.getNumber() == playerNum || p.isFinished() || lappedByMover(p, playerNum))
-				continue;
-			final int[] pp = p.getPosition();
-			final int dd = reach.distAt(pp[0], pp[1]);
-			if (dd < bestDist) {
-				bestDist = dd;
+			if (p.getNumber() != playerNum && !p.isFinished() && !lappedByMover(p, playerNum)
+					&& nearerHome(p, best < 0 ? null : game.players[best]))
 				best = i;
-			}
 		}
 		return best;
 	}
@@ -5567,17 +5593,12 @@ final class RaceAi {
 	/** The decisive rival to pressure: the live rival nearest the finish (the
 	 *  one to beat; in 1v1 the sole rival). Array index, or -1 if none. */
 	private int decisiveRival(final int playerNum) {
-		int best = -1, bestDist = Integer.MAX_VALUE;
+		int best = -1;
 		for (int i = 0; i < game.players.length; i++) {
 			final Player p = game.players[i];
-			if (p.getNumber() == playerNum || p.isFinished())
-				continue;
-			final int[] pp = p.getPosition();
-			final int dd = reach.distAt(pp[0], pp[1]);
-			if (dd < bestDist) {
-				bestDist = dd;
+			if (p.getNumber() != playerNum && !p.isFinished()
+					&& nearerHome(p, best < 0 ? null : game.players[best]))
 				best = i;
-			}
 		}
 		return best;
 	}

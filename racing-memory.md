@@ -1,5 +1,114 @@
 # racing-memory.md — full working state for continuing the AI campaign
 
+## Round 358 promoted (2026-12-25): who is ahead is read on the road
+
+The go, on 2026-12-25, came from the operator, under the owner's word of the day before, "Try to answer yourself most
+questions": "round 358: yes, with one condition. Wait for the 40 fresh Spa races with each version first. If the new
+cars do not crash clearly more often there (your usual rule), land it on master and look at the live page once in a
+browser, Spa included; if they do, find out why before it lands. It corrects a real error and is not behind anywhere
+else, so a few hours do not matter." The owner can still change it.
+
+The last paragraph of round 356's entry left this open. The distance map reach.distAt floods both ways from the
+finish line, so over the first half of a lap a car further on has the larger distance: four rules that ask who is
+ahead read the road backwards there.
+
+**What enters** (promote358.py: RoadMap.java is new, RaceAi.java reads it; the browser build copies both byte for
+byte):
+
+- RoadMap. The lap is cut open at one gate, CP1 where that works, else CP2, else the line, and flooded one way from
+  either side of the cut over single steps that are legal moves. Every road cell then holds the steps driven since
+  the cut and the steps still to drive to it, and "ahead" is the difference in the count that sees the way at the two
+  cells: the cells of a count cross the road where it sees, and lie along it, many of them, where it is blind (a
+  diagonal step can cost nothing along a straight). A drawn course that single steps cannot follow round from any
+  gate has no road, and the old map answers there. Point-to-point courses run one way and keep their distance map.
+- Its four readers. The field acceleration's gain on the cars in front of it and the standing launch of both pace
+  overrides; the score's two counts of stalled cars ahead, near a landing and within its stopping distance, which on
+  the final lap end at the flag; and the decisive rival, the one a car may block when three rivals or fewer are left:
+  the one with the fewest gate events to go, and among equals the one further on.
+
+Left as they were: the width test of the field acceleration is asked on point-to-point courses only. In words it
+always was a test for all courses, but on the distance map a ring of a lap course holds two stretches of road and was
+too narrow in 2 of 330,197 road cells; with the true width it would hold almost everywhere on Interlagos, Monaco,
+Zandvoort and the Hungaroring and refuse the acceleration there. That is another rule, and nobody has measured it.
+The last-resort fallback's score and the lap survival fallback's tie still read the finish map; both act only where
+no landing has a price.
+
+**Checked against driven laps** (RoadProbe3, real laps on 72 of the 73 lap courses): of 332,126 pairs of cells that a
+car drove 4 to 40 cells apart the old map has 173,428 in the wrong order, the new one 12. Beside the car on a
+straight it is never more than 3 cells off (6,381 cells), it has no jumps, and the slowest map takes 83 ms.
+
+**What changes.** 23 one-lap races of eight cars on twelve courses were raced against twins that read the old map in
+one of the rules, in the final choice only: 13 are another race, 10 by the stalled queue, 3 by the standing launch, 1
+by the field acceleration. The decisive rival has nothing to choose there; with four cars it changed 5 of 49 races.
+The traces show what it was: on Lobe2 s1 at turn 144 five cars 5 to 13 cells in front of p8 counted as as many behind
+it; on Rand1 s1 with four cars p3 gave up its move at turn 63 to block p4, which was a cell behind it, because it
+took p4 for the leader.
+
+**Measured** as arm 412 against round 356's cars, places, new cars minus round 356's (negative is better), errors
+corrected for repeated races and, in brackets, by course; the reading rule was written before the first of these
+races (behind by more than two errors in none of the eight fields nor as a lone car):
+
+| Field | places | wins |
+|---|---|---|
+| one lap, eight cars, random starts, seeds 6-10, 415 pairs | +0.0133 ± 0.0218 [0.0189] | -4 ± 8 [9] |
+| one lap, eight cars, computed starts, seeds 6-10, 415 pairs | +0.0157 ± 0.0181 [0.0175] | 0 ± 6 [5] |
+| one lap, four cars, computed starts, seeds 21-40, 1,660 pairs | -0.0093 ± 0.0045 [0.0053] | +12 ± 11 [15] |
+| one lap, duels, computed starts, seeds 21-40, 1,660 pairs | 0 | 0 |
+| three laps, eight cars, random starts, seeds 6-10, 415 pairs | +0.0048 ± 0.0202 [0.0179] | -2 ± 7 [8] |
+| three laps, eight cars, computed starts, seeds 6-10, 415 pairs | -0.0163 ± 0.0173 [0.0175] | -2 ± 6 [4] |
+| three laps, four cars, computed starts, seeds 11-20, 830 pairs | -0.0114 ± 0.0064 [0.0061] | +4 ± 8 [6] |
+| three laps, duels, computed starts, seeds 11-20, 830 pairs | 0 | 0 |
+| one lap, one new car among three of round 356's, seeds 11-20, 830 units | -0.0045 ± 0.0031 [0.0035] | 833 against 830 |
+
+Behind by more than two errors in none of them, so by the rule the round went to the owner with these numbers. With
+four cars at one lap the corrected cars are ahead by 2.07 corrected errors, by course 1.75; one reading of nine
+beyond two is no proof of a gain. What is measured: the correction costs nothing anywhere.
+
+The fleet: seven slices, 84 of 84 courses each, 9,240 races of three laps, none unusable. 1,651 are another race than
+round 356's: no duel, 552 of the 1,680 with four cars, 1,099 of the 2,520 with eight. In 727 the cars finish in
+another order, in 104 another car wins. 193 cars crash instead of 194, 27,527 come home instead of 27,526, and those
+need 6,941,931 moves instead of 6,943,102. The largest change on one course is Spa's, 11 crashed cars instead of 3 in
+its 50 races of four and eight cars. Five of the eleven, and one of the three, are one accident to the cell: a car at
+(49,73) with v(-1,-8) takes the fastest line to (47,64), from where the maps know one way on three times running,
+(45,55), (44,47) and (44,40), and the car beside it reaches (44,40) first. Round 356's car drives into it too when it
+meets the same cars. Forty fresh races of eight cars on Spa with each version (seeds 11-30, random and computed
+starts, three laps) give 16 crashed cars against 9, +0.175 ± 0.094 a race and so under two errors: not clearly more.
+But nine of the 16 and two of the 9 are this one trap, so its cause was looked for before the landing.
+
+The trap's entrance, (49,73) with the neighbour at (46,60), comes up as often in both versions, 80 and 84 times in 60
+races each; the new cars take the fast line there 46 times, round 356's 34 times. Asked in the same state, 37 times
+in 28 of these races, the two versions answer differently six times, four times the fast line instead of the safe one
+and twice the other way round, and in all six the stalled queue inside the forecasts is the one rule that decides. In
+the traced case (computed starts, s1, turn 719) the cars in front queue at the hairpin a few cells past the line, on
+the road 5 to 18 cells ahead; the old map took them for cars 5 to 13 cells behind and counted none, the road counts
+them. With the queue seen the forecast of the neighbour sends it on to (44,38) and leaves (44,40) free; the real
+neighbour, whose own forecast looks deeper, takes (44,40), as the old reading had it by luck. So the road is right
+there and the forecast of a neighbour is not good enough for a line with a single way on; that is one for a later
+round.
+
+**The corpus.** Seven of the twelve goldens move and 11 of the 31 pins, 31 races in all; every new value has a note
+written from both rounds' logs, and a car more or less that crashes is recorded, not vetoed. Cars that used to crash
+come home in five races (Le Mans s36 and s11, Monaco s35 and s9, the Interlagos golden s10), and one is lost that
+used to come home (Hungaroring s25, p2 on its 5th move). Five decision examples were shown again by a print build and
+its twin: on Lobe2 s1 the room test refuses the same landing at the same turn; the margin acts at another turn of
+Hybrid14 s8; and the room test's allowed landing (Zandvoort s2), the plain scores (Le Mans s1) and the staged
+override with three rivals ahead (Hybrid14 s25) are new ones.
+
+**New tests.** SimulationFollowupTests.testRoadAhead holds the map and its readers on a lap course and on two drawn
+ones; round 356's AI fails it ("a stalled car just ahead is not seen as a queue"). tests/ai1_road_ahead_regression.py
+holds one real decision for each of the four rules: Lobe2 s1, Rand14 s5, Cog s17, and Rand1 s1 with four cars.
+CoreTests loses its checks of the order the old map gave.
+
+**Checks.** On the box, on the final tree: the Java suites and the page engine's build and tests pass, with
+RoadMap.java and RaceAi.java copied byte for byte; 18 complete races are equal byte for byte between the desktop
+engine and the page's; the pins, the goldens and the smoke checks pass, 38 of 38.
+
+**The review.** Two versions came before this one. The first (arm 408, arm 410 at a second look) had missed a reader,
+and an independent review of the second (arm 411) stopped its races with 12 findings, all confirmed: a drawn course
+on which the map ran out of memory at the first AI move; the width test, which had come to life as a new rule; two
+cars side by side that were told up to nine cells apart. The map was written a third time, smaller, and measured
+anew.
+
 ## Round 356 promoted (2026-12-24): the room test sees the rivals and the walls as they are, and two overrides compare plain scores
 
 The go, on 2026-12-24, came from the operator for rounds 355, 357 and 356 together: "go ahead with all three rounds.

@@ -54,12 +54,15 @@ TARGET = ("rand3", 1)
 # Round 303: re-frozen from measurement (aware forecasts, the chooser lab's aware promoted).
 # Round 305/309: re-frozen from measurement (aware plays the mover's first five forecast continuation moves; a rival's forecast crash is no win).
 # Round 336: re-frozen from measurement (gates are ordinary landings wherever the exact potential prices them).
-PROMOTED = (7, 0, [60, 61, 61, 62, 62, 62, 63])
+# Round 358: re-frozen from measurement (who is ahead is read on the road); seven finishers and no crash as before: p4 is third on its 61st (fourth on its 62nd before); p5 is fourth on its 62nd (fifth on its 62nd before); p7 is fifth on its 62nd (seventh on its 63rd before); p3 is sixth on its 63rd (third on its 61st before); p6 is seventh on its 63rd (sixth on its 62nd before); p1, p2 and p8 as before. The race parts from round 356's on move 196 (p4's 25th: S from (60,17) at v(-7,4) to (53,22) at v(-7,5) rather than E to (54,21) at v(-6,4)).
+PROMOTED = (7, 0, [60, 61, 61, 62, 62, 63, 63])
 # Round 329: re-frozen from measurement (a second rival in contact with the mover plays one of aware's three stronger forecast moves).
 # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream); a new grid and a new race, seven finishers and no crash: p1 wins on its 60th own move, p2 and p3 are second and third on their 61st, p4, p5 and p6 fourth to sixth on their 62nd and p7 seventh on its 63rd, and p8 is the car still running at the end, after 62 moves, at (141,113) at v(2,-5), a move from the line (p5 crossed from that cell at that speed, NW to (142,107), at move 489). The summary above, PROMOTED, is this race's summary as it stands.
-PROMOTED_FINISHERS = [(1, 60), (2, 61), (3, 61), (4, 62), (5, 62), (6, 62), (7, 63)]
+# Round 358: re-frozen from measurement (who is ahead is read on the road); the race of the note above PROMOTED.
+PROMOTED_FINISHERS = [(1, 60), (2, 61), (4, 61), (5, 62), (7, 62), (3, 63), (6, 63)]
 # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream); the race of the note above PROMOTED_FINISHERS: the seven finishers' own moves, and p8's 62, the car still running at the end.
-PROMOTED_ALL_MOVES = {1: 60, 2: 61, 3: 61, 4: 62, 5: 62, 6: 62, 7: 63, 8: 62}
+# Round 358: re-frozen from measurement (who is ahead is read on the road); the race of the note above PROMOTED.
+PROMOTED_ALL_MOVES = {1: 60, 2: 61, 3: 63, 4: 61, 5: 62, 6: 63, 7: 62, 8: 62}
 # Round 237: re-frozen from measurement (every car takes the two-move duel proof).
 # Round 316: re-frozen from measurement (the chooser ranks its forecasts by projected place, then time).
 # Round 328: re-frozen from measurement (aware's relevant rival plays its first three forecast moves by its full policy).
@@ -68,7 +71,8 @@ PROMOTED_ALL_MOVES = {1: 60, 2: 61, 3: 61, 4: 62, 5: 62, 6: 62, 7: 63, 8: 62}
 # Round 335: re-frozen from measurement (every rival but the relevant one plays its first two forecast moves by its full policy).
 # Round 345: re-frozen from measurement (random starts: each car's own draw from the seed's SplitMix64 stream); the race of the note above PROMOTED_FINISHERS.
 # Round 354: re-frozen from measurement (place first, time second in the pace overrides and in a lost forecast's time); the same classification on the same own moves, a different trajectory from move 392 (p8's 49th: N from (44,137) at v(7,0) to (51,136) at v(7,-1) rather than NE to (52,136) at v(8,-1)).
-PROMOTED_SHA256 = '5255819db9383d722c780a3c26d95e9cff0acfcf82cc71ed4721065c5bfddf03'
+# Round 358: re-frozen from measurement (who is ahead is read on the road); the race of the note above PROMOTED.
+PROMOTED_SHA256 = 'ec86d481275119b488875dfb5c1ed3ad4bd2f47e1a50b42ab3b4a86512e0bcd6'
 
 
 def main() -> int:
