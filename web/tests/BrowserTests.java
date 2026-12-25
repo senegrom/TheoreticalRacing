@@ -92,125 +92,38 @@ public final class BrowserTests {
         testStartingZoneDeltas();
         testOneAiMovePerStep();
         testTurnLimitByProgress();
-        testReachCachePruned();
-        testShippedTables();
+        testStoredMapsDropped();
         check(b.build().matches("[0-9a-f]{64}"), "the jar carries no engine build identity: " + b.build());
-        testExactMapBesideTheMaps();
+        testPreparationStages();
         System.out.println("BrowserTests: previews, consent, original rules, one AI move per Step, undo, duplicate drawing points, coarse loops refused, drawn checkpoints by length and placement recovery OK");
     }
 
-    /** Review, 2026-09-28: with computed starts the exact race map builds beside
-     *  the reachability maps; its stage must not mark theirs complete. */
-    private static void testExactMapBesideTheMaps() {
+    /** The checklist of a lap race with computed starts, in the order the daemon works it off. */
+    private static void testPreparationStages() {
         tr.browser.Progress.geometry();
         tr.browser.Progress.plan(true, true, true);
-        tr.browser.Progress.begin("Scanning finish approaches", 4);
-        tr.browser.Progress.begin("Exact full-race map", 9);
-        check(tr.browser.Progress.stage() == 4, "the exact map jumped the checklist to " + tr.browser.Progress.stage());
-        tr.browser.Progress.begin("Resolving lap checkpoints", 6);
-        tr.browser.Progress.begin("Lap safety", 7);
-        tr.browser.Progress.begin("Computing braking maps", 5);
-        check(tr.browser.Progress.stage() == 8, "the lap-driving sweeps did not show as stage 8");
-        // Review, 2026-09-29: the daemon shows the stage where it waits on the map.
-        tr.browser.Progress.exactMap();
-        check(tr.browser.Progress.stage() == 9, "the exact map did not follow the lap maps");
+        final int[] seen = new int[7];
+        tr.browser.Progress.begin("Listing the moves of every road cell", 3); seen[0] = tr.browser.Progress.stage();
+        tr.browser.Progress.begin("Scanning finish approaches", 4); seen[1] = tr.browser.Progress.stage();
+        tr.browser.Progress.begin("Resolving lap checkpoints", 6); seen[2] = tr.browser.Progress.stage();
+        tr.browser.Progress.begin("Lap safety", 7); seen[3] = tr.browser.Progress.stage();
+        tr.browser.Progress.begin("Computing braking maps", 5); seen[4] = tr.browser.Progress.stage(); // again, over the lap maps
+        tr.browser.Progress.exactMap(); seen[5] = tr.browser.Progress.stage();
+        tr.browser.Progress.alternatives(); seen[6] = tr.browser.Progress.stage();
+        check(Arrays.equals(seen, new int[]{3, 4, 6, 7, 8, 9, 10}), "the preparation's checklist is out of order: " + Arrays.toString(seen));
     }
 
-    /** Round 357: a shipped table holds this engine's own verdicts; a race without a
-     *  saved table takes it, and takes no damaged one. */
-    private static void testShippedTables() throws Exception {
-        final java.nio.file.Path out = java.nio.file.Files.createTempDirectory("tables");
-        BrowserBridge.main(new String[]{"tables", out.toString(), "zigzag"}); // no other test here races it
-        final java.nio.file.Path shipped;
-        try (java.util.stream.Stream<java.nio.file.Path> files = java.nio.file.Files.list(out)) {
-            shipped = files.reduce((a, b) -> { throw new AssertionError("more than one table for one course"); }).orElseThrow();
-        }
-        final byte[] whole;
-        try (java.io.InputStream in = new java.util.zip.GZIPInputStream(java.nio.file.Files.newInputStream(shipped))) { whole = in.readAllBytes(); }
-        final BrowserBridge b = new BrowserBridge();
-        b.create("zigzag", "nPlayers=1\nplayer1Kind=HUMAN\nlaps=1\n", "1");
-        final RaceGame g = (RaceGame) get(b, "game");
-        b.awaitReady();
-        final int width = g.gameCols + 1, height = g.gameRows + 1, span = 2 * RaceGame.AI_MAX_SPEED + 1;
-        final java.util.function.Function<String, byte[]> before = RaceGame.DenseEdgeLegalCache.shippedTables;
-        try {
-            final String[] asked = {null};
-            RaceGame.DenseEdgeLegalCache.shippedTables = name -> { asked[0] = name; return whole; };
-            final RaceGame.DenseEdgeLegalCache table = RaceGame.DenseEdgeLegalCache.shared(
-                    out.resolve("first-visit").toString(), width, height, RaceGame.DENSE_EDGE_MAX_ENTRIES, 0L);
-            check("first-visit.edges".equals(asked[0]), "a race without a saved table did not ask for the shipped one");
-            // The way the page takes: the folder of the tr.tables property, one compressed file a course.
-            System.setProperty("tr.tables", out.toString());
-            new BrowserBridge().create("zigzag", "nPlayers=1\nplayer1Kind=HUMAN\nlaps=1\n", "1");
-            final String file = shipped.getFileName().toString();
-            check(Arrays.equals(whole, RaceGame.DenseEdgeLegalCache.shippedTables.apply(file.substring(0, file.length() - ".gz".length())))
-                    && RaceGame.DenseEdgeLegalCache.shippedTables.apply("no-such-course.edges") == null, "the page's folder of tables is not read");
-            int known = 0;
-            for (int i = 0; i < table.entries; i++) {
-                final int verdict = table.get(i);
-                if (verdict == RaceGame.DenseEdgeLegalCache.UNKNOWN) continue;
-                known++;
-                final int dy = i % span - RaceGame.AI_MAX_SPEED, dx = i / span % span - RaceGame.AI_MAX_SPEED;
-                final int cell = i / (span * span), x = cell / height, y = cell % height;
-                check(g.isMoveLegalGeometry(x, y, x + dx, y + dy) == (verdict == RaceGame.DenseEdgeLegalCache.LEGAL),
-                        "a shipped verdict is not the referee's: " + x + "," + y + " by " + dx + "," + dy);
-            }
-            check(known > 10_000, "the shipped table is nearly empty: " + known);
-            final byte[] damaged = whole.clone();
-            damaged[whole.length / 2] ^= 1;
-            for (final byte[] unusable : new byte[][]{damaged, Arrays.copyOf(whole, whole.length - 4), null}) {
-                RaceGame.DenseEdgeLegalCache.shippedTables = name -> unusable;
-                check(Arrays.stream(RaceGame.DenseEdgeLegalCache.shared(out.resolve("damaged").toString(), width, height,
-                        RaceGame.DENSE_EDGE_MAX_ENTRIES, 0L).states).allMatch(word -> word == 0), "an unusable table was taken");
-            }
-        } finally {
-            System.clearProperty("tr.tables");
-            RaceGame.DenseEdgeLegalCache.shippedTables = before;
-            java.nio.file.Files.deleteIfExists(shipped);
-            java.nio.file.Files.deleteIfExists(out);
-        }
-    }
-
-    /** Review, 2026-09-28: the browser's map caches never shrank. Pruning keeps
-     *  this race's maps and the newest others within the budget, drops stale
-     *  temporary files and the retired generation's files. Since 2026-09-29 a
-     *  course's files go together, ranked by the newest, this race's are marked
-     *  used, and the old .derived format goes. */
-    private static void testReachCachePruned() throws Exception {
-        final java.nio.file.Path root = java.nio.file.Files.createTempDirectory("prune");
-        final java.nio.file.Path live = java.nio.file.Files.createDirectory(root.resolve("maps-v2"));
-        final long now = 10_000_000_000L;
-        final java.util.function.BiConsumer<String, Long> file = (name, age) -> {
-            try {
-                final java.nio.file.Path p = live.resolve(name);
-                java.nio.file.Files.write(p, new byte[100]);
-                java.nio.file.Files.setLastModifiedTime(p, java.nio.file.attribute.FileTime.fromMillis(now - age));
-            } catch (final java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
-        };
-        java.nio.file.Files.write(root.resolve("reach-retired.bin"), new byte[100]);
-        file.accept("reach-current.bin", 9_000_000L);          // oldest, but this race's
-        file.accept("reach-current.bin.derived2", 9_000_000L);
-        file.accept("reach-current.bin.derived", 9_000_000L);  // the retired format
-        file.accept("reach-new.bin", 1_000L);
-        file.accept("reach-mid.bin", 5_000L);
-        file.accept("reach-mid.bin.edges", 9_500_000L);        // one course: kept with its .bin
-        file.accept("reach-old.bin", 8_000L);
-        file.accept("reach-old.bin.derived2", 2_000L);         // ranks by its newest file...
-        file.accept(".reach-new.bin.tmp.1.tmp", 7_200_000L);   // abandoned two hours ago
-        file.accept(".reach-mid.bin.tmp.2.tmp", 60_000L);      // perhaps still being written
-        BrowserBridge.pruneReachCache(live, live.resolve("reach-current.bin").toString(), 600, now);
-        final java.util.Set<String> left = new java.util.TreeSet<>();
-        try (java.util.stream.Stream<java.nio.file.Path> s = java.nio.file.Files.list(live)) {
-            s.forEach(p -> left.add(p.getFileName().toString()));
-        }
-        // ...so the old course (newest 2 s) outranks the mid one (5 s): 200 + 100 +
-        // 200 bytes fit 600, the mid course's 200 more do not.
-        check(left.equals(new java.util.TreeSet<>(java.util.List.of("reach-current.bin", "reach-current.bin.derived2",
-                "reach-new.bin", "reach-old.bin", "reach-old.bin.derived2", ".reach-mid.bin.tmp.2.tmp"))),
-                "pruned cache holds " + left);
-        check(!java.nio.file.Files.exists(root.resolve("reach-retired.bin")), "a retired generation's file survived");
-        check(java.nio.file.Files.getLastModifiedTime(live.resolve("reach-current.bin")).toMillis() == now,
-                "this race's maps were not marked as used");
+    /** Round 359: the maps an earlier version stored in the visitor's browser go, folders and all. */
+    private static void testStoredMapsDropped() throws Exception {
+        final java.nio.file.Path home = java.nio.file.Files.createTempDirectory("stored"), root = home.resolve(".theoreticRacing");
+        final java.nio.file.Path live = java.nio.file.Files.createDirectories(root.resolve("reach_cache").resolve("maps-v2"));
+        for (final String name : new String[]{"reach-a-lap15.bin", "reach-a-lap15.bin.derived2", "reach-a-lap15.bin.edges", ".reach-b.bin.tmp.1.tmp"})
+            java.nio.file.Files.write(live.resolve(name), new byte[100]);
+        java.nio.file.Files.write(home.resolve("last_game.log"), new byte[1]);
+        BrowserBridge.dropStoredMaps(root);
+        check(!java.nio.file.Files.exists(root), "stored maps of an earlier version were kept");
+        check(java.nio.file.Files.exists(home.resolve("last_game.log")), "more than the stored maps went");
+        BrowserBridge.dropStoredMaps(root); // nothing there: nothing to do
     }
 
     /** The owner's drawn-track rule (2026-09-27): a closed loop drawn with too

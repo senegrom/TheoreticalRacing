@@ -1,24 +1,19 @@
 package tr.logic;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
-import java.util.BitSet;
-import java.util.zip.CheckedInputStream;
-import java.util.zip.CheckedOutputStream;
-import java.util.zip.CRC32;
+import java.util.function.IntPredicate;
 
 /**
  * Track reachability solver extracted from {@link RaceGame}: the reverse-BFS
  * turnsToFinish map, the roomy and shed precompute, the
  * distance-to-finish map, and their async lifecycle. Reads its host's geometry
- * predicates (finish crossing, edge legality, track area) through a back-ref;
- * the AI reads the resulting arrays directly.
+ * predicates (finish crossing, edge legality, track area) through a back-ref.
+ * Since round 359 a map holds the states of the course's places only, and
+ * nothing is kept on disk: building them takes no longer than loading did.
  */
 final class Reachability {
 	private static final Direction[] DIRECTIONS = Direction.values();
@@ -144,27 +139,34 @@ final class Reachability {
 		distanceMemoInts = 0;
 	}
 
-	BitSet	aliveStates;
-	int[]	turnsArr;
+	/** Round 359: the course's places and the legal moves of each. The maps below count their states by place: a state is
+	 *  a place and a velocity (aliveIdx). Cells that are no place share place 0, where nothing is alive. Sets of states
+	 *  are kept as rows of 25 bits like the moves: row vx + 12 of the place, bit vy + 12. */
+	volatile RoadMoves road;
+	private final Object roadLock = new Object();
+	/** The states from which the race goes on (computeGateMaps narrows them in a lap race). */
+	int[]	aliveStates;
+	/** Every alive state with at least two legal alive continuations (a legal
+	 *  forward crossing counts): RaceAi's isRoomy. Non-alive states stay unset. */
+	int[]	roomy0;
+	/** Per place, in rows like its legal moves: the legal moves whose landing is alive. */
+	int[]	openMoves;
+	/** The fewest turns to the finish per state; 0 where it cannot be reached. */
+	short[]	turnsArr;
 	/** Multi-lap: per-gate maps -- [0] to a shedable forward S/F crossing,
-	 *  [1]/[2] to a direction-free alive touch of CP1/CP2 (null at laps==1). */
+	 *  [1]/[2] to a direction-free alive touch of CP1/CP2 (null at laps==1); 0 where the gate cannot be reached. */
 	short[][]	gateTurns;
-	/** In a gate map: the gate cannot be reached. The turns are shorts, half the memory. */
-	private static final short FAR = Short.MAX_VALUE;
 	/** Round 210: per gate, the states with a 1-FAULT-TOLERANT path to it --
 	 *  a second-arrival BFS where a state joins only once TWO distinct
 	 *  successors are in (each valid gate passage counts as one). A state
 	 *  outside the set is a NEEDLE: its continuation is a single thread that
 	 *  one rival body turns into a wall. */
-	BitSet[]	robustReach;
+	int[][]	robustReach;
 	/** Round 208 diagnostics: gate-0 seeding had to fall back to plain seeds. */
 	boolean robustSeedFallback;
 	/** Round 209 diagnostics: finish-closure alive states dropped as phantom. */
 	int phantomAlive;
 	int		aliveW, aliveH, aliveVMAX, aliveSpan;
-	/** Every alive state with at least two legal alive continuations (a legal
-	 *  forward crossing counts): RaceAi's isRoomy. Non-alive states stay unset. */
-	BitSet	roomy0;
 	/** Minimum |v|^2 reachable in <= 2 braking moves (legal edges, alive
 	 *  landings), unsigned bytes clamped to 255: shedableLanding in O(1). The
 	 *  depth-1 roomy map, its roomy-landing shed variant and the certified-speed
@@ -172,34 +174,44 @@ final class Reachability {
 	 *  memo copies and cache bytes (review, 2026-09-28). */
 	byte[]	minShed2;
 
+	/** The course's places and moves, built at the first question: the preparation asks before anything else. */
+	RoadMoves roadMoves() {
+		synchronized (roadLock) {
+			if (road == null || !road.describes(game))
+				road = RoadMoves.of(game);
+			return road;
+		}
+	}
+
+	/** The index of a state on the board with a velocity in the AI's range. States of cells that are no place share
+	 *  theirs. */
 	int aliveIdx(final int x, final int y, final int vx, final int vy) {
-		return ((x * aliveH + y) * aliveSpan + (vx + aliveVMAX)) * aliveSpan + (vy + aliveVMAX);
+		return road.state(x, y, vx, vy);
 	}
 
 	boolean velocityOutOfRange(final int vx, final int vy) {
 		return vx < -aliveVMAX || vx > aliveVMAX || vy < -aliveVMAX || vy > aliveVMAX;
 	}
 
+	/** Is this a state the maps can hold: on the board, with a velocity in the AI's range? */
+	private boolean mapped(final int x, final int y, final int vx, final int vy) {
+		return x >= 0 && y >= 0 && x < aliveW && y < aliveH && !velocityOutOfRange(vx, vy);
+	}
+
 	/** True iff (x,y,vx,vy) can reach the finish via some legal sequence of moves. */
 	boolean isAlive(final int x, final int y, final int vx, final int vy) {
 		if (aliveStates == null)
 			return true; // not yet computed — be permissive
-		if (velocityOutOfRange(vx, vy))
-			return false;
-		if (x < 0 || y < 0 || x >= aliveW || y >= aliveH)
-			return false;
-		return aliveStates.get(aliveIdx(x, y, vx, vy));
+		return mapped(x, y, vx, vy) && RoadMoves.has(aliveStates, aliveIdx(x, y, vx, vy));
 	}
 
 	/** Minimum number of turns from (x,y,vx,vy) to crossing the finish, or MAX_VALUE if unreachable. */
 	int turnsToFinish(final int x, final int y, final int vx, final int vy) {
-		if (turnsArr == null)
-			return Integer.MAX_VALUE;
-		if (velocityOutOfRange(vx, vy))
-			return Integer.MAX_VALUE;
-		if (x < 0 || y < 0 || x >= aliveW || y >= aliveH)
-			return Integer.MAX_VALUE;
-		return turnsArr[aliveIdx(x, y, vx, vy)];
+		return turnsArr == null || !mapped(x, y, vx, vy) ? Integer.MAX_VALUE : turns(turnsArr[aliveIdx(x, y, vx, vy)]);
+	}
+
+	private static int turns(final short held) {
+		return held == 0 ? Integer.MAX_VALUE : held;
 	}
 
 	/** Cell within reach of a gate segment (seed prefilter for lap maps --
@@ -216,11 +228,7 @@ final class Reachability {
 	int turnsToGate(final int gate, final int x, final int y, final int vx, final int vy) {
 		if (gateTurns == null || gateTurns[gate] == null)
 			return turnsToFinish(x, y, vx, vy);
-		if (x < 0 || y < 0 || x >= aliveW || y >= aliveH
-				|| vx < -aliveVMAX || vx > aliveVMAX || vy < -aliveVMAX || vy > aliveVMAX)
-			return Integer.MAX_VALUE;
-		final short turns = gateTurns[gate][aliveIdx(x, y, vx, vy)];
-		return turns == FAR ? Integer.MAX_VALUE : turns;
+		return mapped(x, y, vx, vy) ? turns(gateTurns[gate][aliveIdx(x, y, vx, vy)]) : Integer.MAX_VALUE;
 	}
 
 	/** Round 211: 1-fault-tolerant membership for the given gate -- the
@@ -228,278 +236,98 @@ final class Reachability {
 	boolean isRobust(final int gate, final int x, final int y, final int vx, final int vy) {
 		if (robustReach == null || robustReach[gate] == null)
 			return true;
-		if (x < 0 || y < 0 || x >= aliveW || y >= aliveH
-				|| vx < -aliveVMAX || vx > aliveVMAX || vy < -aliveVMAX || vy > aliveVMAX)
-			return false;
-		return robustReach[gate].get(aliveIdx(x, y, vx, vy));
-	}
-
-	/** Round 208: a crossing landing is ROBUST when at least two of its
-	 *  successors are legal-edge, alive, and continue the lap on the next
-	 *  gate map (alive alone before the product fixpoint has a next map). */
-	private boolean robustLanding(final int nx, final int ny, final int nvx, final int nvy,
-			final short[] nextMap) {
-		int n = 0;
-		for (final Direction d : DIRECTIONS) {
-			final int svx = nvx + d.dx, svy = nvy + d.dy;
-			if (velocityOutOfRange(svx, svy))
-				continue;
-			final int sx = nx + svx, sy = ny + svy;
-			if (sx < 0 || sy < 0 || sx >= aliveW || sy >= aliveH)
-				continue;
-			final int sidx = aliveIdx(sx, sy, svx, svy);
-			if (!aliveStates.get(sidx))
-				continue;
-			if (nextMap != null && nextMap[sidx] == FAR)
-				continue;
-			if (!game.isMoveLegalGeometryCached(nx, ny, sx, sy))
-				continue;
-			if (++n >= 2)
-				return true;
-		}
-		return false;
-	}
-
-	/** Round 210: {@link #robustLanding} against a robust reach SET. */
-	private boolean robustLandingIn(final int nx, final int ny, final int nvx, final int nvy,
-			final BitSet next) {
-		int n = 0;
-		for (final Direction d : DIRECTIONS) {
-			final int svx = nvx + d.dx, svy = nvy + d.dy;
-			if (velocityOutOfRange(svx, svy))
-				continue;
-			final int sx = nx + svx, sy = ny + svy;
-			if (sx < 0 || sy < 0 || sx >= aliveW || sy >= aliveH)
-				continue;
-			final int sidx = aliveIdx(sx, sy, svx, svy);
-			if (!aliveStates.get(sidx))
-				continue;
-			if (next != null && !next.get(sidx))
-				continue;
-			if (!game.isMoveLegalGeometryCached(nx, ny, sx, sy))
-				continue;
-			if (++n >= 2)
-				return true;
-		}
-		return false;
+		return mapped(x, y, vx, vy) && RoadMoves.has(robustReach[gate], aliveIdx(x, y, vx, vy));
 	}
 
 	/** Multi-lap: the landing beyond the line is alive and brakes to
 	 *  speed <= 6 within two moves (minShed2 O(1) lookup). */
 	boolean shedableLanding(final int nx, final int ny, final int nvx, final int nvy) {
-		if (nx < 0 || ny < 0 || nx >= aliveW || ny >= aliveH
-				|| nvx < -aliveVMAX || nvx > aliveVMAX || nvy < -aliveVMAX || nvy > aliveVMAX
-				|| minShed2 == null)
+		if (minShed2 == null || !mapped(nx, ny, nvx, nvy))
 			return false;
-		final int idx = aliveIdx(nx, ny, nvx, nvy);
-		return aliveStates.get(idx) && (minShed2[idx] & 0xFF) <= 36;
+		final int state = aliveIdx(nx, ny, nvx, nvy);
+		return RoadMoves.has(aliveStates, state) && (minShed2[state] & 0xFF) <= SHED_SPEED2;
 	}
 
-	/** Multi-lap: one BFS per gate over the same move graph. Gate 0 seeds
-	 *  at shedable forward S/F crossings; checkpoint gates seed at any-
-	 *  direction touches with an alive landing (touching at speed is fine).
-	 *  Requires the finish map and minShed2 to be ready. */
-	void computeGateMaps(final java.awt.geom.Line2D[] gates) {
-		// A memo hit brings the finish map but not these: refuse clearly rather
-		// than run out of memory half-way through the fixpoint.
-		final long lapBytes = (long) turnsArr.length * LAP_MAP_BYTES_PER_STATE;
-		final long lapAvailable = availablePreparationMemory(lapBytes);
-		if (lapBytes > lapAvailable * 3 / 4)
-			throw new IllegalStateException("Lap checkpoint maps need roughly " + (lapBytes >> 20)
-					+ " MiB but the JVM has only " + (lapAvailable >> 20) + " MiB available");
-		// Product coherence across the lap cycle: a gate passage only counts
-		// as progress if its landing can continue to the NEXT gate -- on
-		// lobe-class geometry the finish map's alive can ride a shortcut
-		// crossing that skips CP1, luring cars into multi-lap dead ends.
-		// Build 2 -> 1 -> 0, each seed requiring the next map finite at the
-		// landing; iterate to a fixpoint to close the cycle (2 needs 0).
-		// A map follows from its seeds alone, and the seeds from the passages the
-		// next gate's map admits: a pass that admits what the last one did keeps
-		// its map. The passages themselves do not change between the passes.
-		gatePassages = new int[3][];
-		for (int gate = 0; gate < 3; gate++)
-			gatePassages[gate] = scanGatePassages(gate, gates[gate]);
-		admittedPassages = new int[3][];
-		gateTurns = new short[3][];
-		GateFixedPoint.converge(gateTurns,
-				(gate, next) -> computeGateMap(gate, gates[gate], next), Arrays::equals, 128);
-		// Round 210: the robust reach sets, same product cycle, second-arrival
-		// BFS. A robust seed's landing must be in the NEXT gate's robust set,
-		// so the whole lap cycle is 1-fault-tolerant.
-		robustReach = new BitSet[3];
-		admittedPassages = new int[3][];
-		{
-			final byte[] arrivals = new byte[turnsArr.length];
-			GateFixedPoint.converge(robustReach,
-					(gate, next) -> computeRobustReach(gate, gates[gate], next, arrivals),
-					BitSet::equals, 128);
+	private static final int SHED_SPEED2 = 36;
+
+	// --- The searches ----------------------------------------------------
+	// Every map is a search backwards from the moves that end it. A move is told
+	// by the place it starts from and its velocity, as the state index of the
+	// two: that is also its bit among the place's moves. The state it leads to
+	// has the same velocity at the landing; the states that can make it next
+	// stand on its place with a velocity within one of the move's on each axis,
+	// three rows of three bits.
+
+	/** The states of a search in the order it finds them. */
+	private static final class Found {
+		private int[] states = new int[1 << 12];
+		private int count;
+
+		void add(final int state) {
+			if (count == states.length)
+				states = Arrays.copyOf(states, 2 * count);
+			states[count++] = state;
 		}
-		gatePassages = null;
-		admittedPassages = null;
-		// Round 209: coherent alive. The finish BFS seeds from every forward
-		// crossing as a terminal (laps=1 semantics: the final crossing
-		// finishes even into a wall). A non-final crossing must land legally
-		// and continue, so states whose only continuation is such a crossing
-		// are PHANTOM-alive: the run-up to an S/F placed at a corner looks
-		// survivable at any speed, and the rollouts certify hot arrivals
-		// that die two moves past the line (hybrid12 (143,35), rand19
-		// (143,9): braking 9,8,7,6,5 into the wall behind the line). Alive
-		// := finite on any product-coherent gate map (a state that can
-		// reach one coherent gate reaches them all); the successor mask and
-		// the roomy and shed sweeps are re-derived over it. The final
-		// lap's terminal crossing stays a precedence, not a map. laps=1 is
-		// untouched (no gate maps there).
-		final BitSet coherent = new BitSet(turnsArr.length);
-		for (int g = 0; g < 3; g++) {
-			final short[] m = gateTurns[g];
-			for (int i = 0; i < m.length; i++)
-				if (m[i] != FAR)
-					coherent.set(i);
-		}
-		phantomAlive = aliveStates.cardinality() - coherent.cardinality();
-		aliveStates = coherent;
-		game.checkPreparation();
-		derivePrecomputes(buildLegalAliveMask(turnsArr.length));
-		if (game.autoMode)
-			for (int g = 0; g < 3; g++) {
-				int finite = 0;
-				for (final short v : gateTurns[g])
-					if (v != FAR)
-						finite++;
-				System.out.println("[laps] gate " + g + " map finite=" + finite
-						+ " robust=" + robustReach[g].cardinality()
-						+ (g == 0 ? (robustSeedFallback ? " seeds=plain-fallback" : " seeds=robust")
-								+ " coherent alive=" + aliveStates.cardinality() + " phantom=" + phantomAlive : ""));
-			}
 	}
 
-	/** While the lap maps are built: each gate's passages (the landing states of
-	 *  the legal moves through it, in scan order) and those the last pass admitted. */
-	private int[][] gatePassages, admittedPassages;
-
-	private int[] scanGatePassages(final int gate, final java.awt.geom.Line2D line) {
-		int[] found = new int[1024];
-		int count = 0;
-		for (int x = 0; x < aliveW; x++) {
-			game.checkPreparation(); // per column: the seed scans ran unpolled
-			for (int y = 0; y < aliveH; y++) {
-				if (!cellNearSegment(line, x, y, 2 * aliveVMAX + 5)) continue;
-				// One geometric edge per landing velocity; distribute to predecessors.
-				for (int nvx = -aliveVMAX; nvx <= aliveVMAX; nvx++) {
-					for (int nvy = -aliveVMAX; nvy <= aliveVMAX; nvy++) {
-						final int nx = x + nvx, ny = y + nvy;
-						final boolean hits = (gate == 0
-								? game.crossesFinish(x, y, nx, ny)
-										&& game.finishRunUpLegal(x, y, nx, ny)
-										&& shedableLanding(nx, ny, nvx, nvy)
-								: java.awt.geom.Line2D.linesIntersect(line.getX1(), line.getY1(),
-										line.getX2(), line.getY2(), x, y, nx, ny)
-										&& nx >= 0 && ny >= 0 && nx < aliveW && ny < aliveH
-										&& aliveStates.get(aliveIdx(nx, ny, nvx, nvy)))
-								&& game.isMoveLegalGeometryCached(x, y, nx, ny);
-						if (!hits) continue;
-						if (count == found.length) found = Arrays.copyOf(found, 2 * count);
-						found[count++] = aliveIdx(nx, ny, nvx, nvy);
-					}
-				}
-			}
-		}
-		return Arrays.copyOf(found, count);
+	/** The move that led to a state, or 0: none did, or none of the {@code moves}. */
+	private int moveInto(final int state, final int[] moves) {
+		final int from = road.cameFrom(state);
+		final int move = from * RoadMoves.STATES + state % RoadMoves.STATES;
+		return from != 0 && RoadMoves.has(moves, move) ? move : 0;
 	}
 
-	private static int[] admit(final int[] passages, final java.util.function.IntPredicate admits) {
-		return Arrays.stream(passages).filter(admits).toArray();
+	private int landingOf(final int move) {
+		return road.landing(move / RoadMoves.STATES, move % RoadMoves.STATES / RoadMoves.SPAN, move % RoadMoves.SPAN);
 	}
 
-	private boolean robustLanding(final int landing, final short[] nextMap) {
-		final int cell = landing / (aliveSpan * aliveSpan);
-		return robustLanding(cell / aliveH, cell % aliveH, landing / aliveSpan % aliveSpan - aliveVMAX,
-				landing % aliveSpan - aliveVMAX, nextMap);
+	private static int firstRow(final int row) {
+		return row % RoadMoves.SPAN == 0 ? row : row - 1;
 	}
 
-	private boolean robustLandingIn(final int landing, final BitSet next) {
-		final int cell = landing / (aliveSpan * aliveSpan);
-		return robustLandingIn(cell / aliveH, cell % aliveH, landing / aliveSpan % aliveSpan - aliveVMAX,
-				landing % aliveSpan - aliveVMAX, next);
+	private static int lastRow(final int row) {
+		return row % RoadMoves.SPAN == RoadMoves.SPAN - 1 ? row : row + 1;
 	}
 
-	private short[] computeGateMap(final int gate, final java.awt.geom.Line2D line,
-			final short[] nextMap) {
-		// Round 208 robust seeds: a gate-0 crossing is certified only if its
-		// landing has >= 2 legal-alive successors that continue the lap. A
-		// single-thread crossing is a needle -- the whole train arrives hot
-		// onto one lane, the leader's cell is the follower's only finite
-		// successor, and the fallback substitutes a dead cell (rand2: every
-		// death one deterministic chain from a vy=-6 crossing). Gate 0 seeds
-		// robustly; if it has no robust seed at all, it falls back to
-		// the plain law so no track loses its laps.
-		final java.util.function.IntPredicate finiteNext = landing ->
-				nextMap == null || nextMap[landing] != FAR;
-		int[] admitted = admit(gatePassages[gate], gate != 0 ? finiteNext
-				: landing -> finiteNext.test(landing) && robustLanding(landing, nextMap));
-		if (gate == 0 && admitted.length == 0) {
-			robustSeedFallback = true;
-			admitted = admit(gatePassages[gate], finiteNext);
-		}
-		if (gateTurns[gate] != null && Arrays.equals(admitted, admittedPassages[gate]))
-			return gateTurns[gate];
-		admittedPassages[gate] = admitted;
-		final int total = turnsArr.length;
-		final short[] map = new short[total];
-		Arrays.fill(map, FAR);
-		final BitSet seen = new BitSet(total);
-		final IntQueue queue = new IntQueue();
-		// One geometric edge per landing velocity; distribute to predecessors.
-		for (final int landing : admitted) {
-			final int nvy = landing % aliveSpan - aliveVMAX;
-			final int nvx = landing / aliveSpan % aliveSpan - aliveVMAX;
-			final int cell = landing / (aliveSpan * aliveSpan);
-			final int x = cell / aliveH - nvx, y = cell % aliveH - nvy;
-			for (final Direction d : DIRECTIONS) {
-				final int vx = nvx - d.dx, vy = nvy - d.dy;
-				if (velocityOutOfRange(vx, vy)) continue;
-				final int idx = aliveIdx(x, y, vx, vy);
-				if (!seen.get(idx)) {
-					seen.set(idx); map[idx] = 1; queue.add(idx);
-				}
-			}
-		}
+	/** The bits within one of the given one. */
+	private static int around(final int bit) {
+		return 7 << bit >>> 1 & RoadMoves.ROW;
+	}
 
-		int polls = 0;
-		while (!queue.isEmpty()) {
-			if ((++polls & RaceGame.PREPARATION_POLL_MASK) == 0)
+	/** The fewest turns from every state to the end of one of the {@code last} moves, over {@code moves}.
+	 *  @param reached gets the states that have a number
+	 *  @param open null, or gets the moves whose landing has one */
+	private short[] search(final int[] last, final int[] moves, final int[] reached, final int[] open) {
+		final short[] turns = new short[road.count * RoadMoves.STATES];
+		final Found found = new Found();
+		for (final int move : last)
+			arrive(move, 1, turns, reached, found);
+		for (int i = 0; i < found.count; i++) {
+			if ((i & RaceGame.PREPARATION_POLL_MASK) == 0)
 				game.checkPreparation();
-			int rest = queue.remove();
-			final int curIdx = rest;
-			final int vyp = rest % aliveSpan - aliveVMAX;
-			rest /= aliveSpan;
-			final int vxp = rest % aliveSpan - aliveVMAX;
-			rest /= aliveSpan;
-			final int yp = rest % aliveH;
-			final int xp = rest / aliveH;
-			final int turns = map[curIdx];
-			if (turns + 1 >= FAR)
-				throw new IllegalStateException("A lap map reaches " + turns + " turns, more than it can hold");
-			final int x = xp - vxp;
-			final int y = yp - vyp;
-			if (x < 0 || y < 0 || x >= aliveW || y >= aliveH)
+			final int state = found.states[i], move = moveInto(state, moves);
+			if (move == 0)
 				continue;
-			if (!game.isMoveLegalGeometryCached(x, y, xp, yp))
-				continue;
-			for (final Direction d : DIRECTIONS) {
-				final int vx = vxp - d.dx;
-				final int vy = vyp - d.dy;
-				if (velocityOutOfRange(vx, vy))
-					continue;
-				final int idx = aliveIdx(x, y, vx, vy);
-				if (!seen.get(idx)) {
-					seen.set(idx);
-					map[idx] = (short) (turns + 1);
-					queue.add(idx);
-				}
+			if (open != null)
+				open[move / RoadMoves.SPAN] |= 1 << move % RoadMoves.SPAN;
+			arrive(move, turns[state] + 1, turns, reached, found);
+		}
+		return turns;
+	}
+
+	private static void arrive(final int move, final int count, final short[] turns, final int[] reached, final Found found) {
+		if (count > Short.MAX_VALUE)
+			throw new IllegalStateException("A map reaches " + count + " turns, more than it can hold");
+		final int row = move / RoadMoves.SPAN, bits = around(move % RoadMoves.SPAN);
+		for (int r = firstRow(row); r <= lastRow(row); r++) {
+			int fresh = bits & ~reached[r];
+			reached[r] |= fresh;
+			for (; fresh != 0; fresh &= fresh - 1) {
+				final int state = r * RoadMoves.SPAN + Integer.numberOfTrailingZeros(fresh);
+				turns[state] = (short) count;
+				found.add(state);
 			}
 		}
-		return map;
 	}
 
 	/** Round 210: second-arrival gate reach. A state joins when its SECOND
@@ -518,80 +346,188 @@ final class Reachability {
 	 *  against 28 faster on 712 races. The rule stands, and is deliberate: the
 	 *  landing's fault tolerance carries across the line, and the crossing
 	 *  move itself is the one edge no rival lane closes. Do not "fix" it. */
-	private BitSet computeRobustReach(final int gate, final java.awt.geom.Line2D line,
-			final BitSet nextRobust, final byte[] arrivals) {
-		final int[] admitted = admit(gatePassages[gate], landing ->
-				(nextRobust == null || nextRobust.get(landing))
-						&& (gate != 0 || robustLandingIn(landing, nextRobust)));
-		if (robustReach[gate] != null && Arrays.equals(admitted, admittedPassages[gate]))
-			return robustReach[gate];
-		admittedPassages[gate] = admitted;
-		final int total = turnsArr.length;
-		Arrays.fill(arrivals, (byte) 0);
-		final IntQueue queue = new IntQueue();
-		// One geometric edge per landing velocity; distribute to predecessors.
-		for (final int landing : admitted) {
-			final int nvy = landing % aliveSpan - aliveVMAX;
-			final int nvx = landing / aliveSpan % aliveSpan - aliveVMAX;
-			final int cell = landing / (aliveSpan * aliveSpan);
-			final int x = cell / aliveH - nvx, y = cell % aliveH - nvy;
-			for (final Direction d : DIRECTIONS) {
-				final int vx = nvx - d.dx, vy = nvy - d.dy;
-				if (velocityOutOfRange(vx, vy)) continue;
-				final int idx = aliveIdx(x, y, vx, vy);
-				if (arrivals[idx] < 2 && ++arrivals[idx] == 2) {
-					queue.add(idx);
-				}
-			}
-		}
-
-		int polls = 0;
-		while (!queue.isEmpty()) {
-			if ((++polls & RaceGame.PREPARATION_POLL_MASK) == 0)
+	private int[] searchTwice(final int[] last) {
+		final int[] once = new int[road.legal.length], twice = new int[road.legal.length];
+		final Found found = new Found();
+		for (final int move : last)
+			arriveTwice(move, once, twice, found);
+		for (int i = 0; i < found.count; i++) {
+			if ((i & RaceGame.PREPARATION_POLL_MASK) == 0)
 				game.checkPreparation();
-			int rest = queue.remove();
-			final int curIdx = rest;
-			final int vyp = rest % aliveSpan - aliveVMAX;
-			rest /= aliveSpan;
-			final int vxp = rest % aliveSpan - aliveVMAX;
-			rest /= aliveSpan;
-			final int yp = rest % aliveH;
-			final int xp = rest / aliveH;
-			final int x = xp - vxp;
-			final int y = yp - vyp;
-			if (x < 0 || y < 0 || x >= aliveW || y >= aliveH)
-				continue;
-			if (!game.isMoveLegalGeometryCached(x, y, xp, yp))
-				continue;
-			for (final Direction d : DIRECTIONS) {
-				final int vx = vxp - d.dx;
-				final int vy = vyp - d.dy;
-				if (velocityOutOfRange(vx, vy))
-					continue;
-				final int idx = aliveIdx(x, y, vx, vy);
-				if (arrivals[idx] < 2 && ++arrivals[idx] == 2) {
-					queue.add(idx);
-				}
-			}
+			final int move = moveInto(found.states[i], road.legal);
+			if (move != 0)
+				arriveTwice(move, once, twice, found);
 		}
-		final BitSet in = new BitSet(total);
-		for (int i = 0; i < total; i++)
-			if (arrivals[i] == 2)
-				in.set(i);
-		return in;
+		return twice;
 	}
 
-	/** Bytes per state a preparation allocates: the finish map and its sweeps
-	 *  (12), plus the lap maps in a lap race (LAP_MAP_BYTES_PER_STATE). The
-	 *  12-byte guard alone let a lap race run out of memory instead of
-	 *  refusing (review, 2026-09-27). */
-	private long preparationBytesPerState() {
-		return game.lapGates != null ? 12L + LAP_MAP_BYTES_PER_STATE : 12L;
+	private static void arriveTwice(final int move, final int[] once, final int[] twice, final Found found) {
+		final int row = move / RoadMoves.SPAN, bits = around(move % RoadMoves.SPAN);
+		for (int r = firstRow(row); r <= lastRow(row); r++) {
+			int fresh = bits & once[r] & ~twice[r];
+			once[r] |= bits;
+			twice[r] |= fresh;
+			for (; fresh != 0; fresh &= fresh - 1)
+				found.add(r * RoadMoves.SPAN + Integer.numberOfTrailingZeros(fresh));
+		}
 	}
 
-	/** The lap maps' peak: three gate maps and the fixpoint's next map (8), or the
-	 *  gate maps (6) beside the arrivals, the sets and the re-derived sweeps. */
-	private static final long LAP_MAP_BYTES_PER_STATE = 10L;
+	/** Has a car that landed in this state two ways on that {@code next} admits: legal moves onto alive landings? */
+	private boolean twoWaysOn(final int state, final IntPredicate next) {
+		final int row = state / RoadMoves.SPAN, bits = around(state % RoadMoves.SPAN);
+		int ways = 0;
+		for (int r = firstRow(row); r <= lastRow(row); r++)
+			for (int left = openMoves[r] & bits; left != 0; left &= left - 1)
+				if (next.test(landingOf(r * RoadMoves.SPAN + Integer.numberOfTrailingZeros(left))) && ++ways == 2)
+					return true;
+		return false;
+	}
+
+	/** Multi-lap: one BFS per gate over the same move graph. Gate 0 seeds
+	 *  at shedable forward S/F crossings; checkpoint gates seed at any-
+	 *  direction touches with an alive landing (touching at speed is fine).
+	 *  Requires the finish map and minShed2 to be ready. */
+	void computeGateMaps(final java.awt.geom.Line2D[] gates) {
+		// A memo hit brings the finish map but not these: refuse clearly rather
+		// than run out of memory half-way through the fixpoint.
+		refuseWithoutMemory("Lap checkpoint maps need", turnsArr.length * LAP_MAP_BYTES_PER_STATE);
+		// Product coherence across the lap cycle: a gate passage only counts
+		// as progress if its landing can continue to the NEXT gate -- on
+		// lobe-class geometry the finish map's alive can ride a shortcut
+		// crossing that skips CP1, luring cars into multi-lap dead ends.
+		// Build 2 -> 1 -> 0, each seed requiring the next map finite at the
+		// landing; iterate to a fixpoint to close the cycle (2 needs 0).
+		// A map follows from its seeds alone, and the seeds from the passages the
+		// next gate's map admits: a pass that admits what the last one did keeps
+		// its map. The passages themselves do not change between the passes.
+		gatePassages = new int[3][];
+		for (int gate = 0; gate < 3; gate++)
+			gatePassages[gate] = scanGatePassages(gate, gates[gate]);
+		admittedPassages = new int[3][];
+		gateStates = new int[3][];
+		gateTurns = new short[3][];
+		GateFixedPoint.converge(gateTurns, this::computeGateMap, Arrays::equals, 128);
+		// Round 210: the robust reach sets, same product cycle, second-arrival
+		// BFS. A robust seed's landing must be in the NEXT gate's robust set,
+		// so the whole lap cycle is 1-fault-tolerant.
+		robustReach = new int[3][];
+		admittedPassages = new int[3][];
+		GateFixedPoint.converge(robustReach, this::computeRobustReach, Arrays::equals, 128);
+		// Round 209: coherent alive. The finish BFS seeds from every forward
+		// crossing as a terminal (laps=1 semantics: the final crossing
+		// finishes even into a wall). A non-final crossing must land legally
+		// and continue, so states whose only continuation is such a crossing
+		// are PHANTOM-alive: the run-up to an S/F placed at a corner looks
+		// survivable at any speed, and the rollouts certify hot arrivals
+		// that die two moves past the line (hybrid12 (143,35), rand19
+		// (143,9): braking 9,8,7,6,5 into the wall behind the line). Alive
+		// := finite on any product-coherent gate map (a state that can
+		// reach one coherent gate reaches them all); the open moves and
+		// the roomy and shed sweeps are re-derived over it. The final
+		// lap's terminal crossing stays a precedence, not a map. laps=1 is
+		// untouched (no gate maps there).
+		final int[] coherent = new int[aliveStates.length];
+		for (final int[] states : gateStates)
+			for (int row = 0; row < coherent.length; row++)
+				coherent[row] |= states[row];
+		gatePassages = null;
+		admittedPassages = null;
+		gateStates = null;
+		phantomAlive = RoadMoves.size(aliveStates) - RoadMoves.size(coherent);
+		aliveStates = coherent;
+		final int[] open = new int[openMoves.length];
+		for (int row = 0; row < open.length; row++)
+			for (int left = openMoves[row]; left != 0; left &= left - 1) {
+				final int bit = Integer.numberOfTrailingZeros(left);
+				if (RoadMoves.has(coherent, landingOf(row * RoadMoves.SPAN + bit)))
+					open[row] |= 1 << bit;
+			}
+		openMoves = open;
+		game.checkPreparation();
+		derivePrecomputes();
+		if (game.autoMode)
+			for (int g = 0; g < 3; g++) {
+				int finite = 0;
+				for (final short v : gateTurns[g])
+					if (v != 0)
+						finite++;
+				System.out.println("[laps] gate " + g + " map finite=" + finite
+						+ " robust=" + RoadMoves.size(robustReach[g])
+						+ (g == 0 ? (robustSeedFallback ? " seeds=plain-fallback" : " seeds=robust")
+								+ " coherent alive=" + RoadMoves.size(aliveStates) + " phantom=" + phantomAlive : ""));
+			}
+	}
+
+	/** While the lap maps are built: each gate's passages (the legal moves
+	 *  through it onto an alive landing, in scan order), those the last pass
+	 *  admitted, and the states each gate map reached. */
+	private int[][] gatePassages, admittedPassages, gateStates;
+
+	private int[] scanGatePassages(final int gate, final java.awt.geom.Line2D line) {
+		final Found found = new Found();
+		for (int place = 1; place < road.count; place++) {
+			final int x = road.xs[place], y = road.ys[place];
+			if (!cellNearSegment(line, x, y, 2 * aliveVMAX + 5))
+				continue;
+			for (int row = place * RoadMoves.SPAN; row < (place + 1) * RoadMoves.SPAN; row++)
+				for (int left = gate == 0 ? openMoves[row] & road.finishing[row] : openMoves[row]; left != 0; left &= left - 1) {
+					final int bit = Integer.numberOfTrailingZeros(left), move = row * RoadMoves.SPAN + bit;
+					if (gate == 0 ? (minShed2[landingOf(move)] & 0xFF) <= SHED_SPEED2
+							: java.awt.geom.Line2D.linesIntersect(line.getX1(), line.getY1(), line.getX2(), line.getY2(),
+									x, y, x + row % RoadMoves.SPAN - aliveVMAX, y + bit - aliveVMAX))
+						found.add(move);
+				}
+		}
+		return Arrays.copyOf(found.states, found.count);
+	}
+
+	private int[] admit(final int gate, final IntPredicate landing) {
+		return Arrays.stream(gatePassages[gate]).filter(move -> landing.test(landingOf(move))).toArray();
+	}
+
+	/** Did the last pass admit the same passages? They are this pass's from now on. */
+	private boolean admittedBefore(final int gate, final int[] admitted) {
+		final boolean same = Arrays.equals(admitted, admittedPassages[gate]);
+		admittedPassages[gate] = admitted;
+		return same;
+	}
+
+	private short[] computeGateMap(final int gate, final short[] nextMap) {
+		// Round 208 robust seeds: a gate-0 crossing is certified only if its
+		// landing has >= 2 legal-alive successors that continue the lap. A
+		// single-thread crossing is a needle -- the whole train arrives hot
+		// onto one lane, the leader's cell is the follower's only finite
+		// successor, and the fallback substitutes a dead cell (rand2: every
+		// death one deterministic chain from a vy=-6 crossing). Gate 0 seeds
+		// robustly; if it has no robust seed at all, it falls back to
+		// the plain law so no track loses its laps.
+		final IntPredicate goesOn = state -> nextMap == null || nextMap[state] != 0;
+		int[] admitted = admit(gate, gate != 0 ? goesOn : state -> goesOn.test(state) && twoWaysOn(state, goesOn));
+		if (gate == 0 && admitted.length == 0) {
+			robustSeedFallback = true;
+			admitted = admit(gate, goesOn);
+		}
+		if (admittedBefore(gate, admitted))
+			return gateTurns[gate];
+		return search(admitted, road.legal, gateStates[gate] = new int[road.legal.length], null);
+	}
+
+	private int[] computeRobustReach(final int gate, final int[] nextRobust) {
+		final IntPredicate goesOn = state -> nextRobust == null || RoadMoves.has(nextRobust, state);
+		final int[] admitted = admit(gate, state -> goesOn.test(state) && (gate != 0 || twoWaysOn(state, goesOn)));
+		return admittedBefore(gate, admitted) ? robustReach[gate] : searchTwice(admitted);
+	}
+
+	/** Bytes per state a preparation allocates: the finish map and its sweeps, and in a lap race the lap maps beside
+	 *  them: generous, with the searches' lists of states. */
+	private static final long FINISH_MAP_BYTES_PER_STATE = 12L, LAP_MAP_BYTES_PER_STATE = 10L;
+
+	private static void refuseWithoutMemory(final String who, final long bytes) {
+		final long available = availablePreparationMemory(bytes);
+		if (bytes > available * 3 / 4)
+			throw new IllegalStateException(who + " roughly " + (bytes >> 20) + " MiB but the JVM has only "
+					+ (available >> 20) + " MiB available");
+	}
 
 	/** Reclaim discarded races before refusing a large preparation allocation.
 	 * Ordinary builds with enough headroom do not request a collection. */
@@ -616,387 +552,119 @@ final class Reachability {
 		aliveH = game.gameRows + 1;
 		aliveVMAX = RaceGame.AI_MAX_SPEED;
 		aliveSpan = 2 * aliveVMAX + 1;
-		final long stateCount = (long) aliveW * aliveH * aliveSpan * aliveSpan;
-		if (stateCount > Integer.MAX_VALUE)
-			throw new IllegalStateException("Reachability state space is too large: " + stateCount);
-		final long estimatedBytes = stateCount * preparationBytesPerState();
-		final long availableBytes = availablePreparationMemory(estimatedBytes);
-		if (estimatedBytes > availableBytes * 3 / 4)
-			throw new IllegalStateException("Reachability needs roughly " + (estimatedBytes >> 20)
-					+ " MiB but the JVM has only " + (availableBytes >> 20) + " MiB available");
-		final int total = (int) stateCount;
-		aliveStates = new BitSet(total);
-		turnsArr = new int[total];
-		Arrays.fill(turnsArr, Integer.MAX_VALUE);
-		final IntQueue queue = new IntQueue();
-		for (int x = 0; x < aliveW; x++) {
-			game.checkPreparation(); // per column: the seed scans ran unpolled
-			for (int y = 0; y < aliveH; y++) {
-				if (game.lapGates != null) {
-					// the legacy distMap ends at the S/F: prefilter by direct
-					// distance to gate 0 instead
-					if (!cellNearSegment(game.lapGates[0], x, y, 2 * aliveVMAX + 5))
-						continue;
-				} else {
-					final int dist = distAt(x, y);
-					if (dist == Integer.MAX_VALUE)
-						continue;
-					if (dist > 2 * aliveVMAX + 5)
-						continue; // optimization: too far for direct finish-cross
-				}
-				for (int vx = -aliveVMAX; vx <= aliveVMAX; vx++) {
-					for (int vy = -aliveVMAX; vy <= aliveVMAX; vy++) {
-						for (final Direction d : DIRECTIONS) {
-							final int nvx = vx + d.dx;
-							final int nvy = vy + d.dy;
-							if (velocityOutOfRange(nvx, nvy))
-								continue;
-							if (game.crossesFinish(x, y, x + nvx, y + nvy)
-									&& game.finishRunUpLegal(x, y, x + nvx, y + nvy)) {
-								final int idx = aliveIdx(x, y, vx, vy);
-								if (!aliveStates.get(idx)) {
-									aliveStates.set(idx);
-									turnsArr[idx] = 1;
-									queue.add(idx);
-								}
-								break;
-							}
-						}
-					}
-				}
-			}
-		}
-
-		final long tInit = System.nanoTime();
-
-		game.checkPreparation();
-		int polls = 0;
-		while (!queue.isEmpty()) {
-			if ((++polls & RaceGame.PREPARATION_POLL_MASK) == 0)
-				game.checkPreparation();
-			int rest = queue.remove();
-			final int curIdx = rest;
-			final int vyp = rest % aliveSpan - aliveVMAX;
-			rest /= aliveSpan;
-			final int vxp = rest % aliveSpan - aliveVMAX;
-			rest /= aliveSpan;
-			final int yp = rest % aliveH;
-			final int xp = rest / aliveH;
-			final int turns = turnsArr[curIdx];
-			final int x = xp - vxp;
-			final int y = yp - vyp;
-			if (x < 0 || y < 0 || x >= aliveW || y >= aliveH)
+		final RoadMoves moves = roadMoves();
+		final long tMoves = System.nanoTime();
+		refuseWithoutMemory("Reachability needs", (long) moves.count * RoadMoves.STATES
+				* (game.lapGates != null ? FINISH_MAP_BYTES_PER_STATE + LAP_MAP_BYTES_PER_STATE : FINISH_MAP_BYTES_PER_STATE));
+		final int[] legal = game.lapGates != null ? moves.legal : movesTowardsTheLine(moves);
+		final Found last = new Found();
+		for (int row = RoadMoves.SPAN; row < moves.finishing.length; row++) {
+			if (moves.finishing[row] == 0)
 				continue;
-			if (game.lapGates == null && distAt(x, y) == Integer.MAX_VALUE)
-				continue; // laps=1 keeps the legacy wall (byte-identity)
-			if (!game.isMoveLegalGeometryCached(x, y, xp, yp))
-				continue;
-			for (final Direction d : DIRECTIONS) {
-				final int vx = vxp - d.dx;
-				final int vy = vyp - d.dy;
-				if (velocityOutOfRange(vx, vy))
+			final int place = row / RoadMoves.SPAN;
+			if (game.lapGates != null) {
+				// the legacy distMap ends at the S/F: prefilter by direct
+				// distance to gate 0 instead
+				if (!cellNearSegment(game.lapGates[0], moves.xs[place], moves.ys[place], 2 * aliveVMAX + 5))
 					continue;
-				final int idx = aliveIdx(x, y, vx, vy);
-				if (!aliveStates.get(idx)) {
-					aliveStates.set(idx);
-					turnsArr[idx] = turns + 1;
-					queue.add(idx);
-				}
-			}
+			} else if (distAt(moves.xs[place], moves.ys[place]) > 2 * aliveVMAX + 5)
+				continue; // too far for a direct finish-cross, or cut off from the line
+			for (int left = moves.finishing[row]; left != 0; left &= left - 1)
+				last.add(row * RoadMoves.SPAN + Integer.numberOfTrailingZeros(left));
 		}
-		final long tBfs = System.nanoTime();
-
-		// --- Precomputed AI maps ------------------------------------------
-		// One-time sweeps over the alive states turn the runtime questions
-		// isRoomy and shedableLanding into O(1) lookups with exactly the
-		// original semantics (see those methods). Non-alive
-		// states keep unset/255 entries: they can have neither legal alive
-		// successors (alive-closure of the BFS above) nor finish crossings
-		// (those are seeded with turns == 1), so isRoomy is false there, and
-		// the shed maps are only ever consulted behind an isAlive check.
+		final int[] alive = new int[moves.legal.length], open = new int[moves.legal.length];
+		turnsArr = search(Arrays.copyOf(last.states, last.count), legal, alive, open);
+		aliveStates = alive;
+		openMoves = open;
+		final long tSearch = System.nanoTime();
 		game.checkPreparation();
-		final short[] legalAlive = buildLegalAliveMask(total);
-		final long tMask = System.nanoTime();
-		game.checkPreparation();
-		derivePrecomputes(legalAlive);
-		final long tDerive = System.nanoTime();
-		game.checkPreparation(); // a cancelled game skips the (large) cache writes
-		writeReachabilityCache(legalAlive);
-		saveDerived();
-		final long tCache = System.nanoTime();
+		derivePrecomputes();
 		if (game.autoMode)
-			System.out.printf(
-					"[reachability] init=%.0fms bfs=%.0fms mask=%.0fms derive=%.0fms cacheWrite=%.0fms total=%.0fms alive=%d%n",
-					(tInit - t0) / 1e6, (tBfs - tInit) / 1e6, (tMask - tBfs) / 1e6, (tDerive - tMask) / 1e6,
-					(tCache - tDerive) / 1e6, (tCache - t0) / 1e6, aliveStates.cardinality());
+			System.out.printf("[reachability] places=%d moves=%.0fms search=%.0fms derive=%.0fms total=%.0fms alive=%d%n",
+					moves.count - 1, (tMoves - t0) / 1e6, (tSearch - tMoves) / 1e6, (System.nanoTime() - tSearch) / 1e6,
+					(System.nanoTime() - t0) / 1e6, RoadMoves.size(aliveStates));
 	}
 
-	/** Roomy and shed sweeps over the alive set: pure array passes shared by
-	 *  the compute and cache-load paths. */
-	private void derivePrecomputes(final short[] legalAlive) {
-		final int total = turnsArr.length;
-		final BitSet r0 = new BitSet(total);
-		sweepRoomy(legalAlive, r0);
-		final byte[] shed = relaxMinShed(relaxMinShed(initMinShed(total), legalAlive), legalAlive);
-		roomy0 = r0;
-		minShed2 = shed;
-	}
-
-	/** Round 190: the derive outputs are pure functions of the cached
-	 *  (turns, legalAlive) state, so they persist beside the reach cache --
-	 *  deflated (the mostly-255/empty regions compress far below the raw ~1.1
-	 *  bytes/state), CRC-checked over the inflated payload. Any mismatch falls
-	 *  back to a fresh derive. Since 2026-09-28 the file is <key>.derived2 (two
-	 *  maps, not five): jars of both formats share the bench box's cache, and a
-	 *  shared name would have them rewrite each other's files. */
-	private Path derivedCachePath() {
-		final Path base = reachCachePath();
-		return base == null ? null : Path.of(base + ".derived2");
-	}
-
-	private boolean tryLoadDerived() {
-		final Path path = derivedCachePath();
-		if (path == null || !Files.isRegularFile(path))
-			return false;
-		final Derived derived;
-		try (InputStream in = new java.io.BufferedInputStream(Files.newInputStream(path), CACHE_IO_BYTES)) {
-			derived = readDerivedCache(in, turnsArr.length);
-		} catch (final IOException e) {
-			return false;
-		}
-		if (derived == null)
-			return false;
-		roomy0 = derived.roomy0();
-		minShed2 = derived.minShed2();
-		return true;
-	}
-
-	/** Best-effort atomic save; a failure only costs the next process its
-	 *  re-derive. */
-	private void saveDerived() {
-		final Path path = derivedCachePath();
-		if (path == null || minShed2 == null)
-			return;
-		final Derived derived = new Derived(roomy0, minShed2);
-		try {
-			TrackIO.writeAtomically(path, out -> writeDerivedCache(out, derived));
-		} catch (final IOException | RuntimeException e) { // best effort, like every cache write
-			System.err.println("[reachability] derived cache write failed: " + e);
-		}
-	}
-
-	/** The derive outputs as the .derived2 cache holds them. */
-	record Derived(BitSet roomy0, byte[] minShed2) {}
-
-	private static final int DERIVED_MAGIC = 0x44525632; // "DRV2"
-
-	/** Header (magic, state count, payload length, CRC32 of the payload), then
-	 *  the payload deflated at level 1: roomy0 as a count and big-endian words,
-	 *  then minShed2. Streamed in two passes, checksum then deflate, so no
-	 *  whole-payload buffer sits beside the maps (review, 2026-09-28). */
-	static void writeDerivedCache(final OutputStream out, final Derived derived) throws IOException {
-		final long[] r0 = derived.roomy0().toLongArray();
-		final int total = derived.minShed2().length;
-		final long payload = Integer.BYTES + (long) Long.BYTES * r0.length + total;
-		if (payload > Integer.MAX_VALUE)
-			throw new IOException("derived maps too large for the cache format");
-		final CRC32 crc = new CRC32();
-		writeDerivedPayload(new CheckedOutputStream(OutputStream.nullOutputStream(), crc), r0, derived);
-		final java.io.DataOutputStream head = new java.io.DataOutputStream(out);
-		head.writeInt(DERIVED_MAGIC);
-		head.writeInt(total);
-		head.writeInt((int) payload);
-		head.writeInt((int) crc.getValue());
-		final java.util.zip.Deflater deflater = new java.util.zip.Deflater(1);
-		try {
-			final java.util.zip.DeflaterOutputStream deflated =
-					new java.util.zip.DeflaterOutputStream(out, deflater, CACHE_IO_BYTES);
-			writeDerivedPayload(deflated, r0, derived);
-			deflated.finish();
-		} finally {
-			deflater.end();
-		}
-	}
-
-	private static void writeDerivedPayload(final OutputStream out, final long[] r0, final Derived derived)
-			throws IOException {
-		final java.io.DataOutputStream data = new java.io.DataOutputStream(
-				new java.io.BufferedOutputStream(out, CACHE_IO_BYTES));
-		data.writeInt(r0.length);
-		for (final long word : r0)
-			data.writeLong(word);
-		data.write(derived.minShed2());
-		data.flush(); // not close: the caller owns the stream
-	}
-
-	/** The cache for {@code total} states, inflated straight into its maps (no
-	 *  payload copy); null for any header, length or checksum mismatch. */
-	static Derived readDerivedCache(final InputStream in, final int total) throws IOException {
-		final java.io.DataInputStream head = new java.io.DataInputStream(in);
-		if (head.readInt() != DERIVED_MAGIC || head.readInt() != total)
-			return null;
-		final int payload = head.readInt();
-		final int crc = head.readInt();
-		if (payload < Integer.BYTES || payload > total + (total >> 3) + 64L)
-			return null;
-		final CRC32 checksum = new CRC32();
-		final java.util.zip.Inflater inflater = new java.util.zip.Inflater();
-		try {
-			final java.io.DataInputStream data = new java.io.DataInputStream(new CheckedInputStream(
-					new java.util.zip.InflaterInputStream(in, inflater, CACHE_IO_BYTES), checksum));
-			final long[] r0 = readDerivedWords(data, total);
-			if (r0 == null || payload != Integer.BYTES + (long) Long.BYTES * r0.length + total)
-				return null;
-			final byte[] shed = new byte[total];
-			data.readFully(shed);
-			if (data.read() != -1 || (int) checksum.getValue() != crc)
-				return null;
-			return new Derived(BitSet.valueOf(r0), shed);
-		} finally {
-			inflater.end();
-		}
-	}
-
-	private static long[] readDerivedWords(final java.io.DataInputStream in, final int total) throws IOException {
-		final int count = in.readInt();
-		if (count < 0 || count > (total >> 6) + 1)
-			return null;
-		final long[] words = new long[count];
-		for (int i = 0; i < count; i++)
-			words[i] = in.readLong();
-		return words;
-	}
-
-	/** Sweep helper for {@link #computeReachability}: per-alive-state bitmask
-	 *  over {@link Direction} ordinals — bit d set iff the successor under d
-	 *  stays in the velocity range, its edge is geometry-legal and its landing
-	 *  is alive (the shared non-crossing condition of the roomy and shed
-	 *  sweeps, and so of RaceAi's isRoomy). Every legality query here
-	 *  hits {@code edgeLegalCache}: when the BFS popped an alive landing it
-	 *  already checked the edge from the landing's unique cell-predecessor,
-	 *  which is exactly the source cell used here. */
-	short[] buildLegalAliveMask(final int total) {
-		final int span = aliveSpan;
-		final short[] mask = new short[total];
-		int visited = 0;
-		for (int idx = aliveStates.nextSetBit(0); idx >= 0; idx = aliveStates.nextSetBit(idx + 1)) {
-			pollSweep(++visited);
-			int rest = idx;
-			final int vy = rest % span - aliveVMAX;
-			rest /= span;
-			final int vx = rest % span - aliveVMAX;
-			rest /= span;
-			final int y = rest % aliveH;
-			final int x = rest / aliveH;
-			short m = 0;
-			for (int di = 0; di < DIRECTIONS.length; di++) {
-				final int nvx = vx + DIRECTIONS[di].dx;
-				final int nvy = vy + DIRECTIONS[di].dy;
-				if (velocityOutOfRange(nvx, nvy))
-					continue;
-				final int nx = x + nvx;
-				final int ny = y + nvy;
-				// Alive-first equals legal-first in result (both pure
-				// predicates); alive-first keeps the edge-cache probes to alive
-				// landings only (all of which are cache hits, see above).
-				if (isAlive(nx, ny, nvx, nvy) && game.isMoveLegalGeometryCached(x, y, nx, ny))
-					m = (short) (m | 1 << di);
+	/** laps=1 keeps the legacy wall: no move starts from a cell the distance map does not reach. */
+	private int[] movesTowardsTheLine(final RoadMoves moves) {
+		int[] legal = moves.legal;
+		for (int place = 1; place < moves.count; place++)
+			if (distAt(moves.xs[place], moves.ys[place]) == Integer.MAX_VALUE) {
+				if (legal == moves.legal)
+					legal = legal.clone();
+				Arrays.fill(legal, place * RoadMoves.SPAN, (place + 1) * RoadMoves.SPAN, 0);
 			}
-			mask[idx] = m;
-		}
-		return mask;
+		return legal;
 	}
 
-	/** Sweep helper for {@link #computeReachability}: sets in {@code out} every
-	 *  alive state with >= 2 qualifying continuations (RaceAi's isRoomy rule):
-	 *  a successor qualifies if it crosses the finish or its {@code legalAlive}
-	 *  bit is set. */
-	void sweepRoomy(final short[] legalAlive, final BitSet out) {
-		final int span = aliveSpan;
-		int visited = 0;
-		for (int idx = aliveStates.nextSetBit(0); idx >= 0; idx = aliveStates.nextSetBit(idx + 1)) {
-			pollSweep(++visited);
-			int rest = idx;
-			final int vy = rest % span - aliveVMAX;
-			rest /= span;
-			final int vx = rest % span - aliveVMAX;
-			rest /= span;
-			final int y = rest % aliveH;
-			final int x = rest / aliveH;
-			final int mask = legalAlive[idx];
-			int count = 0;
-			for (int di = 0; di < DIRECTIONS.length; di++) {
-				final int nvx = vx + DIRECTIONS[di].dx;
-				final int nvy = vy + DIRECTIONS[di].dy;
-				if (velocityOutOfRange(nvx, nvy))
-					continue;
-				final int nx = x + nvx;
-				final int ny = y + nvy;
-				if (game.crossesFinish(x, y, nx, ny)
-						&& game.finishRunUpLegal(x, y, nx, ny)) {
-					count++;
-				} else {
-					if ((mask & 1 << di) == 0)
-						continue;
-					count++;
-				}
-				if (count >= 2) {
-					out.set(idx);
-					break;
-				}
+	/** Roomy and shed sweeps over the alive set. One-time sweeps turn the runtime
+	 *  questions isRoomy and shedableLanding into O(1) lookups with exactly the
+	 *  original semantics (see those methods). Non-alive states keep unset/255
+	 *  entries: the shed map is only ever consulted behind an isAlive check. */
+	private void derivePrecomputes() {
+		roomy0 = roomyStates();
+		minShed2 = brakeOnce(brakeOnce(speedsSquared()));
+	}
+
+	/** Every alive state with >= 2 qualifying continuations (RaceAi's isRoomy rule): a successor qualifies if it crosses
+	 *  the finish or is a legal move onto an alive landing. */
+	private int[] roomyStates() {
+		final int[] rows = new int[aliveStates.length];
+		for (int row = RoadMoves.SPAN; row < rows.length; row++) {
+			if (aliveStates[row] == 0)
+				continue;
+			int one = 0, two = 0; // per vy: a first way on, a second
+			for (int r = firstRow(row); r <= lastRow(row); r++) {
+				final int ways = openMoves[r] | road.finishing[r];
+				two |= one & ways >>> 1;
+				one |= ways >>> 1;
+				two |= one & ways;
+				one |= ways;
+				two |= one & ways << 1;
+				one |= ways << 1;
 			}
+			rows[row] = two & aliveStates[row];
 		}
+		return rows;
 	}
 
-	/** Sweep helper for {@link #computeReachability}: |v|^2 (clamped to 255)
-	 *  for every alive state, 255 for non-alive states (never read — the
-	 *  runtime consults the shed maps only behind an isAlive check). */
-	byte[] initMinShed(final int total) {
-		final int span = aliveSpan;
-		final byte[] arr = new byte[total];
-		Arrays.fill(arr, (byte) 0xFF);
-		for (int idx = aliveStates.nextSetBit(0); idx >= 0; idx = aliveStates.nextSetBit(idx + 1)) {
-			final int vy = idx % span - aliveVMAX;
-			final int vx = idx / span % span - aliveVMAX;
-			arr[idx] = (byte) Math.min(vx * vx + vy * vy, 255);
-		}
-		return arr;
+	/** |v|^2 (clamped to 255) for every alive state, 255 for the others. */
+	private byte[] speedsSquared() {
+		final byte[] speeds = new byte[turnsArr.length];
+		Arrays.fill(speeds, (byte) 0xFF);
+		for (int row = 0; row < aliveStates.length; row++)
+			for (int left = aliveStates[row]; left != 0; left &= left - 1) {
+				final int bit = Integer.numberOfTrailingZeros(left);
+				speeds[row * RoadMoves.SPAN + bit] = (byte) Math.min(speedSquared(row % RoadMoves.SPAN, bit), 255);
+			}
+		return speeds;
 	}
 
-	/** Sweep helper for {@link #computeReachability}: one Jacobi relaxation of
-	 *  the min-|v|^2-reachable-by-braking map (unsigned bytes): out[s] =
-	 *  min(in[s], min in[succ]) over successors in the braking cone (|v|
-	 *  non-increasing — the integer-square compare is exactly the runtime's
-	 *  hypot compare) whose {@code legalAlive} bit is set. */
-	byte[] relaxMinShed(final byte[] in, final short[] legalAlive) {
-		final int span = aliveSpan;
+	private static int speedSquared(final int row, final int bit) {
+		final int vx = row - RoadMoves.VMAX, vy = bit - RoadMoves.VMAX;
+		return vx * vx + vy * vy;
+	}
+
+	/** One Jacobi relaxation of the min-|v|^2-reachable-by-braking map (unsigned bytes): out[s] = min(in[s], min in[succ])
+	 *  over the legal moves onto alive landings in the braking cone (|v| non-increasing). */
+	private byte[] brakeOnce(final byte[] in) {
 		final byte[] out = new byte[in.length];
 		Arrays.fill(out, (byte) 0xFF);
-		int visited = 0;
-		for (int idx = aliveStates.nextSetBit(0); idx >= 0; idx = aliveStates.nextSetBit(idx + 1)) {
-			pollSweep(++visited);
-			int rest = idx;
-			final int vy = rest % span - aliveVMAX;
-			rest /= span;
-			final int vx = rest % span - aliveVMAX;
-			rest /= span;
-			final int y = rest % aliveH;
-			final int x = rest / aliveH;
-			final int mask = legalAlive[idx];
-			final int v2 = vx * vx + vy * vy;
-			int best = in[idx] & 0xFF;
-			for (int di = 0; di < DIRECTIONS.length; di++) {
-				if ((mask & 1 << di) == 0)
-					continue;
-				final int nvx = vx + DIRECTIONS[di].dx;
-				final int nvy = vy + DIRECTIONS[di].dy;
-				if (nvx * nvx + nvy * nvy > v2)
-					continue; // braking cone only
-				final int cand = in[aliveIdx(x + nvx, y + nvy, nvx, nvy)] & 0xFF;
-				if (cand < best)
-					best = cand;
+		for (int row = 0; row < aliveStates.length; row++) {
+			if ((row & RaceGame.PREPARATION_POLL_MASK) == 0)
+				game.checkPreparation();
+			for (int left = aliveStates[row]; left != 0; left &= left - 1) {
+				final int bit = Integer.numberOfTrailingZeros(left), state = row * RoadMoves.SPAN + bit;
+				final int now = speedSquared(row % RoadMoves.SPAN, bit);
+				int best = in[state] & 0xFF;
+				for (int r = firstRow(row); r <= lastRow(row); r++)
+					for (int on = openMoves[r] & around(bit); on != 0; on &= on - 1) {
+						final int next = Integer.numberOfTrailingZeros(on);
+						if (speedSquared(r % RoadMoves.SPAN, next) <= now) // braking cone only
+							best = Math.min(best, in[landingOf(r * RoadMoves.SPAN + next)] & 0xFF);
+					}
+				out[state] = (byte) best;
 			}
-			out[idx] = (byte) best;
 		}
 		return out;
 	}
@@ -1066,7 +734,7 @@ final class Reachability {
 						continue;
 					if (distToFinish[nx][ny] != Integer.MAX_VALUE)
 						continue;
-					if (!game.trackA.contains(nx, ny) && !game.startZoneA.contains(nx, ny))
+					if (!game.corridor().contains(nx, ny))
 						continue;
 					distToFinish[nx][ny] = d + 1;
 					queue.add(nx * h + ny);
@@ -1126,23 +794,29 @@ final class Reachability {
 	}
 
 	/** Dump the turnsToFinish reachability map for the loaded track: a little-
-	 *  endian binary of [aliveW, aliveH, aliveVMAX] then turnsArr (int32 each,
-	 *  Integer.MAX_VALUE = unreachable). Python decodes with the same aliveIdx
-	 *  formula: ((x*aliveH+y)*span + (vx+VMAX))*span + (vy+VMAX), span=2*VMAX+1. */
+	 *  endian binary of [aliveW, aliveH, aliveVMAX] then the turns of every cell and velocity (int32 each,
+	 *  Integer.MAX_VALUE = unreachable). Python decodes with the index
+	 *  ((x*aliveH+y)*span + (vx+VMAX))*span + (vy+VMAX), span=2*VMAX+1. */
 	void writeReachability(final String path) {
+		final int perCell = aliveSpan * aliveSpan;
 		try {
 			TrackIO.writeAtomically(Path.of(path), out -> {
-				final ByteBuffer buffer = ByteBuffer.allocate(CACHE_IO_BYTES).order(ByteOrder.LITTLE_ENDIAN);
+				final ByteBuffer buffer = ByteBuffer.allocate(Integer.BYTES * Math.max(3, perCell)).order(ByteOrder.LITTLE_ENDIAN);
 				buffer.putInt(aliveW).putInt(aliveH).putInt(aliveVMAX);
-				writeLittleEndian(out, buffer, turnsArr);
-				flush(out, buffer);
+				out.write(buffer.array(), 0, buffer.position());
+				for (final int place : road.placeOf) {
+					buffer.clear();
+					for (int i = 0; i < perCell; i++)
+						buffer.putInt(turns(turnsArr[place * perCell + i]));
+					out.write(buffer.array(), 0, buffer.position());
+				}
 			});
 		} catch (final IOException e) {
 			e.printStackTrace();
 			System.exit(3);
 		}
 		System.out.println("dumped reachability " + aliveW + "x" + aliveH + " vmax=" + aliveVMAX
-				+ " (" + turnsArr.length + " states) -> " + path);
+				+ " (" + (long) road.placeOf.length * perCell + " states) -> " + path);
 	}
 
 	/** In-process memo of immutable reachability products. The entry keeps the
@@ -1161,21 +835,22 @@ final class Reachability {
 
 	private static long bytes(final int[] a) { return a == null ? 0L : (long) a.length * Integer.BYTES; }
 	private static long bytes(final byte[] a) { return a == null ? 0L : a.length; }
-	private static long bytes(final BitSet a) { return a == null ? 0L : (long) a.size() / Byte.SIZE; }
+	private static long bytes(final short[] a) { return a == null ? 0L : (long) a.length * Short.BYTES; }
 	private static long bytes(final short[][] a) {
-		long n = 0; if (a != null) for (final short[] row : a) n += row == null ? 0L : (long) row.length * Short.BYTES; return n;
+		long n = 0; if (a != null) for (final short[] map : a) n += bytes(map); return n;
 	}
-	private static long bytes(final BitSet[] a) {
-		long n = 0; if (a != null) for (final BitSet row : a) n += bytes(row); return n;
+	private static long bytes(final int[][] a) {
+		long n = 0; if (a != null) for (final int[] rows : a) n += bytes(rows); return n;
 	}
 
 	private static final class ReachMemoEntry {
 		final int w, h, vmax, span;
-		final int[] turns;
-		final BitSet baseAlive, baseRoomy0;
+		final RoadMoves road;
+		final short[] turns;
+		final int[] baseAlive, baseOpen, baseRoomy0;
 		final byte[] baseShed2;
 		final long baseBytes;
-		short[][] gateTurns; BitSet[] robustReach; BitSet lapAlive, lapRoomy0;
+		short[][] gateTurns; int[][] robustReach; int[] lapAlive, lapOpen, lapRoomy0;
 		byte[] lapShed2;
 		boolean robustSeedFallback; int phantomAlive; long lapBytes;
 		/** The gates the lap bundle was built for (RaceGame.lapIdentity): the
@@ -1184,9 +859,10 @@ final class Reachability {
 
 		ReachMemoEntry(final Reachability r) {
 			w = r.aliveW; h = r.aliveH; vmax = r.aliveVMAX; span = r.aliveSpan;
-			turns = r.turnsArr; baseAlive = r.aliveStates; baseRoomy0 = r.roomy0;
+			road = r.road; turns = r.turnsArr; baseAlive = r.aliveStates; baseOpen = r.openMoves; baseRoomy0 = r.roomy0;
 			baseShed2 = r.minShed2;
-			baseBytes = bytes(turns) + bytes(baseAlive) + bytes(baseRoomy0) + bytes(baseShed2);
+			baseBytes = bytes(road.placeOf) + bytes(road.legal) + bytes(road.finishing) + bytes(turns) + bytes(baseAlive)
+					+ bytes(baseOpen) + bytes(baseRoomy0) + bytes(baseShed2);
 		}
 
 		long totalBytes() { return baseBytes + lapBytes; }
@@ -1209,8 +885,8 @@ final class Reachability {
 		final ReachMemoEntry m;
 		synchronized (REACH_MEMO) { m = key == null ? null : REACH_MEMO.get(key); }
 		if (m == null) return false;
-		aliveW = m.w; aliveH = m.h; aliveVMAX = m.vmax; aliveSpan = m.span; turnsArr = m.turns;
-		aliveStates = m.baseAlive; roomy0 = m.baseRoomy0;
+		aliveW = m.w; aliveH = m.h; aliveVMAX = m.vmax; aliveSpan = m.span; road = m.road.in(game); turnsArr = m.turns;
+		aliveStates = m.baseAlive; openMoves = m.baseOpen; roomy0 = m.baseRoomy0;
 		minShed2 = m.baseShed2;
 		return true;
 	}
@@ -1240,7 +916,7 @@ final class Reachability {
 			if (m == null || m.gateTurns == null) return false;
 			if (!m.lapKey.equals(lapKey())) return false; // built for other checkpoints
 			gateTurns = m.gateTurns; robustReach = m.robustReach; aliveStates = m.lapAlive;
-			roomy0 = m.lapRoomy0; minShed2 = m.lapShed2;
+			openMoves = m.lapOpen; roomy0 = m.lapRoomy0; minShed2 = m.lapShed2;
 			robustSeedFallback = m.robustSeedFallback; phantomAlive = m.phantomAlive;
 			return true;
 		}
@@ -1253,7 +929,7 @@ final class Reachability {
 			final ReachMemoEntry m = REACH_MEMO.get(key);
 			if (m == null || m.gateTurns != null) return;
 			final long extra = bytes(gateTurns) + bytes(robustReach) + bytes(aliveStates)
-					+ bytes(roomy0) + bytes(minShed2);
+					+ bytes(openMoves) + bytes(roomy0) + bytes(minShed2);
 			if (m.baseBytes + extra > reachMemoLimit()) return;
 			// Evict other entries first; never evict the entry currently being extended.
 			final long needed = reachMemoBytes + extra - reachMemoLimit();
@@ -1268,7 +944,7 @@ final class Reachability {
 			}
 			if (reachMemoBytes + extra > reachMemoLimit()) return;
 			m.gateTurns = gateTurns; m.robustReach = robustReach; m.lapAlive = aliveStates;
-			m.lapRoomy0 = roomy0; m.lapShed2 = minShed2;
+			m.lapOpen = openMoves; m.lapRoomy0 = roomy0; m.lapShed2 = minShed2;
 			m.robustSeedFallback = robustSeedFallback; m.phantomAlive = phantomAlive; m.lapBytes = extra;
 			m.lapKey = lapKey();
 			reachMemoBytes += extra;
@@ -1280,13 +956,6 @@ final class Reachability {
 		return game != null && game.isPreparationCancelled();
 	}
 
-	/** Sweeps over the alive set poll the cancel as the searches do, once per
-	 *  PREPARATION_POLL_MASK + 1 states (review, 2026-09-29). */
-	private void pollSweep(final int visited) {
-		if ((visited & RaceGame.PREPARATION_POLL_MASK) == 0 && cancelled())
-			throw new java.util.concurrent.CancellationException("track preparation cancelled");
-	}
-
 	/** The gates this map's lap bundle belongs to (RaceGame.lapIdentity). */
 	private String lapKey() {
 		return game == null ? "" : game.lapIdentity();
@@ -1295,39 +964,17 @@ final class Reachability {
 	static void clearReachMemoForTests() { synchronized (REACH_MEMO) { REACH_MEMO.clear(); reachMemoBytes = 0; } }
 	static long reachMemoBytesForTests() { synchronized (REACH_MEMO) { return reachMemoBytes; } }
 
-	/** Conservative deterministic peak used only for deciding whether the exact
-	 * full-race potential may build beside reachability. It includes the finish
-	 * closure, all three lap maps, robust/product scratch and queue headroom.
-	 * The normal reachability allocator keeps its own stricter live guard. */
-	long estimatedConcurrentPreparationBytes() {
-		final long states = (long) (game.gameCols + 1) * (game.gameRows + 1)
-				* (2L * RaceGame.AI_MAX_SPEED + 1) * (2L * RaceGame.AI_MAX_SPEED + 1);
-		final long perState = preparationBytesPerState(); // one constant, not two to drift
-		if (states <= 0 || states > Long.MAX_VALUE / perState) return Long.MAX_VALUE;
-		final long arrays = states * perState;
-		final long queueAndObjectHeadroom = 64L << 20;
-		return arrays > Long.MAX_VALUE - queueAndObjectHeadroom
-				? Long.MAX_VALUE : arrays + queueAndObjectHeadroom;
-	}
-
 	/** Kick off reverse-BFS reachability on a daemon thread so it doesn't block the UI. */
 	void startReachabilityCompute() {
 		reachabilityFailure = null;
 		final Thread t = new Thread(() -> {
 			try {
-				game.checkPreparation(); // a cancelled game never starts (not even from the cache)
-				TrackIO.sweepCacheDirOnce();
-				final java.nio.file.Path cachePath = reachCachePath();
-				final String memoKey = cachePath == null ? null : cachePath.toString();
+				game.checkPreparation(); // a cancelled game never starts (not even from the memo)
+				final String memoKey = geometryCacheKey();
 				if (!adoptMemo(memoKey)) {
-					if (!tryLoadReachabilityCache())
-						computeReachability();
+					computeReachability();
 					publishMemo(memoKey);
 				}
-				// The point memo only serves the phase that sampled it: later phases
-				// meet the same edges in the edge cache. Drop it between phases
-				// instead of holding every phase's points to the end (review, 2026-09-28).
-				game.clearPointContainmentCacheForCurrentThread();
 				// Round 209: the gate maps and the coherent alive set they
 				// define are per-race products of the memoized finish closure
 				// -- computed on every path, memo hits included (the memo
@@ -1336,7 +983,6 @@ final class Reachability {
 				if (game.lapGates != null && !adoptLapMemo(memoKey)) {
 					computeGateMaps(game.lapGates);
 					publishLapMemo(memoKey);
-					game.clearPointContainmentCacheForCurrentThread();
 				}
 				if (!game.dumpsReachOnly()) { // a reach dump exits: no race follows
 					if (game.needsInformedStartMaps()) game.prepareOptimalStartMap();
@@ -1349,7 +995,6 @@ final class Reachability {
 			} catch (final RuntimeException | Error failure) {
 				reachabilityFailure = failure;
 			} finally {
-				game.clearPointContainmentCacheForCurrentThread();
 				if (game.isPreparationCancelled())
 					game.releasePreparedMaps(); // this thread may have outlived the cancel's join
 				reachabilityReady = true;
@@ -1377,8 +1022,10 @@ final class Reachability {
 	void releaseMaps() {
 		// Under the publishers' monitor: a publication sees all maps or none.
 		synchronized (REACH_MEMO) {
+			road = null;
 			turnsArr = null;
 			aliveStates = null;
+			openMoves = null;
 			roomy0 = null;
 			minShed2 = null;
 			gateTurns = null;
@@ -1407,43 +1054,16 @@ final class Reachability {
 			throw errorFailure;
 	}
 
-	// --- Reachability disk cache -----------------------------------------
-	// The turns map and the legal-alive mask are pure functions of the track
-	// geometry (seeds only move start placements), yet the BFS that builds
-	// them dominates race startup. Both arrays are cached keyed by a geometry
-	// hash; the cheap roomy and shed sweeps come from their own derived
-	// file (<key>.derived2) or are re-derived on load. Files
-	// live outside the install dir (TrackIO.reachCacheDir) so multi-MB caches
-	// never land in cloud-synced folders.
-
-	/** Round 222: the semantics version of the cached maps, on BOTH branches.
-	 *  Round 215 changed the alive seed for every course but bumped only the
-	 *  lap branch's suffix, so pre-215 point-to-point caches were still read.
-	 *  Bump this whenever the BFS or its seeds change meaning, and whenever the
-	 *  move rule does (isMoveLegalGeometryExact, the corridor, the finish rule):
-	 *  the .edges table holds its verdicts, and since round 355 visitors'
-	 *  browsers keep these files across deploys. It is part of
-	 *  the key, so the .bin and its .derived2 move to new names together. The
-	 *  derived file's own format (which maps, their layout) is versioned by
-	 *  its suffix and DERIVED_MAGIC: change both when that changes, so jars of
-	 *  both formats can share one cache directory (review, 2026-09-29). */
-	private static final String CACHE_SEMANTICS = "15";
-	// TRC2 appends a CRC32 so valid-looking, same-size corruption cannot alter AI decisions.
-	private static final int CACHE_MAGIC = 0x54524332; // "TRC2"
-	private static final int CACHE_HEADER_BYTES = 4 * Integer.BYTES;
-	private static final int CACHE_CHECKSUM_BYTES = Integer.BYTES;
-	private static final int CACHE_IO_BYTES = 64 * 1024;
-	private static final int CACHE_DIRECTION_MASK = (1 << DIRECTIONS.length) - 1;
-
-	private java.nio.file.Path reachCachePath() {
+	/** The identity of a course's maps, for the in-process memos: a hash of everything they are computed from. */
+	String geometryCacheKey() {
 		final Track track = game.track;
 		if (track == null)
 			return null;
 		try {
 			final java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
-			final java.nio.ByteBuffer header = java.nio.ByteBuffer.allocate(4 * Integer.BYTES)
+			final java.nio.ByteBuffer header = java.nio.ByteBuffer.allocate(3 * Integer.BYTES)
 					.order(java.nio.ByteOrder.LITTLE_ENDIAN);
-			header.putInt(CACHE_MAGIC).putInt(game.gameCols).putInt(game.gameRows).putInt(RaceGame.AI_MAX_SPEED);
+			header.putInt(game.gameCols).putInt(game.gameRows).putInt(RaceGame.AI_MAX_SPEED);
 			md.update(header.array());
 			final java.nio.ByteBuffer point = java.nio.ByteBuffer.allocate(2 * Integer.BYTES)
 					.order(java.nio.ByteOrder.LITTLE_ENDIAN);
@@ -1469,207 +1089,11 @@ final class Reachability {
 			for (final byte b : md.digest())
 				hex.append(Character.forDigit((b >> 4) & 0xF, 16)).append(Character.forDigit(b & 0xF, 16));
 			// Multi-lap semantics change crossesFinish (the short gate-0 line),
-			// so the BFS differs from the laps=1 map: separate cache identity.
-			// The suffix flows into the memo key and the .edges/.derived
-			// siblings automatically, since all of them derive from this path.
-			return TrackIO.reachCacheDir().resolve("reach-" + hex
-					+ (game.lapGates != null ? "-lap" : "-p2p") + CACHE_SEMANTICS + ".bin");
+			// so the BFS differs from the laps=1 map: separate identity.
+			return hex + (game.lapGates != null ? "-lap" : "-p2p");
 		} catch (final java.security.NoSuchAlgorithmException e) {
 			return null;
 		}
-	}
-
-	/** Stable geometry identity shared with the disk/memo reachability cache. */
-	String geometryCacheKey() {
-		final Path path = reachCachePath();
-		return path == null ? null : path.toString();
-	}
-
-	/** Load turns + legal-alive from the geometry-keyed cache and re-derive
-	 *  the sweeps. Any validation or IO failure returns false and leaves the
-	 *  compute path to run from scratch. */
-	boolean tryLoadReachabilityCache() {
-		final Path path = reachCachePath();
-		if (path == null || !Files.isRegularFile(path))
-			return false;
-		final long t0 = System.nanoTime();
-		final int w = game.gameCols + 1;
-		final int h = game.gameRows + 1;
-		final int vmax = RaceGame.AI_MAX_SPEED;
-		final int span = 2 * vmax + 1;
-		final long stateCount = (long) w * h * span * span;
-		if (stateCount > Integer.MAX_VALUE)
-			return false;
-		final long expectedBytes = CACHE_HEADER_BYTES
-				+ stateCount * (Integer.BYTES + Short.BYTES) + CACHE_CHECKSUM_BYTES;
-		try {
-			if (Files.size(path) != expectedBytes)
-				return false;
-		} catch (final IOException e) {
-			return false;
-		}
-		final long neededBytes = stateCount * preparationBytesPerState();
-		final long availableBytes = availablePreparationMemory(neededBytes);
-		if (neededBytes > availableBytes * 3 / 4)
-			return false; // let computeReachability raise its descriptive error
-		final int total = (int) stateCount;
-		final int[] turns = new int[total];
-		final short[] legalAlive = new short[total];
-		try (InputStream in = new java.io.BufferedInputStream(Files.newInputStream(path), CACHE_IO_BYTES)) {
-			if (!readCacheData(in, w, h, vmax, turns, legalAlive))
-				return false;
-		} catch (final IOException e) {
-			return false;
-		}
-		final BitSet alive = new BitSet(total);
-		if (!validateCacheArrays(turns, legalAlive, alive))
-			return false;
-		aliveW = w;
-		aliveH = h;
-		aliveVMAX = vmax;
-		aliveSpan = span;
-		turnsArr = turns;
-		aliveStates = alive;
-		final long tLoad = System.nanoTime();
-		game.checkPreparation();
-		if (!tryLoadDerived()) {
-			derivePrecomputes(legalAlive);
-			saveDerived();
-		}
-		final long tDerive = System.nanoTime();
-		if (game.autoMode)
-			System.out.printf("[reachability] cache-hit load=%.0fms derive=%.0fms total=%.0fms alive=%d%n",
-					(tLoad - t0) / 1e6, (tDerive - tLoad) / 1e6, (tDerive - t0) / 1e6, aliveStates.cardinality());
-		return true;
-	}
-
-	/** Best-effort atomic cache write; failures only cost the speedup. */
-	private void writeReachabilityCache(final short[] legalAlive) {
-		final Path path = reachCachePath();
-		if (path == null)
-			return;
-		try {
-			TrackIO.writeAtomically(path, out ->
-					writeCacheData(out, aliveW, aliveH, aliveVMAX, turnsArr, legalAlive));
-		} catch (final IOException | RuntimeException e) { // a browser's full store throws unchecked
-			System.err.println("[reachability] cache write failed: " + e);
-		}
-	}
-
-	static boolean readCacheData(final InputStream in, final int w, final int h, final int vmax,
-			final int[] turns, final short[] legalAlive) throws IOException {
-		if (turns.length != legalAlive.length)
-			return false;
-		final CRC32 checksum = new CRC32();
-		final CheckedInputStream checked = new CheckedInputStream(in, checksum);
-		final byte[] ioBuffer = new byte[CACHE_IO_BYTES];
-		if (checked.readNBytes(ioBuffer, 0, CACHE_HEADER_BYTES) != CACHE_HEADER_BYTES)
-			return false;
-		final ByteBuffer header = ByteBuffer.wrap(ioBuffer, 0, CACHE_HEADER_BYTES).order(ByteOrder.LITTLE_ENDIAN);
-		if (header.getInt() != CACHE_MAGIC || header.getInt() != w || header.getInt() != h || header.getInt() != vmax)
-			return false;
-		if (!readLittleEndian(checked, turns, ioBuffer) || !readLittleEndian(checked, legalAlive, ioBuffer))
-			return false;
-		if (in.readNBytes(ioBuffer, 0, CACHE_CHECKSUM_BYTES) != CACHE_CHECKSUM_BYTES || in.read() != -1)
-			return false;
-		final int stored = ByteBuffer.wrap(ioBuffer, 0, CACHE_CHECKSUM_BYTES)
-				.order(ByteOrder.LITTLE_ENDIAN).getInt();
-		return Integer.toUnsignedLong(stored) == checksum.getValue();
-	}
-
-	static void writeCacheData(final OutputStream out, final int w, final int h, final int vmax,
-			final int[] turns, final short[] legalAlive) throws IOException {
-		if (turns.length != legalAlive.length)
-			throw new IllegalArgumentException("cache array lengths differ");
-		final CRC32 checksum = new CRC32();
-		final CheckedOutputStream checked = new CheckedOutputStream(out, checksum);
-		final ByteBuffer buffer = ByteBuffer.allocate(CACHE_IO_BYTES).order(ByteOrder.LITTLE_ENDIAN);
-		buffer.putInt(CACHE_MAGIC).putInt(w).putInt(h).putInt(vmax);
-		writeLittleEndian(checked, buffer, turns);
-		writeLittleEndian(checked, buffer, legalAlive);
-		flush(checked, buffer);
-		buffer.putInt((int) checksum.getValue());
-		flush(out, buffer);
-	}
-
-	static boolean readLittleEndian(final InputStream in, final int[] values, final byte[] buffer) throws IOException {
-		if (buffer.length < Integer.BYTES)
-			throw new IllegalArgumentException("integer IO buffer is too small");
-		final ByteBuffer bytes = ByteBuffer.wrap(buffer).order(ByteOrder.LITTLE_ENDIAN);
-		int offset = 0;
-		while (offset < values.length) {
-			final int count = Math.min(values.length - offset, buffer.length / Integer.BYTES);
-			final int byteCount = count * Integer.BYTES;
-			if (in.readNBytes(buffer, 0, byteCount) != byteCount)
-				return false;
-			bytes.clear();
-			bytes.limit(byteCount);
-			bytes.asIntBuffer().get(values, offset, count);
-			offset += count;
-		}
-		return true;
-	}
-
-	static boolean readLittleEndian(final InputStream in, final short[] values, final byte[] buffer) throws IOException {
-		if (buffer.length < Short.BYTES)
-			throw new IllegalArgumentException("short IO buffer is too small");
-		final ByteBuffer bytes = ByteBuffer.wrap(buffer).order(ByteOrder.LITTLE_ENDIAN);
-		int offset = 0;
-		while (offset < values.length) {
-			final int count = Math.min(values.length - offset, buffer.length / Short.BYTES);
-			final int byteCount = count * Short.BYTES;
-			if (in.readNBytes(buffer, 0, byteCount) != byteCount)
-				return false;
-			bytes.clear();
-			bytes.limit(byteCount);
-			bytes.asShortBuffer().get(values, offset, count);
-			offset += count;
-		}
-		return true;
-	}
-
-	static boolean validateCacheArrays(final int[] turns, final short[] legalAlive, final BitSet alive) {
-		if (turns.length != legalAlive.length)
-			return false;
-		for (int i = 0; i < turns.length; i++) {
-			final int mask = Short.toUnsignedInt(legalAlive[i]);
-			if ((mask & ~CACHE_DIRECTION_MASK) != 0)
-				return false;
-			if (turns[i] == Integer.MAX_VALUE) {
-				if (mask != 0)
-					return false;
-			} else {
-				if (turns[i] < 1)
-					return false;
-				alive.set(i);
-			}
-		}
-		return true;
-	}
-
-	private static void writeLittleEndian(final OutputStream out, final ByteBuffer buffer, final int[] values)
-			throws IOException {
-		for (final int value : values) {
-			if (buffer.remaining() < Integer.BYTES)
-				flush(out, buffer);
-			buffer.putInt(value);
-		}
-	}
-
-	private static void writeLittleEndian(final OutputStream out, final ByteBuffer buffer, final short[] values)
-			throws IOException {
-		for (final short value : values) {
-			if (buffer.remaining() < Short.BYTES)
-				flush(out, buffer);
-			// Two bytes, not putShort: the browser's Java (CheerpJ) advances the position
-			// there without storing anything, so no map saved in a browser ever loaded.
-			buffer.put((byte) value).put((byte) (value >> 8));
-		}
-	}
-
-	private static void flush(final OutputStream out, final ByteBuffer buffer) throws IOException {
-		out.write(buffer.array(), 0, buffer.position());
-		buffer.clear();
 	}
 
 }

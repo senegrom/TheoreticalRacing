@@ -26,10 +26,6 @@ public final class TrackIO {
 	private static final Path USER_PROPERTIES = INSTALL_DIR.resolve("user.properties");
 	private static final Path GAME_LOG = INSTALL_DIR.resolve("last_game.log");
 	private static final Path TRACKS_DIR = INSTALL_DIR.resolve("tracks");
-	// Generation 2 was first built with a synchronized fallback edge cache.
-	// Even checksum-valid old maps may encode a wrong verdict from the old
-	// concurrent table. Keep the root/override, but never reload that generation.
-	private static final Path REACH_CACHE_DIR = locateReachCacheDir().resolve("maps-v2");
 
 	private TrackIO() {}
 
@@ -40,7 +36,7 @@ public final class TrackIO {
 
 	/** Write a complete replacement beside {@code target}, then publish it with
 	 *  one rename. Unique temporary files keep concurrent game instances from
-	 *  truncating each other's properties, logs, dumps or reachability caches. */
+	 *  truncating each other's properties, logs or dumps. */
 	static void writeAtomically(final Path target, final OutputWriter writer) throws IOException {
 		write(target, writer, false);
 	}
@@ -89,47 +85,6 @@ public final class TrackIO {
 				failure.addSuppressed(cleanupFailure);
 			}
 		}
-	}
-
-	/** Temporary files of writes whose process died before the rename -- a JVM
-	 *  the kernel killed for memory, as the bench box's fleet does -- are never
-	 *  published and never deleted: hundreds of MB each in a cache directory.
-	 *  Delete those untouched for an hour (a live write takes seconds); returns
-	 *  how many went. Best effort (review, 2026-09-28). */
-	static int deleteAbandonedTemporaries(final Path dir, final long nowMillis) {
-		final java.util.List<Path> files;
-		try (java.util.stream.Stream<Path> entries = Files.list(dir)) {
-			files = entries.toList();
-		} catch (final IOException | RuntimeException bestEffort) {
-			return 0; // a directory we cannot list keeps its files
-		}
-		int deleted = 0;
-		for (final Path file : files) {
-			// One file another process holds or removes keeps only itself: the
-			// sweep used to stop at the first (review, 2026-09-29).
-			try {
-				final String name = file.getFileName().toString();
-				if (name.startsWith(".") && name.contains(".tmp.") && Files.isRegularFile(file)
-						&& nowMillis - Files.getLastModifiedTime(file).toMillis() > ABANDONED_AFTER_MILLIS
-						&& Files.deleteIfExists(file))
-					deleted++;
-			} catch (final IOException | RuntimeException bestEffort) {
-				// the next process's sweep tries it again
-			}
-		}
-		return deleted;
-	}
-
-	private static final long ABANDONED_AFTER_MILLIS = 3_600_000L;
-	private static final java.util.concurrent.atomic.AtomicBoolean CACHE_SWEPT =
-			new java.util.concurrent.atomic.AtomicBoolean();
-
-	/** Sweep the map-cache directory once per process, when its first
-	 *  preparation starts: a process whose maps all come from the cache writes
-	 *  nothing, and the bench box's JVMs mostly do (review, 2026-09-29). */
-	static void sweepCacheDirOnce() {
-		if (CACHE_SWEPT.compareAndSet(false, true) && Files.isDirectory(REACH_CACHE_DIR))
-			deleteAbandonedTemporaries(REACH_CACHE_DIR, System.currentTimeMillis());
 	}
 
 	/** Windows can briefly deny one of two simultaneous replacement renames.
@@ -183,23 +138,6 @@ public final class TrackIO {
 	/** Directory containing .track files. */
 	public static Path tracksDir() {
 		return TRACKS_DIR;
-	}
-
-	/** Versioned directory for all map caches. RACING_REACH_CACHE overrides
-	 *  the root; otherwise use per-user local app data. Cache files are tens of
-	 *  MB, so they must stay out of cloud-synced folders like the install dir. */
-	public static Path reachCacheDir() {
-		return REACH_CACHE_DIR;
-	}
-
-	private static Path locateReachCacheDir() {
-		final String override = System.getenv("RACING_REACH_CACHE");
-		if (override != null && !override.isBlank())
-			return Path.of(override);
-		final String localAppData = System.getenv("LOCALAPPDATA");
-		if (localAppData != null && !localAppData.isBlank())
-			return Path.of(localAppData, "theoreticRacing", "reach_cache");
-		return Path.of(System.getProperty("user.home"), ".theoreticRacing", "reach_cache");
 	}
 
 	/** List names of available tracks (file stem, without .track suffix). */

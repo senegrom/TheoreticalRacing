@@ -107,7 +107,7 @@ final class RoadMap {
 			for (int k = 0; k < 9; k++) {
 				final int nx = cell[0] + k % 3 - 1, ny = cell[1] + k / 3 - 1;
 				if (inside(corridor, nx, ny) && corridor[nx][ny] != NONE && steps[nx][ny] == NONE
-						&& !across(gate, cell[0], cell[1], nx, ny) && game.isMoveLegalGeometryCached(nx, ny, cell[0], cell[1])) {
+						&& !across(gate, cell[0], cell[1], nx, ny) && game.isMoveLegalGeometry(nx, ny, cell[0], cell[1])) {
 					steps[nx][ny] = steps[cell[0]][cell[1]] + 1;
 					queue.add(new int[] { nx, ny });
 				}
@@ -135,7 +135,7 @@ final class RoadMap {
 		for (int k = 0; k < 9; k++) {
 			final int nx = x + k % 3 - 1, ny = y + k / 3 - 1;
 			if (inside(corridor, nx, ny) && corridor[nx][ny] != NONE && across(gate, x, y, nx, ny)
-					&& game.isMoveLegalGeometryCached(x, y, nx, ny))
+					&& game.isMoveLegalGeometry(x, y, nx, ny))
 				return true;
 		}
 		return false;

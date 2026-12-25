@@ -1,14 +1,9 @@
 package tr.logic;
 
 import java.awt.Color;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.BitSet;
 import java.util.List;
 
 /** Lightweight dependency-free regression tests for pure core helpers. */
@@ -28,13 +23,6 @@ public final class CoreTests {
         testTrackNames();
         testTrackListing();
         testBorderValidation();
-        testEdgeLegalCache();
-        testDenseEdgeLegalCache();
-        testParallelPreparationBudget();
-        testSharedDenseEdgeLegalCache();
-        testSharedRasterMaps();
-        testPointContainmentCache();
-        testGeometryCacheThreadIsolation();
         testSharedDistanceMaps();
         testBoundedSolverMemos();
         testEndgameMemoKey();
@@ -46,9 +34,7 @@ public final class CoreTests {
         // Round 310: the ridge-hold predicate tests went with the ridge check.
         testReachabilityFailurePropagation();
         testReachabilityVelocityBounds();
-        testReachabilityCacheIO();
-        testDerivedCacheStreams();
-        testAbandonedTemporariesSwept();
+        testDurableWrite();
         testAutomaticStartPositionBounds();
         testSeededRandomStarts();
         testEmptyTrackUndo();
@@ -271,274 +257,6 @@ public final class CoreTests {
         check(!maxGrid.equals(adjacent), "endgame memo key loses supported 9-bit coordinates");
     }
 
-    private static void testEdgeLegalCache() {
-        final RaceGame.EdgeLegalCache cache = new RaceGame.EdgeLegalCache(1);
-        check(cache.get(0L) == 0, "fresh edge cache should miss");
-        cache.put(0L, false);
-        cache.put(Long.MIN_VALUE, true);
-        check(cache.get(0L) == RaceGame.EdgeLegalCache.FALSE, "zero-key false value was lost");
-        check(cache.get(Long.MIN_VALUE) == RaceGame.EdgeLegalCache.TRUE, "high-bit true value was lost");
-
-        for (int i = 1; i <= 10_000; i++) {
-            final long key = i * 0x9e3779b97f4a7c15L;
-            cache.put(key, (i & 1) == 0);
-        }
-        for (int i = 1; i <= 10_000; i++) {
-            final long key = i * 0x9e3779b97f4a7c15L;
-            final byte expected = (i & 1) == 0 ? RaceGame.EdgeLegalCache.TRUE : RaceGame.EdgeLegalCache.FALSE;
-            check(cache.get(key) == expected, "edge cache resize lost key " + i);
-        }
-        cache.put(0L, true);
-        check(cache.get(0L) == RaceGame.EdgeLegalCache.TRUE, "edge cache update failed");
-        check(cache.get(123456789L) == 0, "edge cache false hit");
-    }
-
-
-    private static void testDenseEdgeLegalCache() {
-        final RaceGame.DenseEdgeLegalCache cache = RaceGame.DenseEdgeLegalCache.create(3, 4, 10_000);
-        check(cache != null, "small dense edge cache was rejected");
-        final int zero = cache.index(0, 0, 0, 0);
-        final int max = cache.index(2, 3, 14, -9);
-        final int min = cache.index(2, 3, -10, 15);
-        check(zero >= 0 && max >= 0 && min >= 0, "bounded dense edge was rejected");
-        check(zero != max && max != min && zero != min, "dense edge indices collided");
-        cache.put(zero, false);
-        cache.put(max, true);
-        check(cache.get(zero) == RaceGame.DenseEdgeLegalCache.ILLEGAL,
-                "dense false verdict was lost");
-        check(cache.get(max) == RaceGame.DenseEdgeLegalCache.LEGAL,
-                "dense true verdict was lost");
-
-        final RaceGame.DenseEdgeLegalCache packed =
-                RaceGame.DenseEdgeLegalCache.create(1, 1, 10_000);
-        for (int index = 0; index < 16; index++)
-            packed.put(index, (index & 1) == 0);
-        for (int index = 0; index < 16; index++) {
-            final int expected = (index & 1) == 0
-                    ? RaceGame.DenseEdgeLegalCache.LEGAL
-                    : RaceGame.DenseEdgeLegalCache.ILLEGAL;
-            check(packed.get(index) == expected,
-                    "dense packed state failed at slot " + index);
-        }
-
-        final RaceGame.DenseEdgeLegalCache concurrent =
-                RaceGame.DenseEdgeLegalCache.create(1, 1, 10_000);
-        final int edgeA = concurrent.index(0, 0, 0, 0);
-        final int edgeB = concurrent.index(0, 0, 0, 1);
-        final int edgeC = concurrent.index(0, 0, 0, 2);
-        final int word = edgeA >>> 4;
-        check(word == edgeB >>> 4 && word == edgeC >>> 4,
-                "dense concurrency test edges do not share one word");
-        final int snapshotA = concurrent.states[word];
-        final int snapshotB = concurrent.states[word];
-        concurrent.states[word] = snapshotA
-                | RaceGame.DenseEdgeLegalCache.LEGAL << ((edgeA & 15) << 1);
-        concurrent.states[word] = snapshotB
-                | RaceGame.DenseEdgeLegalCache.LEGAL << ((edgeB & 15) << 1);
-        check(concurrent.get(edgeA) == RaceGame.DenseEdgeLegalCache.UNKNOWN,
-                "stale dense write manufactured a false verdict");
-        check(concurrent.get(edgeB) == RaceGame.DenseEdgeLegalCache.LEGAL,
-                "stale dense write lost its own verdict");
-        concurrent.put(edgeA, true);
-        concurrent.put(edgeC, false);
-        check(concurrent.get(edgeA) == RaceGame.DenseEdgeLegalCache.LEGAL
-                && concurrent.get(edgeB) == RaceGame.DenseEdgeLegalCache.LEGAL,
-                "dense retry did not preserve both legal verdicts");
-        check(concurrent.get(edgeC) == RaceGame.DenseEdgeLegalCache.ILLEGAL,
-                "dense illegal state encoding failed");
-        check(cache.index(-1, 0, 0, 0) == -1, "negative origin entered dense cache");
-        check(cache.index(3, 0, 3, 0) == -1, "wide origin entered dense cache");
-        check(cache.index(0, 0, 13, 0) == -1, "overspeed delta entered dense cache");
-        check(RaceGame.DenseEdgeLegalCache.create(500, 500, 1_000) == null,
-                "dense cache ignored its memory cap");
-
-        check(cache.getFinish(zero) == RaceGame.DenseEdgeLegalCache.UNKNOWN,
-                "finish cache was not lazy/unknown");
-        cache.putFinish(zero, true);
-        cache.putFinish(max, false);
-        check(cache.getFinish(zero) == RaceGame.DenseEdgeLegalCache.LEGAL,
-                "finish true verdict was lost");
-        check(cache.getFinish(max) == RaceGame.DenseEdgeLegalCache.ILLEGAL,
-                "finish false verdict was lost");
-        check(cache.get(zero) == RaceGame.DenseEdgeLegalCache.ILLEGAL
-                && cache.get(max) == RaceGame.DenseEdgeLegalCache.LEGAL,
-                "finish verdicts corrupted legality verdicts");
-    }
-
-    private static void testParallelPreparationBudget() {
-        final long mib = 1L << 20;
-        check(RaceGame.parallelPreparationFits(2_048 * mib, 170 * mib, 360 * mib),
-                "safe parallel preparation was rejected");
-        check(!RaceGame.parallelPreparationFits(1_024 * mib, 260 * mib, 300 * mib),
-                "parallel preparation ignored the fixed heap reserve");
-        check(!RaceGame.parallelPreparationFits(2_048 * mib, Long.MAX_VALUE, 1),
-                "parallel preparation accepted an overflow estimate");
-        check(!RaceGame.parallelPreparationFits(2_048 * mib, Long.MAX_VALUE - 10, 20),
-                "parallel preparation accepted an addition overflow");
-    }
-
-    private static void testSharedDenseEdgeLegalCache() {
-        final RaceGame.DenseEdgeLegalCache first = RaceGame.DenseEdgeLegalCache.shared(
-                "core-test-track", 3, 4, 10_000, 20_000);
-        final RaceGame.DenseEdgeLegalCache second = RaceGame.DenseEdgeLegalCache.shared(
-                "core-test-track", 3, 4, 10_000, 20_000);
-        check(first != null && first == second, "shared dense edge cache was not reused");
-
-        final int zero = first.index(0, 0, 0, 0);
-        final int max = first.index(2, 3, 14, -9);
-        first.put(zero, false);
-        first.put(max, true);
-        check(second.get(zero) == RaceGame.DenseEdgeLegalCache.ILLEGAL,
-                "shared dense false verdict was lost");
-        check(second.get(max) == RaceGame.DenseEdgeLegalCache.LEGAL,
-                "shared dense true verdict was lost");
-
-        final RaceGame.DenseEdgeLegalCache replacement = RaceGame.DenseEdgeLegalCache.shared(
-                "core-test-track", 4, 4, 10_000, 20_000);
-        check(replacement != null && replacement != first,
-                "dimension change retained an incompatible shared table");
-        check(RaceGame.DenseEdgeLegalCache.shared(
-                "core-test-track", 4, 4, 10_000, 20_000) == replacement,
-                "replacement shared table was not reused");
-
-        final RaceGame.DenseEdgeLegalCache oversized = RaceGame.DenseEdgeLegalCache.shared(
-                "core-test-private", 3, 4, 10_000, 1_000);
-        check(oversized != null, "oversized shared request lost its private fallback");
-        check(RaceGame.DenseEdgeLegalCache.shared(
-                "core-test-private", 3, 4, 10_000, 1_000) != oversized,
-                "table larger than the pool cap was retained globally");
-        // The pool weighs both 2-bit planes, legality and finish verdicts: 7,500
-        // entries are 15,000 cells, over a 10,000-cell cap (review, 2026-09-27).
-        final RaceGame.DenseEdgeLegalCache twoPlanes = RaceGame.DenseEdgeLegalCache.shared(
-                "core-test-planes", 3, 4, 10_000, 10_000);
-        check(RaceGame.DenseEdgeLegalCache.shared("core-test-planes", 3, 4, 10_000, 10_000) != twoPlanes,
-                "the pool counted the legality plane only");
-    }
-
-    private static void testSharedRasterMaps() {
-        RaceGame.clearRasterMemoForTests();
-        final byte[] unitA = new byte[4];
-        final byte[] subA = new byte[64];
-        final RaceGame.RasterMaps first = RaceGame.publishRasterMaps(
-                "core-raster-a", unitA, 2, 2, subA, 8, 8, 100);
-        check(RaceGame.findRasterMaps("core-raster-a", 2, 2) == first,
-                "shared legality rasters were not retained");
-        check(first.unit == unitA && first.sub == subA,
-                "shared legality rasters copied or replaced exact arrays");
-
-        final RaceGame.RasterMaps duplicate = RaceGame.publishRasterMaps(
-                "core-raster-a", new byte[4], 2, 2, new byte[64], 8, 8, 100);
-        check(duplicate == first, "same geometry replaced compatible legality rasters");
-
-        final RaceGame.RasterMaps second = RaceGame.publishRasterMaps(
-                "core-raster-b", new byte[1], 1, 1, new byte[16], 4, 4, 80);
-        check(second != null && RaceGame.findRasterMaps("core-raster-b", 1, 1) == second,
-                "second legality raster pair was not retained");
-        check(RaceGame.findRasterMaps("core-raster-a", 2, 2) == null,
-                "legality-raster LRU cap did not evict the eldest entry");
-
-        final RaceGame.RasterMaps replacement = RaceGame.publishRasterMaps(
-                "core-raster-b", new byte[2], 2, 1, new byte[32], 8, 4, 100);
-        check(replacement != second
-                        && RaceGame.findRasterMaps("core-raster-b", 2, 1) == replacement,
-                "dimension change retained incompatible legality rasters");
-
-        final RaceGame.RasterMaps oversized = RaceGame.publishRasterMaps(
-                "core-raster-private", new byte[1], 1, 1, new byte[16], 4, 4, 10);
-        check(oversized != null, "oversized legality rasters lost their private fallback");
-        check(RaceGame.findRasterMaps("core-raster-private", 1, 1) == null,
-                "legality rasters larger than the cap were retained globally");
-        RaceGame.clearRasterMemoForTests();
-    }
-
-    private static void testPointContainmentCache() {
-        final RaceGame.PointContainmentCache cache = new RaceGame.PointContainmentCache(1);
-        check(cache.get(0L, 0L) == 0, "fresh point cache should miss");
-        cache.put(0L, 0L, false);
-        cache.put(0L, Long.MIN_VALUE, true);
-        cache.put(Long.MIN_VALUE, 0L, true);
-        check(cache.get(0L, 0L) == RaceGame.PointContainmentCache.FALSE,
-                "zero-pair false value was lost");
-        check(cache.get(0L, Long.MIN_VALUE) == RaceGame.PointContainmentCache.TRUE,
-                "point cache lost the y coordinate");
-        check(cache.get(Long.MIN_VALUE, 0L) == RaceGame.PointContainmentCache.TRUE,
-                "point cache lost the x coordinate");
-
-        for (int i = 1; i <= 10_000; i++) {
-            final long x = i * 0x9e3779b97f4a7c15L;
-            final long y = Long.rotateLeft(x ^ 0xd1b54a32d192ed03L, i & 63);
-            cache.put(x, y, (i & 1) == 0);
-        }
-        for (int i = 1; i <= 10_000; i++) {
-            final long x = i * 0x9e3779b97f4a7c15L;
-            final long y = Long.rotateLeft(x ^ 0xd1b54a32d192ed03L, i & 63);
-            final byte expected = (i & 1) == 0
-                    ? RaceGame.PointContainmentCache.TRUE : RaceGame.PointContainmentCache.FALSE;
-            check(cache.get(x, y) == expected, "point cache resize lost key pair " + i);
-        }
-        cache.put(0L, 0L, true);
-        check(cache.get(0L, 0L) == RaceGame.PointContainmentCache.TRUE,
-                "point cache update failed");
-        // (0.0, 0.0) is cached: -0.0 has other bits and must not find it.
-        check(cache.get(Double.doubleToRawLongBits(-0.0), Double.doubleToRawLongBits(-0.0)) == 0,
-                "point cache merged distinct double bit patterns");
-    }
-
-    @SuppressWarnings("unchecked")
-    private static void testGeometryCacheThreadIsolation() {
-        try {
-            final RaceGame game = new RaceGame(new java.util.Properties());
-            final java.lang.reflect.Field pointField =
-                    RaceGame.class.getDeclaredField("pointContainmentCaches");
-            pointField.setAccessible(true);
-            final ThreadLocal<RaceGame.PointContainmentCache> caches =
-                    (ThreadLocal<RaceGame.PointContainmentCache>) pointField.get(game);
-            final RaceGame.PointContainmentCache mainCache = caches.get();
-            mainCache.put(11L, 22L, true);
-
-            final java.util.concurrent.atomic.AtomicReference<RaceGame.PointContainmentCache>
-                    workerCache = new java.util.concurrent.atomic.AtomicReference<>();
-            final java.util.concurrent.atomic.AtomicReference<Throwable> failure =
-                    new java.util.concurrent.atomic.AtomicReference<>();
-            final Thread worker = new Thread(() -> {
-                try {
-                    final RaceGame.PointContainmentCache cache = caches.get();
-                    workerCache.set(cache);
-                    cache.put(11L, 22L, false);
-                    check(cache.get(11L, 22L) == RaceGame.PointContainmentCache.FALSE,
-                            "worker point cache lost its private verdict");
-                } catch (final Throwable t) {
-                    failure.set(t);
-                } finally {
-                    game.clearPointContainmentCacheForCurrentThread();
-                }
-            }, "point-cache-isolation-test");
-            worker.start();
-            worker.join(10_000);
-            check(!worker.isAlive(), "point-cache isolation worker hung");
-            check(failure.get() == null, "point-cache isolation worker failed: " + failure.get());
-            check(workerCache.get() != mainCache, "point cache was shared across threads");
-            check(mainCache.get(11L, 22L) == RaceGame.PointContainmentCache.TRUE,
-                    "worker write corrupted the main-thread point cache");
-
-            game.clearPointContainmentCacheForCurrentThread();
-            check(caches.get() != mainCache, "point-cache cleanup retained the old table");
-            game.clearPointContainmentCacheForCurrentThread();
-
-            final java.lang.reflect.Field edgeField =
-                    RaceGame.class.getDeclaredField("edgeLegalCache");
-            edgeField.setAccessible(true);
-            check(edgeField.get(game) == null, "fallback edge cache should be lazy");
-            final java.lang.reflect.Method fallback =
-                    RaceGame.class.getDeclaredMethod("fallbackEdgeLegalCache");
-            fallback.setAccessible(true);
-            final Object first = fallback.invoke(game);
-            check(first != null && first == fallback.invoke(game),
-                    "fallback edge cache was not retained after lazy creation");
-        } catch (final ReflectiveOperationException | InterruptedException e) {
-            throw new AssertionError("geometry-cache isolation test failed", e);
-        }
-    }
 
     private static void testSharedDistanceMaps() {
         Reachability.clearDistanceMemoForTests();
@@ -586,36 +304,51 @@ public final class CoreTests {
             final java.lang.reflect.Method adoptLap = Reachability.class.getDeclaredMethod("adoptLapMemo", String.class);
             for (final var m : new java.lang.reflect.Method[]{publish, publishLap, adopt, adoptLap}) m.setAccessible(true);
 
-            System.setProperty("tr.reachMemoBytes", "180");
+            System.setProperty("tr.reachMemoBytes", String.valueOf(1 << 20));
             Reachability.clearReachMemoForTests();
-            final Reachability first = syntheticReachability(16);
-            final Reachability second = syntheticReachability(16);
-            publish.invoke(first, "memo-a");
-            publish.invoke(second, "memo-b");
-            check(Reachability.reachMemoBytesForTests() <= 180, "reachability memo exceeded configured byte cap");
-            check(!(Boolean) adopt.invoke(syntheticReachability(16), "memo-a"), "reachability memo LRU retained its eldest entry");
-            check((Boolean) adopt.invoke(syntheticReachability(16), "memo-b"), "reachability memo evicted its newest entry");
+            publish.invoke(syntheticReachability(), "memo-a");
+            final long entry = Reachability.reachMemoBytesForTests(), cap = entry * 3 / 2;
+            check(entry > 0, "a published map took no room in the memo");
+            System.setProperty("tr.reachMemoBytes", String.valueOf(cap));
+            Reachability.clearReachMemoForTests();
+            publish.invoke(syntheticReachability(), "memo-a");
+            final Reachability published = syntheticReachability();
+            publish.invoke(published, "memo-b");
+            check(Reachability.reachMemoBytesForTests() == entry, "reachability memo exceeded configured byte cap");
+            check(!(Boolean) adopt.invoke(syntheticReachability(), "memo-a"), "reachability memo LRU retained its eldest entry");
+            final Reachability taken = syntheticReachability();
+            check((Boolean) adopt.invoke(taken, "memo-b"), "reachability memo evicted its newest entry");
+            // A lap race builds its gate maps on these when the memo has no room for the lap bundle.
+            final java.lang.reflect.Field owner = Reachability.class.getDeclaredField("game");
+            owner.setAccessible(true);
+            check(taken.turnsArr == published.turnsArr && taken.aliveStates == published.aliveStates
+                    && taken.openMoves == published.openMoves && taken.roomy0 == published.roomy0 && taken.minShed2 == published.minShed2
+                    && taken.road.legal == published.road.legal && taken.road.describes((RaceGame) owner.get(taken)),
+                    "a game on reused maps lacks some of them");
 
-            System.setProperty("tr.reachMemoBytes", "4096");
+            System.setProperty("tr.reachMemoBytes", String.valueOf(1 << 20));
             Reachability.clearReachMemoForTests();
-            final Reachability lap = syntheticReachability(8);
+            final Reachability lap = syntheticReachability();
             publish.invoke(lap, "memo-lap");
-            lap.gateTurns = new short[][]{new short[8], new short[8], new short[8]};
-            lap.robustReach = new BitSet[]{new BitSet(8), new BitSet(8), new BitSet(8)};
-            lap.aliveStates = new BitSet(8); lap.aliveStates.set(1);
-            lap.roomy0 = new BitSet(8);
-            lap.minShed2 = new byte[8];
+            final int states = lap.turnsArr.length, rows = lap.aliveStates.length;
+            lap.gateTurns = new short[][]{new short[states], new short[states], new short[states]};
+            lap.robustReach = new int[][]{new int[rows], new int[rows], new int[rows]};
+            lap.aliveStates = new int[rows]; lap.aliveStates[1] = 1;
+            lap.openMoves = new int[rows];
+            lap.roomy0 = new int[rows];
+            lap.minShed2 = new byte[states];
             lap.robustSeedFallback = true; lap.phantomAlive = 3;
             publishLap.invoke(lap, "memo-lap");
-            final Reachability adopted = syntheticReachability(8);
+            final Reachability adopted = syntheticReachability();
             check((Boolean) adopt.invoke(adopted, "memo-lap") && (Boolean) adoptLap.invoke(adopted, "memo-lap"),
                     "complete lap bundle was not reusable");
             check(adopted.gateTurns == lap.gateTurns && adopted.robustReach == lap.robustReach
-                    && adopted.aliveStates == lap.aliveStates && adopted.phantomAlive == 3
+                    && adopted.aliveStates == lap.aliveStates && adopted.openMoves == lap.openMoves
+                    && adopted.road.legal == lap.road.legal && adopted.phantomAlive == 3
                     && adopted.robustSeedFallback, "lap memo did not restore the coherent bundle atomically");
             // The entry's key covers the finish line, not the checkpoints: a game
             // with other lap gates takes the base maps but builds its own bundle.
-            final Reachability otherGates = syntheticReachability(8);
+            final Reachability otherGates = syntheticReachability();
             final java.lang.reflect.Field gameField = Reachability.class.getDeclaredField("game");
             gameField.setAccessible(true);
             ((RaceGame) gameField.get(otherGates)).lapGates = new java.awt.geom.Line2D[]{
@@ -625,19 +358,20 @@ public final class CoreTests {
                     "a lap bundle was reused for other checkpoint gates");
 
             final java.lang.reflect.Constructor<OptimalPotential> ctor = OptimalPotential.class
-                    .getDeclaredConstructor(int.class, int.class, int.class, int.class, short[].class);
+                    .getDeclaredConstructor(RoadMoves.class, int.class);
             ctor.setAccessible(true);
             final java.lang.reflect.Method cache = RaceGame.class.getDeclaredMethod("cacheOptimal", String.class, OptimalPotential.class);
             cache.setAccessible(true);
             final java.lang.reflect.Field memo = RaceGame.class.getDeclaredField("OPTIMAL_MEMO"); memo.setAccessible(true);
-            System.setProperty("tr.optimalMemoBytes", "250");
             RaceGame.clearOptimalMemoForTests();
-            final OptimalPotential one = ctor.newInstance(1, 1, 0, 1, new short[100]);
-            final OptimalPotential two = ctor.newInstance(1, 1, 0, 1, new short[100]);
+            final OptimalPotential one = ctor.newInstance(RoadMoves.blank(1, 1), 1);
+            final OptimalPotential two = ctor.newInstance(RoadMoves.blank(1, 1), 1);
+            final long optimalCap = one.retainedBytes() * 3 / 2;
+            System.setProperty("tr.optimalMemoBytes", String.valueOf(optimalCap));
             cache.invoke(null, "one", one); cache.invoke(null, "two", two);
             @SuppressWarnings("unchecked") final java.util.Map<String, OptimalPotential> cached =
                     (java.util.Map<String, OptimalPotential>) memo.get(null);
-            check(RaceGame.optimalMemoBytesForTests() <= 250 && !cached.containsKey("one") && cached.get("two") == two,
+            check(RaceGame.optimalMemoBytesForTests() <= optimalCap && !cached.containsKey("one") && cached.get("two") == two,
                     "optimal-potential memo did not evict by byte budget");
         } catch (final ReflectiveOperationException error) {
             throw new AssertionError("solver memo budget test failed", error);
@@ -648,12 +382,13 @@ public final class CoreTests {
         }
     }
 
-    private static Reachability syntheticReachability(final int states) {
+    private static Reachability syntheticReachability() {
         final Reachability r = new Reachability(new RaceGame(new java.util.Properties()));
-        r.aliveW = 1; r.aliveH = 1; r.aliveVMAX = 0; r.aliveSpan = 1;
-        r.turnsArr = new int[states]; r.aliveStates = new BitSet(states);
-        r.roomy0 = new BitSet(states);
-        r.minShed2 = new byte[states];
+        r.road = RoadMoves.blank(1, 1);
+        r.aliveW = 1; r.aliveH = 1; r.aliveVMAX = RoadMoves.VMAX; r.aliveSpan = RoadMoves.SPAN;
+        r.turnsArr = new short[r.road.count * RoadMoves.STATES]; r.minShed2 = new byte[r.turnsArr.length];
+        r.aliveStates = new int[r.road.legal.length]; r.openMoves = new int[r.road.legal.length];
+        r.roomy0 = new int[r.road.legal.length];
         return r;
     }
 
@@ -691,14 +426,7 @@ public final class CoreTests {
         check(RaceGame.aiVelocityOutOfRange(Integer.MAX_VALUE, 0),
                 "maximum integer velocity escaped the AI bound");
 
-        final Reachability reach = new Reachability(new RaceGame(new java.util.Properties()));
-        reach.aliveW = 1;
-        reach.aliveH = 1;
-        reach.aliveVMAX = RaceGame.AI_MAX_SPEED;
-        reach.aliveSpan = 2 * reach.aliveVMAX + 1;
-        final int states = reach.aliveSpan * reach.aliveSpan;
-        reach.aliveStates = new java.util.BitSet(states);
-        reach.turnsArr = new int[states];
+        final Reachability reach = syntheticReachability();
         check(!reach.isAlive(0, 0, Integer.MIN_VALUE, 0),
                 "minimum integer velocity escaped the reachability bound");
         check(reach.turnsToFinish(0, 0, Integer.MIN_VALUE, 0) == Integer.MAX_VALUE,
@@ -725,81 +453,6 @@ public final class CoreTests {
             throw new AssertionError("background reachability failure was swallowed");
         } catch (final IllegalStateException actual) {
             check(actual == expected, "reachability failure identity was not preserved");
-        }
-    }
-
-    private static void testReachabilityCacheIO() {
-        final int[] expectedInts = {1, Integer.MAX_VALUE, 0x01020304, -7};
-        final ByteBuffer intBytes = ByteBuffer.allocate(expectedInts.length * Integer.BYTES)
-                .order(ByteOrder.LITTLE_ENDIAN);
-        for (final int value : expectedInts)
-            intBytes.putInt(value);
-        final int[] actualInts = new int[expectedInts.length];
-        try {
-            check(Reachability.readLittleEndian(new ByteArrayInputStream(intBytes.array()), actualInts, new byte[5]),
-                    "chunked integer cache read failed");
-            check(Arrays.equals(expectedInts, actualInts), "integer cache byte order changed");
-            check(!Reachability.readLittleEndian(
-                    new ByteArrayInputStream(Arrays.copyOf(intBytes.array(), intBytes.array().length - 1)),
-                    new int[expectedInts.length], new byte[7]), "truncated integer cache was accepted");
-        } catch (final IOException error) {
-            throw new AssertionError("cache integer test failed", error);
-        }
-
-        final short[] expectedShorts = {0, 1, 0x101, 7};
-        final ByteBuffer shortBytes = ByteBuffer.allocate(expectedShorts.length * Short.BYTES)
-                .order(ByteOrder.LITTLE_ENDIAN);
-        for (final short value : expectedShorts)
-            shortBytes.putShort(value);
-        final short[] actualShorts = new short[expectedShorts.length];
-        try {
-            check(Reachability.readLittleEndian(new ByteArrayInputStream(shortBytes.array()), actualShorts, new byte[3]),
-                    "chunked short cache read failed");
-            check(Arrays.equals(expectedShorts, actualShorts), "short cache byte order changed");
-        } catch (final IOException error) {
-            throw new AssertionError("cache short test failed", error);
-        }
-
-        final BitSet alive = new BitSet();
-        check(Reachability.validateCacheArrays(
-                new int[]{1, Integer.MAX_VALUE, 3}, new short[]{1, 0, 0x101}, alive),
-                "valid cache arrays were rejected");
-        check(alive.cardinality() == 2 && alive.get(0) && alive.get(2), "alive cache set was decoded incorrectly");
-        check(!Reachability.validateCacheArrays(new int[]{0}, new short[]{0}, new BitSet()),
-                "zero-turn cache state was accepted");
-        check(!Reachability.validateCacheArrays(new int[]{Integer.MAX_VALUE}, new short[]{1}, new BitSet()),
-                "unreachable cache state retained a successor mask");
-        check(!Reachability.validateCacheArrays(new int[]{1}, new short[]{1 << 9}, new BitSet()),
-                "cache mask accepted a non-direction bit");
-
-        final int[] cacheTurns = {1, Integer.MAX_VALUE, 3};
-        final short[] cacheMasks = {1, 0, 0x101};
-        try {
-            final ByteArrayOutputStream encoded = new ByteArrayOutputStream();
-            Reachability.writeCacheData(encoded, 2, 3, RaceGame.AI_MAX_SPEED, cacheTurns, cacheMasks);
-            final byte[] cache = encoded.toByteArray();
-            final int[] decodedTurns = new int[cacheTurns.length];
-            final short[] decodedMasks = new short[cacheMasks.length];
-            check(Reachability.readCacheData(new ByteArrayInputStream(cache), 2, 3,
-                    RaceGame.AI_MAX_SPEED, decodedTurns, decodedMasks), "checksummed cache round-trip failed");
-            check(Arrays.equals(cacheTurns, decodedTurns) && Arrays.equals(cacheMasks, decodedMasks),
-                    "checksummed cache round-trip changed data");
-
-            final byte[] corrupted = cache.clone();
-            corrupted[4 * Integer.BYTES] = 2; // turn 1 -> turn 2: structurally valid, checksum-invalid
-            check(!Reachability.readCacheData(new ByteArrayInputStream(corrupted), 2, 3,
-                    RaceGame.AI_MAX_SPEED, new int[cacheTurns.length], new short[cacheMasks.length]),
-                    "same-size cache corruption was accepted");
-            check(!Reachability.readCacheData(
-                    new ByteArrayInputStream(Arrays.copyOf(cache, cache.length - 1)), 2, 3,
-                    RaceGame.AI_MAX_SPEED, new int[cacheTurns.length], new short[cacheMasks.length]),
-                    "truncated checksummed cache was accepted");
-            final byte[] trailing = Arrays.copyOf(cache, cache.length + 1);
-            check(!Reachability.readCacheData(new ByteArrayInputStream(trailing), 2, 3,
-                    RaceGame.AI_MAX_SPEED, new int[cacheTurns.length], new short[cacheMasks.length]),
-                    "checksummed cache accepted trailing data");
-        } catch (final IOException error) {
-            throw new AssertionError("cache checksum test failed", error);
         }
     }
 
@@ -986,66 +639,10 @@ public final class CoreTests {
         }
     }
 
-    /** Review, 2026-09-28: the derived cache is streamed both ways, and since
-     *  the unread maps went it holds roomy0 and minShed2 only (.derived2). */
-    private static void testDerivedCacheStreams() {
-        final int total = 1000;
-        final java.util.Random random = new java.util.Random(7);
-        final java.util.BitSet r0 = new java.util.BitSet(total);
-        final byte[] shed = new byte[total];
-        for (int i = 0; i < total; i++) {
-            if (random.nextInt(3) == 0) r0.set(i);
-            shed[i] = (byte) (random.nextInt(4) == 0 ? random.nextInt(256) : 255);
-        }
+    /** A durable write publishes like an atomic one. */
+    private static void testDurableWrite() {
         try {
-            final java.io.ByteArrayOutputStream streamed = new java.io.ByteArrayOutputStream();
-            Reachability.writeDerivedCache(streamed, new Reachability.Derived(r0, shed));
-            final byte[] file = streamed.toByteArray();
-            final Reachability.Derived d = Reachability.readDerivedCache(new java.io.ByteArrayInputStream(file), total);
-            check(d != null && d.roomy0().equals(r0) && java.util.Arrays.equals(d.minShed2(), shed),
-                    "a derived cache did not read back");
-            check(Reachability.readDerivedCache(new java.io.ByteArrayInputStream(file), total + 1) == null,
-                    "a cache for another state count was accepted");
-            final byte[] flipped = file.clone();
-            flipped[12] ^= 1; // the checksum
-            check(Reachability.readDerivedCache(new java.io.ByteArrayInputStream(flipped), total) == null,
-                    "a checksum mismatch was accepted");
-            final byte[] oldFormat = file.clone();
-            oldFormat[3] ^= 0x7F; // another magic: the five-map .derived of before
-            check(Reachability.readDerivedCache(new java.io.ByteArrayInputStream(oldFormat), total) == null,
-                    "a file of another format was accepted");
-            boolean truncatedRejected;
-            try {
-                truncatedRejected = Reachability.readDerivedCache(new java.io.ByteArrayInputStream(
-                        java.util.Arrays.copyOf(file, file.length - 5)), total) == null;
-            } catch (final java.io.IOException expected) {
-                truncatedRejected = true;
-            }
-            check(truncatedRejected, "a truncated cache was accepted");
-        } catch (final java.io.IOException e) {
-            throw new AssertionError(e);
-        }
-    }
-
-    /** Review, 2026-09-28: a killed writer's temporary file is swept once it
-     *  has sat untouched for an hour; a fresh one may be a live write. */
-    private static void testAbandonedTemporariesSwept() {
-        try {
-            final java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("sweep");
-            final long now = 100_000_000_000L;
-            final String[] names = {".reach-a.bin.tmp.1.tmp", ".reach-b.bin.tmp.2.tmp", "reach-c.bin", "keep.tmp.3"};
-            final long[] ages = {7_200_000L, 60_000L, 7_200_000L, 7_200_000L};
-            for (int i = 0; i < names.length; i++) {
-                final java.nio.file.Path p = dir.resolve(names[i]);
-                java.nio.file.Files.write(p, new byte[8]);
-                java.nio.file.Files.setLastModifiedTime(p, java.nio.file.attribute.FileTime.fromMillis(now - ages[i]));
-            }
-            check(TrackIO.deleteAbandonedTemporaries(dir, now) == 1, "the sweep deleted other than the one stale temporary");
-            check(!java.nio.file.Files.exists(dir.resolve(names[0])), "a stale temporary survived");
-            for (int i = 1; i < names.length; i++)
-                check(java.nio.file.Files.exists(dir.resolve(names[i])), names[i] + " was swept");
-            // A durable write publishes like an atomic one.
-            final java.nio.file.Path settings = dir.resolve("user.properties");
+            final java.nio.file.Path settings = java.nio.file.Files.createTempDirectory("durable").resolve("user.properties");
             TrackIO.writeDurably(settings, out -> out.write("a=1\n".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
             check(java.nio.file.Files.readString(settings).equals("a=1\n"), "a durable write did not publish");
         } catch (final java.io.IOException e) {

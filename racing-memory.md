@@ -1,5 +1,87 @@
 # racing-memory.md — full working state for continuing the AI campaign
 
+## Round 359 promoted (2026-12-25): the maps hold the road, not the board
+
+The go, on 2026-12-25, came from the operator, under the owner's word of the day before, "Try to answer yourself most
+questions": "Afterwards round 359, once its fleet is through and equal race for race; that one may land without
+asking again if everything comes out the same, because no car drives differently." Told of the one exception, the
+browser's Monaco (below), the operator answered: "yes, round 359 may land once its fleet is equal race for race, also
+with Monaco's cars driving in the browser as on the desktop at three laps or more. That removes a difference between
+the two versions; say so in one line of the description."
+
+On the desktop no car drives differently. The engine's maps hold the course's road cells instead of the whole board,
+the road is told by arithmetic, and nothing is kept on disk any more. A race starts in a fraction of the time, takes
+a third to a half of the memory, and the web page races every course, the Nordschleife among them.
+
+**Where it comes from.** The owner asked on 2026-12-24 about porting the engine to the language Blood. The pilot of
+that night (geometry and maps, identical on all 84 courses) was fast mostly for another reason: a control in Java
+with the same storage was as fast once warm. The owner on 2026-12-25: "yes" to doing this in the Java engine first
+and the port after it.
+
+**What changes.**
+
+- Places. A move can only start from a cell of the corridor or the grid, or from one of the few cells beyond a
+  closing edge: 3,093 of Monaco's 50,176 cells, 6,887 of the Nordschleife's 201,903. RoadMoves.java numbers these
+  places and lists each one's 625 moves once, as 25 rows of 25 bits: legal, over the finish line with a legal run-up,
+  over the pocket of the grid. The maps count their states by place; the cells that are none share place 0, where
+  nothing is alive.
+- Searches. A search runs backwards from the moves that end it; the states that could make a move next are three rows
+  of three bits, so one mask finds the new ones. The finish map, the gate maps, the fault-tolerant sets, the coherent
+  alive set, the roomy and braking sweeps and the exact race map work so.
+- The road. Corridor.java answers whether a point is on the road from the course's corner points, with the tolerance
+  the referee's shapes have; the shapes themselves are only drawn. Walls are tested in whole numbers.
+- Gone: the map files (.bin, .derived2, .edges) with their formats, checksums and folder, the dense and the fallback
+  edge table, the referee's edge memo, the point memo, both rasters, the pocket table (PocketCells.java), the worker
+  that built the exact race map beside the others, the page's shipped tables with their build step (13.6 MB of the
+  site; five minutes of every deploy) and the maps it kept in the visitor's browser. What an earlier version stored
+  there is deleted. The engine, the page and their tests are about 1,900 lines shorter.
+
+**The exact race map keeps its old eligibility**, measured as if it held every board cell: the Nordschleife at three
+laps has none, as before, though it would take 77 MB now. With it its cars would drive differently; that is a round
+of its own.
+
+**One difference between the two versions goes.** The heap is asked for what the map really takes, and the browser's
+Java has 1 GiB: at three laps or more Monaco's exact race map did not fit there and now does, so its cars race in the
+browser as on the desktop. At five laps the same goes for twelve courses, some of which the page refused before; at
+one lap, the page's default, only for the Nordschleife, refused before.
+
+**The same maps.** Seventeen maps a course (legal, finishing and pocket moves of every cell, the finish map with its
+sweeps, the gate maps, the fault-tolerant sets, the exact race map at three laps) were hashed over every cell,
+velocity and event count in both engines: equal on all 84 courses, and on three of them at one lap too.
+tests/tr/logic/RoadTests.java holds it from now on: the old rule, written out once more on the referee's shapes,
+against every move of an AI car on shipped and made-up courses (a run by hand over 300 made-up ones, 7,205,098 legal
+moves, found no difference), and the maps of two courses against hashes taken from the engine before.
+
+**The same races.** Round 358's whole fleet was raced again with this round's engine: seven slices on random,
+computed and scattered starts with two, four and eight cars, 84 of 84 courses each, 9,240 races of three laps, none
+unusable. Every one is the same race, and the log files are equal byte for byte.
+
+**Faster** (bench box, one JVM): the maps of all 84 courses in 20 s, one after the other (335 s for 80 of them
+before, cold), and their exact race maps at three laps in another 20 s. Monaco 0.11 and 0.11 s, the double spiral
+dspiral2 1.6 and 2.2 s (135 s cold before). A whole race, processor time and peak memory: eight cars on Monaco 16.3 s
+and 445 MB (19.8 s, 1,160 MB), a duel of three laps on Zandvoort 1.3 s (3.4), on the Nordschleife 12 s (37). In the
+browser, from the click to the ready grid after eight seconds in the dialog (Chromium, this PC): Silverstone 3.5 s
+(10.9), Monaco 3.7 s (17.5), Le Mans 6.1, the Nürburgring 4.5 and the Nordschleife 6.2 s, all three refused before;
+WebKit: Silverstone 4.0, Monaco 3.8, the Nordschleife 5.8 s.
+
+**Checks.** On the box, on the final tree: every Java suite, RoadTests among them; the page's engine built with Java
+17, its tests, and 18 complete races equal byte for byte between the desktop engine and the page's. In a real
+browser, Chromium and WebKit: the whole page test, a golden race and a lap race equal to the desktop's, and the
+Nordschleife and dspiral2, the course with the most road cells, ready to race three laps. The pins, the goldens and
+the smoke checks pass, 38 of 38. One of them had to change: it held that a race without the memory for its maps is
+refused in clear words, and the course it used now fits a heap of 16 MB, so it asks for the Nordschleife with 64.
+
+**The review.** Five agents that had not seen the work read it, each with a scope of its own (2026-12-25); one of
+them planted 75 bugs to see which the tests notice. They found no changed decision on any course, and 28 things to
+repair. Two were real: on a drawn course whose grid or closing corner lies beyond the edge of the board, a person's
+legal move onto it was called illegal, so the car would have crashed; no shipped course has either. A cell a
+hundredth beside a wall longer than 100 cells lost the moves that lead onto it (no car can stand there). The page
+still said that saved maps can skip work. And eight planted bugs that change a shipped course got past the tests:
+RoadTests now asks beside every wall on both sides of the tolerance, holds the maps of five courses instead of two
+and four drawn courses at the edge of the board, and fifteen bugs planted again are all noticed. After the repairs
+the two engines were asked side by side on 1,840 more made-up courses, roads from the board's edge, edges of up to
+500 cells, loops whose closing edge lies along a wall among them: 2.3 billion moves, no difference.
+
 ## Round 358 promoted (2026-12-25): who is ahead is read on the road
 
 The go, on 2026-12-25, came from the operator, under the owner's word of the day before, "Try to answer yourself most

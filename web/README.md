@@ -68,14 +68,10 @@ the repository's supported JDK 25+.
 
 ```sh
 python3 -m pip install -r web/requirements-icons.txt
-sh web/build.sh            # RACING_NO_TABLES=1 sh web/build.sh: without the courses' tables
+sh web/build.sh
 python3 web/serve.py --port 8080
 # Open http://localhost:8080
 ```
-
-The build also prepares every course once for its table of checked moves: three
-JVMs of up to 3 GB each, for some minutes. A local site built without the tables
-races the same; first races on it start later.
 
 Serve the contents of `web/dist` over HTTP(S) with byte-range support (206 /
 Content-Range). Subdirectory hosting is supported. Opening `index.html` as a
@@ -177,29 +173,19 @@ third-party code downloaded by the browser.
 Every build stamps one engine identity into both `racing.jar` and the worker
 (`web/scripts/engine_identity.py`). For a few minutes after a deploy a browser
 cache can pair a page with a jar from the other side of it; the worker then
-refuses to race and asks for a reload instead of failing midway. The map
-caches the engine keeps in the browser's storage are bounded: each new race
-keeps its own maps and the most recently written others within 1 GiB.
+refuses to race and asks for a reload instead of failing midway.
 
 The first race's Java VM starts loading when the page opens, while that race is
 being set up (not where the visitor asked the browser to save data).
 
-The table of checked moves of every bundled course but the Nordschleife is built
-with the site (`web/dist/tables`, 8 KB to 1 MB a course, 164 KB on average,
-`BrowserBridge tables`), so a first race on it loads the table instead of checking
-every move's geometry. A drawn course has none and computes its own.
+Every race starts a new Java VM and computes its maps: 1 to 3 seconds on the bundled
+circuits, 11 on the largest double spiral (Chromium, 2026-12-25). No map is stored in the
+visitor's browser; what versions before round 359 stored there (up to 1 GiB of maps) is
+deleted when a race is created. Every bundled course can be raced, the Nordschleife
+included: the maps hold the road's cells only.
 
-The engine lets its maps take three quarters of the memory Java reports as
-available, in the browser 768 of 1,024 MiB. The Nordschleife, Le Mans and the
-Nürburgring are over that (2,648, 971 and 934 MiB by the engine's count) and cannot
-be raced in the browser.
-
-Every race starts a new Java VM. The finish and driving maps and the table of
-checked moves are saved in the browser's storage, and the next race on that course
-loads them (`browser_e2e.py` asserts both); the lap maps and the exact
-race map are built again for every race. CheerpJ 4.3 stores nothing on
-`ByteBuffer.putShort` at an even position: write shorts as two bytes in anything
-the browser has to read back.
+CheerpJ 4.3 stores nothing on `ByteBuffer.putShort` at an even position: write shorts as
+two bytes in anything the browser has to read back.
 
 Game and adapter retain AGPL-3.0. CheerpJ has its separate
 [Community License](https://cheerpj.com/docs/licensing.html), covering personal
@@ -249,7 +235,7 @@ its outcome. Deterministic clock tests cover the old five-minute race-loss bug,
 late completion, duplicate telemetry, cancellation and fatal failures.
 
 `instrument_progress.py` inserts only tagged, output-only statements in the
-browser copies of Reachability, OptimalPotential, StartPlacement and geometry setup. Removing
+browser copies of Reachability, RoadMoves, OptimalPotential, StartPlacement and geometry setup. Removing
 those lines and reversing the two audited startup-scheduling edits recovers the
 shared source exactly, which CI asserts. Instrumentation does not change AI
 policies, traversal order, bounds, geometry, caches or tracks. The full parity corpus still
@@ -276,16 +262,13 @@ board or move the pad. Normal resizing/rotation and explicit pan/zoom still work
 Startup has two distinct indicators: the current scan/search, and a checklist
 with a second progress bar for **completed prerequisite stages**, not elapsed
 or remaining time. The actual Java geometry selects six stages for a single-lap
-course (runtime, geometry, distance map, cache check, finish routes, driving
+course (runtime, geometry, distance map, road moves, finish routes, driving
 maps) or nine when lap maps are needed (lap routes, lap safety, lap driving).
 A checkpoint course with an AI adds an Exact race map stage, ten in all;
 this was formerly a lazy calculation on the first AI driving turn. Computed
 starts also add a final Starting alternatives scan: seven stages on an open
 single-lap course, eleven when exact checkpoint-aware race maps are needed.
-When computed starts build the exact map beside the reachability maps, its
-work shows as activity until those reach lap driving, so no stage is marked
-complete while it still runs.
-Validated cache hits can satisfy stages without recomputation. Checkpoint
+Checkpoint
 convergence and the different braking/safety passes remain visible within their
 stage; there is no guessed time percentage or fixed number of convergence rounds.
 

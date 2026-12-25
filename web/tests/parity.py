@@ -3,16 +3,12 @@
 
 No regenerated fixtures, replacement policy or approximate geometry. The twelve
 existing golden hashes are checked as well as full byte-for-byte native logs.
-Each engine builds its maps in its own empty reach cache: a shared cache would
-hand one engine's maps to the other and never compare the browser's
-instrumented searches.
 """
 import argparse
 import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 
@@ -22,10 +18,9 @@ sys.path.insert(0, str(ROOT / 'tests'))
 from golden_races import normalized_log  # noqa: E402
 
 
-def run(args, path, timeout=600, cache=None):
-    env = None if cache is None else dict(os.environ, RACING_REACH_CACHE=str(cache))
+def run(args, path, timeout=600):
     with path.open('w', encoding='utf-8') as output:
-        subprocess.run(args, check=True, stdout=output, stderr=subprocess.STDOUT, timeout=timeout, env=env)
+        subprocess.run(args, check=True, stdout=output, stderr=subprocess.STDOUT, timeout=timeout)
 
 
 def main():
@@ -34,10 +29,6 @@ def main():
     args = parser.parse_args()
     build = ROOT / 'web/build/parity'
     build.mkdir(parents=True, exist_ok=True)
-    desktop_cache, browser_cache = build / 'cache-desktop', build / 'cache-browser'
-    for cache in (desktop_cache, browser_cache):
-        shutil.rmtree(cache, ignore_errors=True)
-        cache.mkdir(exist_ok=True)
     ref = build / 'reference'
     (ref / 'classes').mkdir(parents=True, exist_ok=True)
     sources = sorted(str(p) for p in (ROOT / 'src').rglob('*.java'))
@@ -48,8 +39,7 @@ def main():
     # Original direct rule-contract tests are also run on the generated engine.
     run(['javac', '-encoding', 'UTF-8', '-Xlint:all', '-Werror', '-cp', 'web/dist/racing.jar', '-d', str(build),
          'tests/tr/logic/ReviewRuleTests.java', 'tests/tr/logic/FollowupRuleTests.java', 'tests/tr/logic/StartPlacementTests.java', 'web/tests/BrowserTests.java'], build / 'test-compile.log')
-    run(['java', '-ea', '-Djava.awt.headless=true', '-cp', f'web/dist/racing.jar{os.pathsep}{build}', 'tr.logic.BrowserTests'], build / 'adapter-tests.log',
-        cache=browser_cache)
+    run(['java', '-ea', '-Djava.awt.headless=true', '-cp', f'web/dist/racing.jar{os.pathsep}{build}', 'tr.logic.BrowserTests'], build / 'adapter-tests.log')
     print((build / 'adapter-tests.log').read_text(), flush=True)
     # A test-only telemetry observer holds distance BFS at its entry while
     # humans can place in order, but AI decisions must wait for all maps.
@@ -60,14 +50,14 @@ def main():
     for players, track, laps in [(1, 'hairpin', 1), (4, 'hairpin', 1), (9, 'hairpin', 1), (9, 'monza', 2)]:
         output = build / f'startup-{players}-{laps}.log'
         run(['java', '-ea', '-Djava.awt.headless=true', '-cp', f'{startup}{os.pathsep}web/dist/racing.jar',
-             'tr.logic.StartupTests', str(players), track, str(laps)], output, cache=browser_cache)
+             'tr.logic.StartupTests', str(players), track, str(laps)], output)
         print(output.read_text(), flush=True)
     for roster, track, laps in [('AHHA', 'hairpin', 1), ('AAHA', 'hairpin', 1),
                                 ('HHAA', 'hairpin', 1), ('AAAA', 'hairpin', 1),
                                 ('AHAHAHAHA', 'monza', 2)]:
         output = build / f'player-order-{roster}-{laps}.log'
         run(['java', '-ea', '-Djava.awt.headless=true', '-cp', f'{startup}{os.pathsep}web/dist/racing.jar',
-             'tr.logic.PlayerOrderTests', roster, track, str(laps)], output, cache=browser_cache)
+             'tr.logic.PlayerOrderTests', roster, track, str(laps)], output)
         print(output.read_text(), flush=True)
     cases = json.loads((ROOT / 'tests/golden_races.json').read_text())['cases']
     if args.quick:
@@ -93,9 +83,8 @@ def main():
         cmd = ['java', '-Xmx2g', '-jar', str(ref / 'racing.jar'), '--auto', '--track', track, '--props', str(props), '--log', str(reference)]
         if seed:
             cmd += ['--seed', seed]
-        run(cmd, build / (name + '.desktop.stdout'), cache=desktop_cache)
-        run(['java', '-Xmx2g', '-Djava.awt.headless=true', '-cp', 'web/dist/racing.jar', 'tr.logic.BrowserBridge', track, str(count), str(laps), seed, str(browser), kind, policy], build / (name + '.browser.stdout'),
-            cache=browser_cache)
+        run(cmd, build / (name + '.desktop.stdout'))
+        run(['java', '-Xmx2g', '-Djava.awt.headless=true', '-cp', 'web/dist/racing.jar', 'tr.logic.BrowserBridge', track, str(count), str(laps), seed, str(browser), kind, policy], build / (name + '.browser.stdout'))
         if reference.read_bytes() != browser.read_bytes():
             import difflib
             diff = ''.join(difflib.unified_diff(reference.read_text().splitlines(True), browser.read_text().splitlines(True)))

@@ -20,7 +20,6 @@ import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.BitSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -117,11 +116,15 @@ public final class LapMemoPublicationTests {
             return method.invoke(reach, "lap-publication-test");
         }
         private static void fill(final Reachability reach) {
-            reach.aliveW = reach.aliveH = reach.aliveSpan = 1;
-            reach.turnsArr = new int[]{0};
-            reach.aliveStates = new BitSet(1); reach.aliveStates.set(0);
-            reach.roomy0 = new BitSet(1);
-            reach.minShed2 = new byte[]{0};
+            reach.road = RoadMoves.blank(1, 1);
+            reach.aliveW = reach.aliveH = 1;
+            reach.aliveVMAX = RoadMoves.VMAX; reach.aliveSpan = RoadMoves.SPAN;
+            final int states = reach.road.count * RoadMoves.STATES, rows = reach.road.legal.length;
+            reach.turnsArr = new short[states];
+            reach.aliveStates = new int[rows]; java.util.Arrays.fill(reach.aliveStates, RoadMoves.ROW);
+            reach.openMoves = new int[rows];
+            reach.roomy0 = new int[rows];
+            reach.minShed2 = new byte[states];
         }
         public static void main(final String[] args) throws Exception {
             final Path go = Path.of(args[0]);
@@ -131,7 +134,7 @@ public final class LapMemoPublicationTests {
             invoke(publisher, "publishMemo");
             fill(publisher);
             publisher.gateTurns = new short[][]{{0}, {0}, {0}};
-            publisher.robustReach = new BitSet[]{new BitSet(1), new BitSet(1), new BitSet(1)};
+            publisher.robustReach = new int[][]{{0}, {0}, {0}};
             final Field fallback = Reachability.class.getDeclaredField("robustSeedFallback");
             final Field phantom = Reachability.class.getDeclaredField("phantomAlive");
             fallback.setAccessible(true); phantom.setAccessible(true);
@@ -156,7 +159,7 @@ public final class LapMemoPublicationTests {
             reading.start(); writing.start(); reading.join(); writing.join();
             if (failure.get() != null) throw new AssertionError("publication schedule failed", failure.get());
             check(Boolean.TRUE.equals(invoke(reader, "adoptLapMemo")), "complete lap memo missing");
-            for (final String name : new String[]{"gateTurns", "robustReach", "aliveStates", "roomy0", "minShed2"}) {
+            for (final String name : new String[]{"gateTurns", "robustReach", "aliveStates", "openMoves", "roomy0", "minShed2"}) {
                 final Field field = Reachability.class.getDeclaredField(name);
                 field.setAccessible(true);
                 check(field.get(reader) == field.get(publisher), "partial lap field: " + name);

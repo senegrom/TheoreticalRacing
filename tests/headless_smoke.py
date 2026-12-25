@@ -2,7 +2,6 @@
 """Headless auto-play, batch memory recovery, and result-write failures."""
 
 from pathlib import Path
-import os
 import shutil
 import subprocess
 import tempfile
@@ -11,15 +10,14 @@ ROOT = Path(__file__).resolve().parents[1]
 JAR = ROOT / "theoreticRacing.jar"
 
 
-def run_solo(work: Path, seed: str, log: str, *, heap: str = "256m",
-             cache: Path | None = None) -> subprocess.CompletedProcess:
+def run_solo(work: Path, seed: str, log: str, *, heap: str = "256m", memo: bool = False,
+             track: str = "chicane") -> subprocess.CompletedProcess:
     return subprocess.run(
         ["java", f"-Xms{heap}", f"-Xmx{heap}", "-XX:+UseSerialGC",
-         "-XX:ActiveProcessorCount=1", "-Dtr.reachMemoBytes=0",
-         "-jar", str(JAR), "--auto", "--track", "chicane",
+         "-XX:ActiveProcessorCount=1", *([] if memo else ["-Dtr.reachMemoBytes=0"]),
+         "-jar", str(JAR), "--auto", "--track", track,
          "--props", "solo.properties", "--seed", seed, "--log", log],
         cwd=work, capture_output=True, text=True, timeout=180,
-        env=dict(os.environ, RACING_REACH_CACHE=str(cache or work / "reach-cache")),
     )
 
 
@@ -29,8 +27,8 @@ def check_batch_memory(work: Path) -> None:
     batch = run_solo(work, "1-12", "batch.log", heap="64m")
     if batch.returncode != 0:
         raise SystemExit(f"low-memory batch failed\n{batch.stdout}\n{batch.stderr}")
-    if "cache-hit" not in batch.stdout:
-        raise SystemExit("batch did not exercise cached map loading")
+    if batch.stdout.count("[reachability]") != 12:
+        raise SystemExit("the batch did not build its maps for every seed")
     for seed in range(1, 13):
         single = run_solo(work, str(seed), "single.log", heap="64m")
         if single.returncode != 0:
@@ -40,52 +38,20 @@ def check_batch_memory(work: Path) -> None:
         if b"# results" not in actual or b" FINISH " not in actual or actual != expected:
             raise SystemExit(f"batch seed {seed} differs from the complete fresh-JVM race")
 
-    # An unavailable optional cache exercises the same guard on the compute
-    # path, rather than only validating the disk-load preflight.
-    unavailable_cache = work / "cache-is-a-file"
-    unavailable_cache.write_text("not a directory", encoding="utf-8")
-    uncached = run_solo(work, "1-12", "uncached.log", heap="64m", cache=unavailable_cache)
-    if uncached.returncode != 0:
-        raise SystemExit(f"uncached low-memory batch failed\n{uncached.stdout}\n{uncached.stderr}")
-    for seed in range(1, 13):
-        if (work / f"uncached_s{seed}.log").read_bytes() != (work / f"batch_s{seed}.log").read_bytes():
-            raise SystemExit(f"uncached batch seed {seed} changed the race")
+    # With the memo the later seeds race on the first one's maps: the same races.
+    reused = run_solo(work, "1-3", "reused.log", memo=True)
+    if reused.returncode != 0 or reused.stdout.count("[reachability]") != 1:
+        raise SystemExit(f"a batch with the memo did not reuse its maps\n{reused.stdout}\n{reused.stderr}")
+    for seed in range(1, 4):
+        if (work / f"reused_s{seed}.log").read_bytes() != (work / f"batch_s{seed}.log").read_bytes():
+            raise SystemExit(f"seed {seed} raced differently on reused maps")
 
-    insufficient = run_solo(work, "1", "insufficient.log", heap="16m")
+    # The largest shipped course needs several times this heap for its maps.
+    insufficient = run_solo(work, "1", "insufficient.log", heap="64m", track="nordschleife")
     if insufficient.returncode == 0 or "Reachability needs roughly" not in insufficient.stderr:
         raise SystemExit(f"insufficient heap was not rejected clearly\n{insufficient.stdout}\n{insufficient.stderr}")
     if (work / "insufficient.log").exists():
         raise SystemExit("insufficient-memory run wrote a successful result")
-
-
-def check_cache_generation(work: Path) -> None:
-    cache = work / "migration-cache"
-    first = run_solo(work, "1", "generation-first.log", cache=cache)
-    namespace = cache / "maps-v2"
-    if first.returncode != 0 or not namespace.is_dir():
-        raise SystemExit(f"new cache generation failed\n{first.stdout}\n{first.stderr}")
-    # Simulate checksum-valid files left by the former unversioned writer.
-    old_files = {}
-    for path in namespace.iterdir():
-        old_files[path.name] = path.read_bytes()
-        path.rename(cache / path.name)
-    if not old_files:
-        raise SystemExit("cache-generation test did not create any cached maps")
-    namespace.rmdir()
-    cold = run_solo(work, "1", "generation-cold.log", cache=cache)
-    if cold.returncode != 0 or "cache-hit" in cold.stdout:
-        raise SystemExit(f"unsafe generation was reused\n{cold.stdout}\n{cold.stderr}")
-    warm = run_solo(work, "1", "generation-warm.log", cache=cache)
-    if warm.returncode != 0 or "cache-hit" not in warm.stdout:
-        raise SystemExit(f"new-generation warm cache failed\n{warm.stdout}\n{warm.stderr}")
-    expected = (work / "generation-first.log").read_bytes()
-    for name in ("generation-cold.log", "generation-warm.log"):
-        if (work / name).read_bytes() != expected:
-            raise SystemExit("cache generation changed the race")
-    if any((cache / name).read_bytes() != data for name, data in old_files.items()):
-        raise SystemExit("migration modified old cache evidence")
-    print("HeadlessSmoke: old map generation ignored; fresh cold/warm logs identical")
-
 
 
 def check_log_failures(work: Path) -> None:
@@ -214,7 +180,6 @@ def main() -> int:
             raise SystemExit(
                 f"insufficient-start-grid auto race failed unclearly:\n{narrow.stdout}\n{narrow.stderr}"
             )
-        check_cache_generation(work)
         check_log_failures(work)
         check_batch_memory(work)
     print("HeadlessSmoke: OK")

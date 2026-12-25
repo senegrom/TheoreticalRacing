@@ -19,14 +19,12 @@ public final class PreparationSafetyTests {
     private PreparationSafetyTests() {}
 
     public static void main(final String[] args) {
-        testConcurrentResize();
         testConcurrentGeometry();
         testParallelMaps();
         testPreparationFailures();
         testCheckpointMetadata();
-        testCacheGeneration();
         testCancelledPreparation();
-        System.out.println("PreparationSafetyTests: concurrent fallback, serial/parallel maps, failure recovery, checkpoint metadata and cancelled preparation OK");
+        System.out.println("PreparationSafetyTests: the table of moves under four threads, serial/parallel maps, failure recovery, checkpoint metadata and cancelled preparation OK");
     }
 
     /** Restart cancels the old game's map preparation (owner, 2026-09-27): a
@@ -44,13 +42,13 @@ public final class PreparationSafetyTests {
             throw new AssertionError("a cancelled reachability build completed");
         } catch (final java.util.concurrent.CancellationException expected) {
             // the build stopped at its first check
-        } finally { direct.clearPointContainmentCacheForCurrentThread(); }
+        }
         try {
             OptimalPotential.build(direct, 1, 16L << 20, 16L << 20);
             throw new AssertionError("a cancelled exact-potential build completed");
         } catch (final java.util.concurrent.CancellationException expected) {
             // likewise
-        } finally { direct.clearPointContainmentCacheForCurrentThread(); }
+        }
 
         final RaceGame threaded = corridor();
         threaded.reach.computeDistMap();
@@ -131,36 +129,6 @@ public final class PreparationSafetyTests {
         if (failure.get() != null) throw new AssertionError("concurrent cache/map failure", failure.get());
     }
 
-    private static long key(final int i) {
-        long value = i * 0x9e3779b97f4a7c15L;
-        value = (value ^ (value >>> 30)) * 0xbf58476d1ce4e5b9L;
-        value = (value ^ (value >>> 27)) * 0x94d049bb133111ebL;
-        return value ^ (value >>> 31);
-    }
-    private static void testConcurrentResize() {
-        for (final int initialCapacity : new int[]{4, 1 << 16}) {
-            final RaceGame.EdgeLegalCache cache = new RaceGame.EdgeLegalCache(initialCapacity);
-            final int count = 120_000;
-            final Runnable[] tasks = new Runnable[4];
-            for (int worker = 0; worker < tasks.length; worker++) {
-                final int offset = worker;
-                tasks[worker] = () -> {
-                    for (int i = offset; i < count; i += tasks.length) {
-                        final long k = key(i);
-                        final boolean value = (i & 1) == 0;
-                        cache.put(k, value);
-                        check(cache.get(k) == (value ? RaceGame.EdgeLegalCache.TRUE : RaceGame.EdgeLegalCache.FALSE),
-                                "concurrent table lookup changed verdict");
-                    }
-                };
-            }
-            together(tasks);
-            for (int i = 0; i < count; i++)
-                check(cache.get(key(i)) == ((i & 1) == 0 ? RaceGame.EdgeLegalCache.TRUE : RaceGame.EdgeLegalCache.FALSE),
-                        "resizing lost a key or changed its verdict: " + i);
-        }
-    }
-
     private static RaceGame corridor() {
         final Properties props = new Properties();
         props.setProperty("aiStartPlacement", "informed");
@@ -182,31 +150,33 @@ public final class PreparationSafetyTests {
                 new Player("B", 2, Color.RED, Player.Kind.AI2)};
         game.players[0].setPosition(new int[]{1, 1});
         game.players[1].setPosition(new int[]{2, 2});
-        // No dense cache: force the production fallback without large map allocations.
-        check(get(game, "denseEdgeLegalCache") == null, "fixture did not force fallback");
         return game;
     }
 
+    /** The referee and the AI ask before the table of the places' moves is there, while it is built and after. */
     private static void testConcurrentGeometry() {
         final RaceGame game = corridor();
         final Runnable query = () -> {
-            try {
-                for (int x = 0; x <= game.gameCols; x++) for (int y = 0; y <= game.gameRows; y++)
-                    for (int dx = -4; dx <= 4; dx++) for (int dy = -4; dy <= 4; dy++)
-                        check(game.isMoveLegalGeometry(x, y, x + dx, y + dy)
-                                        == game.isMoveLegalGeometryCached(x, y, x + dx, y + dy),
-                                "cached geometry disagrees with the referee");
-            } finally { game.clearPointContainmentCacheForCurrentThread(); }
+            for (int x = 0; x <= game.gameCols; x++) for (int y = 0; y <= game.gameRows; y++)
+                for (int dx = -13; dx <= 13; dx++) for (int dy = -4; dy <= 4; dy++)
+                    check(game.isMoveLegalGeometry(x, y, x + dx, y + dy) == game.isMoveLegalGeometryExact(x, y, x + dx, y + dy),
+                            "the table of moves disagrees with the referee");
         };
-        together(query, query, query, query);
-        check(get(game, "edgeLegalCache") != null, "fallback publication was not exercised");
+        check(game.reach.road == null, "the table was built before anyone asked for it");
+        final AtomicReference<RoadMoves> built = new AtomicReference<>();
+        final Runnable build = () -> {
+            final RoadMoves moves = game.reach.roadMoves();
+            if (!built.compareAndSet(null, moves))
+                check(built.get() == moves, "two threads built two tables");
+        };
+        together(query, build, query, build);
+        check(game.reach.road != null, "the table was not kept");
+        query.run();
     }
 
     private static void prepareReach(final RaceGame game) {
-        try {
-            game.reach.computeReachability();
-            game.reach.computeGateMaps(game.lapGates);
-        } finally { game.clearPointContainmentCacheForCurrentThread(); }
+        game.reach.computeReachability();
+        game.reach.computeGateMaps(game.lapGates);
     }
     private static void testParallelMaps() {
         final RaceGame serial = corridor();
@@ -218,17 +188,14 @@ public final class PreparationSafetyTests {
             final RaceGame parallel = corridor();
             parallel.reach.computeDistMap();
             final AtomicReference<OptimalPotential> actual = new AtomicReference<>();
-            together(() -> prepareReach(parallel), () -> {
-                try { actual.set(OptimalPotential.build(parallel, 1, 16L << 20, 16L << 20)); }
-                finally { parallel.clearPointContainmentCacheForCurrentThread(); }
-            });
+            together(() -> prepareReach(parallel), () -> actual.set(OptimalPotential.build(parallel, 1, 16L << 20, 16L << 20)));
             check(actual.get() != null, "parallel exact map missing");
             check(Arrays.equals((short[]) get(expected, "dist"), (short[]) get(actual.get(), "dist")),
                     "parallel exact distances changed");
             for (final Field f : Reachability.class.getDeclaredFields()) {
                 if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
                 final Class<?> type = f.getType();
-                if (type.isArray() || type == java.util.BitSet.class) {
+                if (type.isArray()) {
                     check(java.util.Objects.deepEquals(get(serial.reach, f.getName()), get(parallel.reach, f.getName())),
                             "parallel reachability data changed: " + f.getName());
                 }
@@ -258,17 +225,6 @@ public final class PreparationSafetyTests {
             invoke(game, "doAiTurn"); // already queued callbacks are harmless
             check(game.turnCount() == 0, "queued AI callback resumed a failed race");
         }
-    }
-
-    private static void testCacheGeneration() {
-        final RaceGame game = corridor();
-        final java.nio.file.Path directory = TrackIO.reachCacheDir();
-        check(directory.getFileName().toString().equals("maps-v2"), "unsafe map generation was not retired");
-        check(java.nio.file.Path.of(game.reach.geometryCacheKey()).getParent().equals(directory),
-                "reachability/derived/edge cache identity bypasses the new generation");
-        final String override = System.getenv("RACING_REACH_CACHE");
-        if (override != null && !override.isBlank())
-            check(directory.equals(java.nio.file.Path.of(override).resolve("maps-v2")), "cache root override lost");
     }
 
     private static void testCheckpointMetadata() {

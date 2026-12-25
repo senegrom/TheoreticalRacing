@@ -1,6 +1,5 @@
 package tr.logic;
 
-import java.util.BitSet;
 
 /**
  * The vector-racing AI extracted from {@link RaceGame}: move selection (the
@@ -417,7 +416,7 @@ final class RaceAi {
 	 *  and its order) and what it was filled against beyond its keys. */
 	private long[] ttfOrderKeys, ttfOrderVals;
 	private OptimalPotential ttfOrderPot;
-	private int[] ttfOrderTurns;
+	private short[] ttfOrderTurns;
 	private short[][] ttfOrderGates;
 	private int ttfOrderCols = -1, ttfOrderRows = -1, ttfOrderAliveW = -1, ttfOrderAliveH = -1,
 			ttfOrderVmax = -1;
@@ -2196,8 +2195,8 @@ final class RaceAi {
 	/** perf_aisearch: the simMove table (direct-mapped, entry = key << 5 | code) and
 	 *  what it was filled against beyond its keys. */
 	private long[] simMoveTab;
-	private int[] simMoveTurns;
-	private BitSet simMoveAlive;
+	private short[] simMoveTurns;
+	private int[] simMoveAlive;
 	private short[][] simMoveGates;
 	private byte[] simMoveShed;
 	private int[][] simMoveDist;
@@ -2214,7 +2213,7 @@ final class RaceAi {
 	 *  grid world; the reachability maps, the distance map, the exact potential,
 	 *  the lap gates and the finish line, whose identities (and the map dimensions)
 	 *  simMoveTable checks; and the borders, fixed for the game as succMask and the
-	 *  edge caches already take them. The key packs every varying input and an
+	 *  table of moves already take them. The key packs every varying input and an
 	 *  entry keeps its whole key, so a hit returns what the scan computes. */
 	private int simMove(final int idx, final int[] pos, final int[] vel, final CellOccupancy occupied,
 			final long[] table) {
@@ -5333,9 +5332,8 @@ final class RaceAi {
 				&& b.getMaxX() < game.gameCols + 1 && b.getMaxY() < game.gameRows + 1;
 	}
 
-	/** perf_bnb: does the course have no pocket -- RaceGame.pocketBounds() null, so that
-	 *  touchesPocket is false for every move? The same test on the same areas: no start zone
-	 *  or corridor, or the start zone minus the corridor empty. Computed once per pair of
+	/** perf_bnb: does the course have no pocket, so that touchesPocket is false for every
+	 *  move? No start zone or corridor, or the start zone minus the corridor empty. Computed once per pair of
 	 *  areas (the geometry build assigns new ones; nothing changes one in place). */
 	private boolean coursePocketless() {
 		final java.awt.geom.Area zone = game.startZoneA, track = game.trackA;
@@ -5764,7 +5762,7 @@ final class RaceAi {
 	 *  the state, the frame (gate, remaining), the grid world (aiGridLegal: the legal bits and
 	 *  the crossing's run-up) and the race world: the exact potential, the gates, the crossing
 	 *  line and its direction, the corridor, the start zone and the pocket between them, and
-	 *  the borders, fixed for the game as succMask and the edge caches already take them.
+	 *  the borders, fixed for the game as succMask and the table of moves already take them.
 	 *  The key packs the first three whole, so a hit is this state's row. countRowWorld
 	 *  records the last, weakly, at every top-level frame (maintainCountRows), which every
 	 *  nested decision lies beneath, and a change empties the table: a race never changes
@@ -6671,7 +6669,7 @@ final class RaceAi {
 	/** perf_aisearch: the aliveMask table (direct-mapped, entry = key << 32 | mask)
 	 *  and the alive map and dimensions it was filled against. */
 	private long[] aliveMaskTab;
-	private BitSet aliveMaskAlive;
+	private int[] aliveMaskAlive;
 	private int aliveMaskW = -1, aliveMaskH = -1, aliveMaskVmax = -1, aliveMaskSpan = -1;
 
 	/** perf_aisearch: bit d set when Direction d's velocity from (vx, vy) is in the
@@ -6685,7 +6683,7 @@ final class RaceAi {
 				|| r.velocityOutOfRange(vx, vy) || r.aliveSpan != 2 * r.aliveVMAX + 1)
 			return aliveMaskCompute(x, y, vx, vy);
 		final int key = r.aliveIdx(x, y, vx, vy);
-		if (key < 0)
+		if (key < RoadMoves.STATES) // cells that are no place share these
 			return aliveMaskCompute(x, y, vx, vy);
 		if (aliveMaskTab == null || aliveMaskAlive != r.aliveStates || aliveMaskW != r.aliveW
 				|| aliveMaskH != r.aliveH || aliveMaskVmax != r.aliveVMAX || aliveMaskSpan != r.aliveSpan) {
@@ -6888,10 +6886,11 @@ final class RaceAi {
 		return fmRec(x, y, vx, vy, search, 1);
 	}
 
-	/** Collision-free key for one mobility-search state. Reachability already
-	 *  assigns every in-domain (position, velocity) a unique non-negative int;
-	 *  the high word adds the ply. The blocked world is implicit in the memo's
-	 *  per-turn lifetime. */
+	/** Key for one mobility-search state. Reachability already assigns every
+	 *  in-domain (position, velocity) of the course's places a unique
+	 *  non-negative int, and a cell that is no place has no move: they all count
+	 *  the same. The high word adds the ply. The blocked world is implicit in the
+	 *  memo's per-turn lifetime. */
 	private long mobilityMemoKey(final int x, final int y, final int vx, final int vy, final int ply) {
 		return ((long) ply << 32) | (reach.aliveIdx(x, y, vx, vy) & 0xffffffffL);
 	}
@@ -6973,7 +6972,7 @@ final class RaceAi {
 	/** True iff the ALIVE state (x,y,vx,vy) has at least two one-step
 	 *  continuations that are geometry-legal and alive (a legal forward crossing
 	 *  counts): genuinely open road, not a knife-edge single-file thread. The
-	 *  precomputed roomy map answers every alive state (Reachability.sweepRoomy);
+	 *  precomputed roomy map answers every alive state (Reachability.roomyStates);
 	 *  the recursive fallback and the depth-1 map had no caller (review,
 	 *  2026-09-28). */
 	private boolean isRoomy(final int x, final int y, final int vx, final int vy) {
@@ -6981,8 +6980,8 @@ final class RaceAi {
 		// state ever ran (the map answered first); raced as frame-specific maps it
 		// was inert, so the map's rule is the rule. Without maps every state is
 		// alive (Reachability.isAlive) and every alive state roomy.
-		final BitSet roomy = reach.roomy0;
-		return roomy == null || roomy.get(reach.aliveIdx(x, y, vx, vy));
+		final int[] roomy = reach.roomy0;
+		return roomy == null || RoadMoves.has(roomy, reach.aliveIdx(x, y, vx, vy));
 	}
 
 }

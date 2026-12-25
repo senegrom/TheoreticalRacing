@@ -2,7 +2,9 @@
 
 > **Historical note (2026-09-28).** A dated review record. Tools it names --
 > `policy_matrix.py` -- were retired on 2026-09-27 with the AI1-vs-AI2 workflow; the
-> current instruments are in `README.md` and `racing-memory.md`.
+> current instruments are in `README.md` and `racing-memory.md`. The fallback geometry cache
+> and every map file described below left the engine in round 359 (2026-12-25): nothing is kept
+> on disk, and the moves come from one immutable table (`RoadMoves`).
 
 These changes address the three findings reviewed at `7220dd5`. The promoted
 AI policy, referee rules, track files and behavioral golden hashes are unchanged.

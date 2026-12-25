@@ -61,7 +61,6 @@ python3 tests/headless_smoke.py
 python3 tests/query_replay_regression.py
 python3 tests/golden_races.py
 for test in tests/ai1_*_regression.py; do python3 "$test" || exit; done
-sh tracks/verify_reach_cache.sh circle 1
 ```
 
 The new end-to-end replay test records an actual 163-move two-lap race and

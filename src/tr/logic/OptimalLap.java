@@ -85,7 +85,7 @@ final class OptimalLap {
 						// final approach may overshoot the grid after the finish.
 						if (finishes ? !game.finishRunUpLegal(x, y, nx, ny)
 								: nx < 0 || ny < 0 || nx >= w || ny >= h
-										|| !game.isMoveLegalGeometryCached(x, y, nx, ny))
+										|| !game.isMoveLegalGeometry(x, y, nx, ny))
 							continue;
 						if (finishes) {
 							System.out.println("[optimal] states=" + visited

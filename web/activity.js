@@ -8,7 +8,7 @@ const PREPARATION_STAGES = [
   ['Runtime', 'Load and start Java in the background worker'],
   ['Geometry', 'Validate the corridor, start zone and finish/checkpoint geometry'],
   ['Distances', 'One distance map for the whole field'],
-  ['Cache', 'Check saved geometry-keyed maps; validated hits skip recomputation'],
+  ['Road moves', 'List every legal move from every road cell'],
   ['Finish routes', 'Exact finish reachability over positions and velocities'],
   ['Driving maps', 'Safe successors, manoeuvring and braking maps'],
   ['Lap routes', 'Checkpoint routes, repeated until their cycle converges'],
@@ -31,7 +31,7 @@ export class Activity {
     this.stageBar = root.querySelector('[data-preparation-progress]');
     this.stageSummary = root.querySelector('[data-preparation-summary]');
     this.stageList = root.querySelector('[data-preparation-stages]');
-    this.key = ''; this.stage = 0; this.stages = 6; this.cached = false;
+    this.key = ''; this.stage = 0; this.stages = 6;
   }
   setPreparation(visible, progress = null, ready = false) {
     this.preparation.hidden = !visible;
@@ -39,7 +39,6 @@ export class Activity {
     if ([6, 7, 9, 10, 11].includes(progress?.stages)) this.stages = progress.stages;
     if (Number.isInteger(progress?.stage)) this.stage = Math.max(this.stage, Math.min(this.stages, progress.stage));
     if (ready || progress?.complete) this.stage = this.stages;
-    this.cached ||= Boolean(progress?.cached);
     this.stageBar.max = this.stages;
     this.stageBar.value = this.stage;
     this.stageBar.setAttribute('aria-label', `Preparation: ${this.stage} of ${this.stages} stages satisfied; not a time estimate`);
@@ -54,7 +53,7 @@ export class Activity {
     for (const [i, item] of [...this.stageList.children].entries()) {
       const status = i < this.stage ? 'complete' : i === this.stage ? 'current' : 'pending';
       item.dataset.state = status;
-      item.setAttribute('aria-label', `${plan[i][0]}: ${status}${this.cached && i >= 4 && i <= 5 && status === 'complete' ? ' (saved maps reused where available)' : ''}`);
+      item.setAttribute('aria-label', `${plan[i][0]}: ${status}`);
     }
   }
   show(key, label, progress = null) {
@@ -111,7 +110,7 @@ export class Activity {
   }
   hide() {
     this.active = false; this.setStalled(false);
-    this.key = ''; this.stage = 0; this.stages = 6; this.cached = false;
+    this.key = ''; this.stage = 0; this.stages = 6;
     clearInterval(this.timer);
     this.root.hidden = true;
   }

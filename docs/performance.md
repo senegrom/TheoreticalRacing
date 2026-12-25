@@ -4,6 +4,33 @@ The optimizations in this document are intended to be decision-invisible: they
 remove repeated work and bound retained/search memory without shortening an AI
 search, changing a score, or changing referee rules.
 
+## Maps by place (round 359)
+
+A map used to hold every board cell times 625 velocities. A move can only start
+from a cell of the corridor or the grid, or from one of the few cells beyond a
+closing edge: 6 per cent of Monaco's cells, 3 of the Nordschleife's. `RoadMoves`
+numbers these places and lists each place's moves once, as 25 rows of 25 bits
+(legal; over the finish line with a legal run-up; over the pocket of the grid).
+A state is a place and a velocity (`Reachability.aliveIdx`); the cells that are
+no place share place 0, where nothing is alive, so a reader needs no special case.
+
+The searches run backwards from the moves that end them. A state found tells the
+move that led there; the states that could make that move are three rows of three
+bits, and one mask operation a row finds the new ones. Sets of states (alive,
+roomy, fault tolerant) are rows of bits too, and two ways on are counted for 25
+velocities at once.
+
+The road itself is arithmetic on the course's corner points (`Corridor`): walls
+are tested in whole numbers, and of the moves they leave only those over a closing
+edge or from the grid beside the corridor have their points tested one by one.
+`RoadTests` holds both against the referee's shapes on shipped and made-up
+courses, and the maps of five courses against hashes from the engine before.
+
+All maps of all 84 courses take 20 s on the bench box, one after another in one
+JVM, and their exact race maps at three laps another 20 s; the old engine needed
+335 s cold for the maps of 80 of them. That is no more than loading them from a
+file took, so no file is kept, neither on the desktop nor in the browser.
+
 ## Checkpoint map construction
 
 Lap/checkpoint seed discovery evaluates each resulting movement segment once,
@@ -25,7 +52,11 @@ and capped at 384 MiB.
 The exact reverse BFS now uses a circular FIFO. Processed states no longer stay
 in a grow-only array until the search ends. FIFO order is unchanged.
 
-The historical 1.5-GiB retained-distance eligibility is preserved. Construction
+The historical 1.5-GiB retained-distance eligibility is preserved, and measured
+as before round 359, as if the map held every board cell: the Nordschleife has none
+at three laps, though it would take 77 MB now. The heap is asked for what the map
+really takes, so below 2 GB (the browser has 1) more courses get one than before,
+and race there as they do on the desktop. Construction
 also gets a separate bounded FIFO allowance, while a deterministic reserve based
 on the configured maximum heap protects the rest of the game. GC timing is never
 used to decide whether an exact map exists, because that would change AI choices
@@ -36,39 +67,12 @@ the existing over-budget behavior applies instead of risking the whole JVM.
 `-Dtr.optimalMemoBytes=N` controls the byte-bounded LRU memo of completed exact
 potentials; zero disables retention.
 
-## Parallel exact/start preparation
+## One preparation thread
 
-When informed starts need the exact full-race potential, that potential is now
-launched independently of reachability after the immutable track geometry is
-frozen. The browser startup adapter keeps the same overlap while moving only the
-distance BFS into the reachability worker. A conservative max-heap estimate
-allows concurrency only when the exact distance map, bounded FIFO, reach/lap
-products and a fixed reserve fit together. The decision never depends on current
-heap occupancy or GC timing, so identical races cannot change policy because of
-thread scheduling or collection timing. If the estimate is too large, the old
-sequential preparation path is retained.
-
-On local JDK 21 cold-cache Circle runs with eight AI1 cars, three laps and
-informed starts, three paired runs averaged 3.88 s before and 3.12 s after
-parallel preparation (about 20% lower elapsed time), with byte-identical race
-logs. Lobe2 was effectively neutral in a small two-run sample because the two
-heavy jobs contend for the same cores/cache there; the gate is therefore a
-correctness/memory gate rather than a claim that every track will speed up.
-
-## Finish-edge memoization
-
-Integer race moves cache the pure forward finish-line intersection verdict by
-the existing dense edge index. The finish table is a separate lazily allocated
-two-bit array, so the hot legality table remains at two bits per edge and keeps
-its previous cache footprint. Concurrent stale writes have the same benign
-semantics as legality caching: they may erase a cached verdict and cause
-recomputation, but cannot manufacture a different result. Non-lattice double
-geometry callers retain the uncached predicate.
-
-A 20-seed Hairpin AI1 batch on local JDK 21 retained byte-identical logs and
-changed elapsed time from 9.01 s to 8.94 s in that run. This is deliberately a
-small optimization; its main value is removing repeated Line2D intersection
-work inside deeper AI rollouts.
+The daemon builds the table of moves, the finish map, the lap maps and the exact
+race map one after another. A worker that built the exact map beside the others
+(September 2026, 20 per cent of the wait on Circle) left with round 359: the whole
+preparation takes less than its overlap saved.
 
 ## Browser snapshots
 

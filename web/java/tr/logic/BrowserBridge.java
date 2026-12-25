@@ -7,7 +7,6 @@ import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -96,133 +95,33 @@ public final class BrowserBridge {
         final Path home = Path.of(System.getProperty("user.home"), "theoretical-racing");
         game.setGameLogPath(home.resolve("last_game.log").toString());
         game.setPropertiesPath(home.resolve("user.properties").toString());
-        game.keepsMoveTable = keepsMoveTable;
-        final String tables = System.getProperty("tr.tables");
-        if (tables != null)
-            RaceGame.DenseEdgeLegalCache.shippedTables = name -> shippedTable(Path.of(tables, name + ".gz"));
-        moveTableSaved = false;
         game.start();
-        // Only the browser runtime sets this: the desktop tests drive this bridge
-        // too, and must never prune a desktop's own cache.
-        if (Boolean.getBoolean("tr.pruneReachCache")) {
-            String currentKey = null; // a drawing has no maps yet
-            try { currentKey = game.reach.geometryCacheKey(); } catch (final RuntimeException noGeometry) { }
-            pruneReachCache(TrackIO.reachCacheDir(), currentKey, CACHE_BUDGET_BYTES, System.currentTimeMillis());
-        }
+        // Only the browser runtime sets this: the desktop tests drive this bridge too.
+        if (Boolean.getBoolean("tr.dropStoredMaps")) dropStoredMaps(Path.of(System.getProperty("user.home"), ".theoreticRacing"));
         ui = (GameUI) field("gameFrame");
         scene = (RaceUI) field("rui");
         return transportSnapshot();
     }
 
-    /** A course's table of checked moves as the site ships it, or null: a drawn
-     *  course has none, and the race then computes its own. */
-    private static byte[] shippedTable(final Path file) {
-        try (java.io.InputStream in = new java.util.zip.GZIPInputStream(Files.newInputStream(file))) {
-            return in.readAllBytes();
-        } catch (final IOException | RuntimeException none) {
-            return null;
-        }
-    }
-
-    /** Build step: the table of each course as a first race with computed starts
-     *  fills it. A course too large for this JVM's heap has none. Run it in a JVM
-     *  and with a map cache of its own: maps that are already there would leave the
-     *  table nearly empty, so it refuses them. It deletes the maps it makes. */
-    private static void shipTables(final Path out, final List<String> tracks) throws Exception {
-        Files.createDirectories(out);
-        final java.util.Set<String> foundMaps = new java.util.HashSet<>();
-        if (Files.isDirectory(TrackIO.reachCacheDir()))
-            try (java.util.stream.Stream<Path> files = Files.list(TrackIO.reachCacheDir())) {
-                files.forEach(file -> foundMaps.add(file.getFileName().toString()));
-            }
-        for (final String track : tracks) {
-            final BrowserBridge bridge = new BrowserBridge();
-            bridge.keepsMoveTable = true;
-            bridge.create(track, "aiStartPlacement=informed\nnPlayers=2\nlaps=1\nplayer1Kind=AI2\nplayer1Name=A\nplayer2Kind=AI2\nplayer2Name=B\n", "1");
-            final Path maps = Path.of(bridge.game.reach.geometryCacheKey());
-            if (foundMaps.contains(maps.getFileName().toString()))
-                throw new IllegalStateException("The map cache already holds " + track + ": give the table step an empty one (RACING_REACH_CACHE)");
-            try { bridge.awaitReady(); }
-            catch (final RuntimeException tooLarge) { System.err.println("no table for " + track + ": " + tooLarge.getMessage()); continue; }
-            while (bridge.game.subgamestate < bridge.game.players.length)
-                if (!SwingUtilities.tick()) throw new IllegalStateException("No placement callback queued");
-            try (java.io.OutputStream gz = new java.util.zip.GZIPOutputStream(Files.newOutputStream(out.resolve(maps.getFileName() + ".edges.gz")))) {
-                gz.write(bridge.game.moveTable().bytes());
-            }
-            for (final String end : new String[]{"", ".derived2", ".edges"}) Files.deleteIfExists(Path.of(maps + end));
-        }
-    }
-
-    /** Map caches live in IndexedDB here (/files), where nothing else ever
-     *  deletes them: 9-722 MB per course (review, 2026-09-28). */
-    static final long CACHE_BUDGET_BYTES = 1L << 30;
-
-    /** Keep this race's maps and the most recently written others within the
-     *  budget; drop temporary files older than an hour (a tab closed mid-write)
-     *  and the retired generations' files beside the live directory. Best
-     *  effort: a failure only leaves files behind. */
-    static void pruneReachCache(final Path live, final String currentKey, final long budget, final long nowMillis) {
-        try {
-            final Path root = live.getParent();
-            if (root != null && Files.isDirectory(root))
-                try (java.util.stream.Stream<Path> entries = Files.list(root)) {
-                    for (final Path retired : entries.filter(Files::isRegularFile).toList())
-                        Files.deleteIfExists(retired);
-                }
-            if (!Files.isDirectory(live)) return;
-            TrackIO.deleteAbandonedTemporaries(live, nowMillis);
-            // One course's maps are one group, kept or dropped whole: the .bin and
-            // the siblings named after it (.derived2, .edges). A group ranks by its
-            // newest file; the pre-2026-09-28 .derived files no browser build reads
-            // go (review, 2026-09-29).
-            final Map<String, List<Path>> groups = new HashMap<>();
-            final Map<String, Long> newest = new HashMap<>(), sizes = new HashMap<>();
-            try (java.util.stream.Stream<Path> entries = Files.list(live)) {
-                for (final Path file : entries.filter(Files::isRegularFile).toList()) {
-                    final String name = file.getFileName().toString();
-                    if (name.startsWith(".")) continue; // a write still in progress
-                    if (name.endsWith(".bin.derived")) { Files.deleteIfExists(file); continue; }
-                    final int bin = name.indexOf(".bin");
-                    final String key = bin < 0 ? name : name.substring(0, bin + 4);
-                    groups.computeIfAbsent(key, k -> new ArrayList<>()).add(file);
-                    newest.merge(key, Files.getLastModifiedTime(file).toMillis(), Math::max);
-                    sizes.merge(key, Files.size(file), Long::sum);
-                }
-            }
-            final String current = currentKey == null ? null : Path.of(currentKey).getFileName().toString();
-            long used = 0;
-            if (groups.containsKey(current)) {
-                used = sizes.get(current);
-                // A cache hit writes nothing: mark this race's maps as used, or a
-                // course raced every day would rank by the day its maps were built.
-                for (final Path file : groups.get(current))
-                    try { Files.setLastModifiedTime(file, java.nio.file.attribute.FileTime.fromMillis(nowMillis)); }
-                    catch (final IOException | RuntimeException unsupported) { /* ranks as before */ }
-            }
-            final List<String> others = new ArrayList<>(groups.keySet());
-            others.remove(current);
-            others.sort((a, b) -> newest.get(a).equals(newest.get(b)) ? a.compareTo(b)
-                    : Long.compare(newest.get(b), newest.get(a)));
-            for (final String key : others) {
-                if (used + sizes.get(key) <= budget) used += sizes.get(key);
-                else for (final Path file : groups.get(key)) Files.deleteIfExists(file);
-            }
+    /** Until round 359 the page kept up to 1 GB of a visitor's maps in IndexedDB
+     *  (/files). They are computed faster than they were loaded, and nothing is
+     *  kept any more: what an earlier version left goes. Best effort. */
+    static void dropStoredMaps(final Path folder) {
+        if (!Files.isDirectory(folder)) return;
+        try (java.util.stream.Stream<Path> stored = Files.walk(folder)) {
+            for (final Path path : stored.sorted(java.util.Comparator.reverseOrder()).toList())
+                try { Files.deleteIfExists(path); }
+                catch (final IOException | RuntimeException kept) { /* the next race tries it again */ }
         } catch (final IOException | RuntimeException bestEffort) {
-            // A cache the browser could not prune is only larger than it needs to be.
+            // files the browser could not delete only take room
         }
     }
 
     private GameState phase() { return (GameState) field("gamestate"); }
-    private boolean moveTableSaved;
-    private boolean keepsMoveTable = Boolean.getBoolean("tr.pruneReachCache"); // the browser, or the build step below
     /** Readiness polling must not rescan starts, geometry or histories. */
     public String readiness() {
         requireGame();
         final boolean ready = game.trackA == null || game.reach.isReady();
-        if (ready && game.trackA != null && !moveTableSaved) {
-            moveTableSaved = true;
-            game.saveMoveTable();
-        }
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("ready", ready);
         if (game.trackA != null && ready) {
@@ -525,10 +424,6 @@ public final class BrowserBridge {
     /** Dependency-free development harness and differential-test transport. */
     public static void main(final String[] args) throws Exception {
         if (args.length == 1 && args[0].equals("catalogue")) { System.out.println(catalogue()); return; }
-        if (args.length >= 2 && args[0].equals("tables")) {
-            shipTables(Path.of(args[1]), args.length > 2 ? List.of(args).subList(2, args.length) : TrackIO.listTracks());
-            return;
-        }
         if (args.length < 5) throw new IllegalArgumentException("track players laps seed output-log [kind]");
         final int count = Integer.parseInt(args[1]);
         final String kind = args.length > 5 ? args[5] : "AI2";

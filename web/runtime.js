@@ -31,18 +31,16 @@ self.addEventListener('unhandledrejection', event => {
   await cheerpjInit({
     version: 17, status: 'none',
     overrideDocumentBase: new URL('./', self.location.href).href,
-    // The engine's map caches persist in IndexedDB; the bridge prunes them.
-    javaProperties: ['java.awt.headless=true', 'user.home=/files', 'tr.pruneReachCache=true',
-      // Every course's table of checked moves is shipped beside the jar.
-      `tr.tables=/app${new URL('./tables', self.location.href).pathname}`],
+    // Earlier versions kept their maps in IndexedDB; the bridge deletes them.
+    javaProperties: ['java.awt.headless=true', 'user.home=/files', 'tr.dropStoredMaps=true'],
     preloadProgress: (done, total) => send({progress: {
       phase: 'Loading runtime resources', done, total, unit: 'resources', kind: 'runtime'
     }}),
     natives: {
       // Read-only telemetry. Never call back into a referee, change a score,
       // interrupt a search or return a value used in game decisions.
-      Java_tr_browser_Progress_report: (_lib, phase, done, total, pass, stage, stages, complete, cached) => {
-        send({progress: {phase, done, total, pass, stage, stages, complete, cached, kind: 'preparation', unit: total > 0 ? 'scan' : 'states explored'}});
+      Java_tr_browser_Progress_report: (_lib, phase, done, total, pass, stage, stages, complete) => {
+        send({progress: {phase, done, total, pass, stage, stages, complete, kind: 'preparation', unit: total > 0 ? 'scan' : 'states explored'}});
       }
     }
   });

@@ -8,7 +8,7 @@ public final class Progress {
     private static final ThreadLocal<Pass> CURRENT = ThreadLocal.withInitial(Pass::new);
     private static volatile boolean nativeAvailable = true;
     private static volatile int stage = 1, stages = 6;
-    private static volatile boolean cached, complete;
+    private static volatile boolean complete;
     private Progress() {}
     private static final class Pass {
         String phase = "Preparing track";
@@ -16,10 +16,10 @@ public final class Progress {
         long lastReport;
     }
     private static native void report(String phase, int done, int total, int pass,
-            int stage, int stages, boolean complete, boolean cached);
+            int stage, int stages, boolean complete);
     /** One geometry build owns one plan, irrespective of the number of drivers. */
     public static void geometry() {
-        stage = 1; stages = 6; cached = false; complete = false;
+        stage = 1; stages = 6; complete = false;
         begin("Building track geometry");
     }
     /** exact: the daemon builds the exact race map too (any lap race an AI
@@ -31,13 +31,6 @@ public final class Progress {
         emit(pass, 0, 0);
     }
     public static void begin(final String phase, final int step) {
-        // With computed starts the exact race map builds BESIDE the reachability
-        // maps; its stage must not mark their unfinished stages complete. It
-        // shows as activity until those reach lap driving (review, 2026-09-28).
-        if (step == 9 && stage < 8) {
-            begin(phase);
-            return;
-        }
         // Safety sweeps run again over the different coherent multi-lap graph.
         stage = step == 5 && stage >= 6 ? 8 : step;
         begin(phase);
@@ -51,7 +44,6 @@ public final class Progress {
         stage = stages - 1;
         begin("Analysing starting alternatives for all AIs");
     }
-    public static void reused() { cached = true; }
     public static void complete() {
         complete = true;
         stage = stages;
@@ -85,7 +77,7 @@ public final class Progress {
         pass.lastReport = now;
         pass.lastDone = done;
         if (!nativeAvailable) return;
-        try { report(pass.phase, done, total, pass.number, stage, stages, complete, cached); }
+        try { report(pass.phase, done, total, pass.number, stage, stages, complete); }
         catch (final UnsatisfiedLinkError unavailableOnDesktop) { nativeAvailable = false; }
     }
 }

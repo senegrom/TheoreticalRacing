@@ -73,7 +73,7 @@ Use a separate output directory for each experiment, for example `sh tracks/flee
 
 `RACING_JAR`, `RACING_JAVA`, `RACING_PROPS` and `RACING_HEAP` select the build, JVM, race shape and heap. `RACING_TRACKS` selects a comma/space-separated subset from the tracks beside the selected JAR. `RACING_TIMEOUT` bounds each track batch in seconds (default 3600). Choose concurrency to fit available memory: the default heap is 8 GB **per JVM**, not for the entire work queue.
 
-Reachability maps are cached on disk per track geometry (the reverse-BFS dominates race startup; seeds only move start placements). The cache lives in `%LOCALAPPDATA%/theoreticRacing/reach_cache` (or `~/.theoreticRacing/reach_cache`), can be overridden with `RACING_REACH_CACHE`, and is always safe to delete — a corrupt or missing file just recomputes. `tracks/verify_reach_cache.sh [track] [seed]` proves the cache is behavior-invisible (byte-identical race logs and reachability dumps, cold vs warm).
+The maps of a course (its cells' legal moves, the turns to the finish and to each checkpoint, the exact race map) are computed at the start of every run, in 0.2 to 0.6 seconds on most courses and 3 to 4 on the two double spirals. Nothing is kept on disk since round 359; the folder of earlier versions, `%LOCALAPPDATA%/theoreticRacing/reach_cache` or `~/.theoreticRacing/reach_cache`, can be deleted.
 
 An experiment runs behind `candidateSlots`: the named slots race the candidate
 branch, every other car the champion (the AI1/AI2 labels alone select nothing --

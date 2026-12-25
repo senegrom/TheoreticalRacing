@@ -20,48 +20,30 @@ def instrument(source: str) -> str:
 
     for anchor, label, stage in [
         ('\tvoid computeDistMap() {', 'Mapping track distances', 2),
-        ('\tboolean tryLoadReachabilityCache() {', 'Checking saved track maps', 3),
-        ('\tvoid computeReachability() {', 'Scanning finish approaches', 4),
-        ('\tshort[] buildLegalAliveMask(final int total) {', 'Checking safe continuations', 5),
-        ('\tvoid sweepRoomy(final short[] legalAlive, final BitSet out) {', 'Building manoeuvring maps', 5),
-        ('\tbyte[] initMinShed(final int total) {', 'Preparing braking maps', 5),
-        ('\tbyte[] relaxMinShed(final byte[] in, final short[] legalAlive) {', 'Computing braking maps', 5),
-        ('\tprivate void saveDerived() {', 'Saving computed maps', 5),
+        ('\t\taliveSpan = 2 * aliveVMAX + 1;', 'Listing the moves of every road cell', 3),
+        ('\t\tfinal long tMoves = System.nanoTime();', 'Scanning finish approaches', 4),
+        ('\tprivate int[] roomyStates() {', 'Building manoeuvring maps', 5),
+        ('\tprivate byte[] brakeOnce(final byte[] in) {', 'Computing braking maps', 5),
         ('\tvoid computeGateMaps(final java.awt.geom.Line2D[] gates) {', 'Resolving lap checkpoints', 6),
     ]:
         after(anchor, f'begin("{label}", {stage});')
-    after('\tprivate boolean tryLoadDerived() {', 'begin("Loading saved driving maps", 5);')
-    after('\t\taliveStates = alive;', 'reused();')
-    after('\t\tminShed2 = m.baseShed2;', 'reused();')
-    # The daemon builds or waits on the exact race map after the lap maps; it
-    # is stage 9 whether computed starts need it or the AI races on it. It ran
-    # beside the maps with computed starts, where stage 9 never showed current
-    # (review, 2026-09-29).
+    # The daemon builds the exact race map after the lap maps; it is stage 9
+    # whether computed starts need it or the AI races on it.
     after('\t\t\t\tif (!game.dumpsReachOnly()) { // a reach dump exits: no race follows',
           'if (game.lapGates != null && game.hasAiPlayer()) tr.browser.Progress.exactMap();',
           expression=True)
-    # The daemon's finally: the point memo is also dropped between phases.
-    after('\t\t\t} finally {\n\t\t\t\tgame.clearPointContainmentCacheForCurrentThread();',
+    after('\t\t\t\treachabilityFailure = failure;\n\t\t\t} finally {',
           'if (reachabilityFailure == null) tr.browser.Progress.complete();', expression=True)
     # Distinct signatures for each real checkpoint pass, including convergence.
-    after('\tprivate short[] computeGateMap(final int gate, final java.awt.geom.Line2D line,\n\t\t\tfinal short[] nextMap) {', 'begin(gate == 0 ? "Lap route to finish" : "Lap route to checkpoint " + gate);')
-    after('\t\t\tfinal BitSet nextRobust, final byte[] arrivals) {',
+    after('\tprivate short[] computeGateMap(final int gate, final short[] nextMap) {', 'begin(gate == 0 ? "Lap route to finish" : "Lap route to checkpoint " + gate);')
+    after('\tprivate int[] computeRobustReach(final int gate, final int[] nextRobust) {',
           'begin(gate == 0 ? "Lap safety at finish" : "Lap safety at checkpoint " + gate, 7);')
-    after('\t\tfor (int x = 0; x < aliveW; x++) {', 'scan(x, aliveW);', 2)
-    # Four alive-state sweeps: legal mask, roomy, and the two shed relaxations
-    # (the certified-speed sweep went with its map, 2026-09-28).
-    after('\t\tfor (int idx = aliveStates.nextSetBit(0); idx >= 0; idx = aliveStates.nextSetBit(idx + 1)) {',
-          'scan(idx, turnsArr.length);', 4)
-    # Unknown-length BFS: show explored states and an indeterminate bar.
-    anchor = '\t\twhile (!queue.isEmpty()) {'
-    if result.count(anchor) != 4:
+    # Unknown-length searches: show explored states and an indeterminate bar.
+    anchor = '\t\tfor (int i = 0; i < found.count; i++) {'
+    if result.count(anchor) != 2:
         raise RuntimeError('Progress hook drift: BFS count changed')
-    result = result.replace(anchor, '\t\ttr.browser.Progress.searching();' + TAG + '\n\t\tint browserProgressCount = 0;' + TAG + '\n' + anchor)
-    after(anchor, 'explored(browserProgressCount);', 4)
-    result = result.replace('tr.browser.Progress.explored(browserProgressCount);' + TAG,
-                            'if ((++browserProgressCount & 2047) == 0) tr.browser.Progress.explored(browserProgressCount);' + TAG)
-    result = result.replace('tr.browser.Progress.scan(idx, turnsArr.length);' + TAG,
-                            'if ((idx & 1023) == 0) tr.browser.Progress.scan(idx, turnsArr.length);' + TAG)
+    result = result.replace(anchor, '\t\ttr.browser.Progress.searching();' + TAG + '\n' + anchor
+                            + '\n\t\t\tif ((i & 2047) == 0) tr.browser.Progress.explored(i);' + TAG)
     if strip(result) != source:
         raise RuntimeError('Progress instrumentation changed engine code')
     return result
@@ -69,6 +51,20 @@ def instrument(source: str) -> str:
 
 def strip(source: str) -> str:
     return ''.join(line for line in source.splitlines(keepends=True) if not line.rstrip('\n').endswith(TAG))
+
+
+def instrument_moves(source: str) -> str:
+    """The two scans over the board that list the road's cells and their moves."""
+    anchor = '\t\t\tfor (int x = 0; x < width; x++) {'
+    if source.count(anchor) != 2:
+        raise RuntimeError(f'Road-moves progress hook drift: {anchor!r}')
+    # One bar for both: a scan that starts again at 0 would show nothing until it passed the first one's end.
+    result = source.replace(anchor, anchor + '\n\t\t\t\ttr.browser.Progress.scan(x, 2 * width);' + TAG, 1)
+    second = result.rindex(anchor) + len(anchor)
+    result = result[:second] + '\n\t\t\t\ttr.browser.Progress.scan(width + x, 2 * width);' + TAG + result[second:]
+    if strip(result) != source:
+        raise RuntimeError('Road-moves progress instrumentation changed engine code')
+    return result
 
 
 def instrument_game(source: str) -> str:
@@ -89,7 +85,7 @@ def instrument_optimal(source: str) -> str:
     """Output-only counters for the previously invisible full-race potential."""
     result = source
     hooks = [
-        ('\t\tfinal Line2D sf = game.lapGates[0];',
+        ('\t\tfinal int[] seen = new int[road.legal.length * stages];',
          '\t\ttr.browser.Progress.begin("Exact full-race map — scanning finish approaches", 9);'),
     ]
     for anchor, code in hooks:
