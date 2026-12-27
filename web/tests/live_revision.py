@@ -1,37 +1,17 @@
-"""Public-site revision gate. A working old release is not a passing deployment."""
-import json
-import re
+"""Which revision is the public page? An older one that works is not a passing deployment."""
 import time
-from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urljoin
-from urllib.request import Request, urlopen
+
+from site_artifact import check_identity, revision_link
+
+# GitHub's cache has the page before for up to ten minutes after a release, whatever it is asked.
+TEN_MINUTES_AND_SOME = 720
 
 
-def fetch_marker(url):
-    with urlopen(Request(url, headers={'Cache-Control': 'no-cache, no-store', 'Pragma': 'no-cache'}), timeout=15) as response:
-        return json.load(response)
-
-
-def wait_for_revision(url, expected_sha, repository, timeout=180, fetch=fetch_marker,
-                      clock=time.monotonic, sleep=time.sleep):
-    if not re.fullmatch(r'[0-9a-f]{40}', expected_sha or ''):
-        raise ValueError('Live verification requires the complete expected SHA')
+def wait_for_revision(shown, sha, repository, timeout=TEN_MINUTES_AND_SOME, clock=time.monotonic, sleep=time.sleep):
+    """`shown` loads the page anew and returns its link to the commit it was built from."""
+    check_identity(sha, repository)
     deadline = clock() + timeout
-    last = 'No response'
-    attempt = 0
-    while True:
-        attempt += 1
-        probe = urljoin(url, 'deployment.json') + '?' + urlencode({
-            'expected': expected_sha, 'probe': time.time_ns(), 'attempt': attempt
-        })
-        try:
-            marker = fetch(probe)
-            if isinstance(marker, dict) and marker.get('source') == expected_sha and marker.get('repository') == repository:
-                return marker
-            last = repr(marker)
-        except (HTTPError, URLError, TimeoutError, OSError, ValueError) as error:
-            last = str(error)
-        remaining = deadline - clock()
-        if remaining <= 0:
-            raise AssertionError(f'Public site did not serve expected revision {expected_sha}: {last}')
-        sleep(min(3, remaining))
+    while (link := shown()) != revision_link(sha, repository):
+        if clock() >= deadline:
+            raise AssertionError(f'The public site is not the expected revision {sha}: {link}')
+        sleep(15)

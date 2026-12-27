@@ -1,0 +1,108 @@
+/// The pieces of the page's JSON: cells as [x, y], lines, the drawn shape of the course; and a course of the page's catalogue.
+namespace race.json
+
+pub fn cell(mut w: std.json.Writer, x: i32, y: i32) {
+    w.begin_array()
+    w.i64(x.to_i64())
+    w.i64(y.to_i64())
+    w.end_array()
+}
+
+pub fn cells(mut w: std.json.Writer, list: [(i32, i32)]) {
+    w.begin_array()
+    for p in list { cell(mut w, p.0, p.1) }
+    w.end_array()
+}
+
+/// The two ends one after the other, as a list or as two points.
+pub fn line(mut w: std.json.Writer, l: race.Line, as_points: bool) {
+    w.begin_array()
+    for p in [l.a, l.b] {
+        if as_points { w.begin_array() }
+        w.f64(p.x)
+        w.f64(p.y)
+        if as_points { w.end_array() }
+    }
+    w.end_array()
+}
+
+/// The starting grid: the x of its corners, then the y. Java keeps them in single precision.
+pub fn grid(mut w: std.json.Writer, edges: Vec<race.Line>) {
+    w.begin_array()
+    for axis in 0..2u64 {
+        w.begin_array()
+        for e in edges { w.f32((if axis == 0 { e.a.x } else { e.a.y }).to_f32()) }
+        w.end_array()
+    }
+    w.end_array()
+}
+
+/// The track as a path: [0, x, y] begins a ring, [1, x, y] goes on, [4] closes it. It is to be filled by the even-odd rule. The
+/// inner ring of a loop runs against the outer one, so that the other rule leaves it open as well; but it fills too much where a
+/// wall that closes a border crosses one, as on a road so short that it counts as a loop.
+pub fn shape(mut w: std.json.Writer, outline: Vec<race.Line>) {
+    w.begin_array()
+    let from: u64 = 0
+    let first_turn: f64 = 0.0
+    while from < outline.len() {
+        let to = from + 1
+        while to < outline.len() && outline[to].a.x == outline[to - 1].b.x && outline[to].a.y == outline[to - 1].b.y { to += 1 }
+        let turn = area(outline[from..to])
+        let backwards = from > 0 && turn > 0.0 == first_turn > 0.0
+        if from == 0 { first_turn = turn }
+        for i in 0..to - from {
+            let p = outline[if backwards { to - 1 - i } else { from + i }].a
+            w.begin_array()
+            w.u64(if i == 0 { 0 } else { 1 })
+            w.f64(p.x)
+            w.f64(p.y)
+            w.end_array()
+        }
+        w.begin_array()
+        w.u64(4)
+        w.end_array()
+        from = to
+    }
+    w.end_array()
+}
+
+/// Twice the area of a ring; its sign says which way it runs.
+fn area(ring: [race.Line]) -> f64 {
+    let sum: f64 = 0.0
+    for e in ring { sum += e.a.x * e.b.y - e.b.x * e.a.y }
+    sum
+}
+
+/// A course as tracks.json has it: cols, rows, left, right, lapClosable. None where it is not one that TrackIO would load.
+pub fn plan(v: std.json.Value) -> Option<race.Plan> {
+    let cols = whole(v, "cols") ?? 0
+    let rows = whole(v, "rows") ?? 0
+    if cols < 2 || rows < 2 || cols > 500 || rows > 500 { return .None }
+    let .Some(left) = border(v, "left", cols, rows) else { return .None }
+    let .Some(right) = border(v, "right", cols, rows) else { return .None }
+    if !race.drawing.are_borders(left, right) { return .None }
+    let closable = if v.get_view("lapClosable") is .Some(b) { b.as_bool() ?? false } else { false }
+    .Some(race.Plan { cols: cols, rows: rows, left: left, right: right, closable: closable, drawn: false })
+}
+
+fn whole(v: std.json.Value, key: str) -> Option<i32> { if v.get_view(key) is .Some(n) { number(n) } else { .None } }
+
+/// A whole number of 32 bits.
+pub fn number(v: std.json.Value) -> Option<i32> {
+    let .Some(n) = v.as_i64() else { return .None }
+    if n < std.i32.MIN.to_i64() || n > std.i32.MAX.to_i64() { .None } else { .Some(n.to_i32()) }
+}
+
+/// The points of a border; None if one is no point of the board.
+fn border(v: std.json.Value, key: str, cols: i32, rows: i32) -> Option<Vec<(i32, i32)>> {
+    let .Some(list) = v.get_view(key) else { return .None }
+    let out: Vec<(i32, i32)> = []
+    for i in 0..list.len() {
+        let .Some(p) = list.at_view(i) else { return .None }
+        let x = if p.at_view(0) is .Some(n) { number(n) ?? -1 } else { -1 }
+        let y = if p.at_view(1) is .Some(n) { number(n) ?? -1 } else { -1 }
+        if x < 0 || y < 0 || x > cols || y > rows { return .None }
+        out.push((x, y))
+    }
+    .Some(out)
+}

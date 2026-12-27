@@ -1,0 +1,133 @@
+/// Settings as text (java.util.Properties): a line `key=value` each, with backslashes before what would be read otherwise.
+namespace race.properties
+
+pub struct Properties { values: Map<str, str> }
+
+/// A \u without four hexadecimal digits.
+pub struct Malformed {}
+
+/// The last line of a key counts.
+pub fn Properties.read(text: str) -> Properties fails { Malformed } {
+    let values: Map<str, str> = Map.new()
+    for line in logical_lines(std.bytes.of_str(text)) {
+        let b: [u8] = line
+        let end = key_end(b)
+        let at = after_blanks(b, end)
+        if at < b.len() && (b[at] == '=' || b[at] == ':') { at = after_blanks(b, at + 1) }
+        values.insert(plain(b[0..end])?, plain(b[at..])?)
+    }
+    Properties { values: values }
+}
+
+pub fn Properties.get(p: Properties, key: str) -> Option<str> { p.values.lookup(key) }
+
+/// A whole number between two limits; what is no number counts as `otherwise` (RaceGame.sanitizeIntProp).
+pub fn Properties.number(p: Properties, key: str, otherwise: i32, least: i32, most: i32) -> i32 {
+    let n = whole(p.get(key) ?? "") ?? otherwise.to_i64()
+    if n < std.i32.MIN.to_i64() || n > std.i32.MAX.to_i64() { otherwise } else { std.num.clamp(n.to_i32(), least, most) }
+}
+
+/// Long.parseLong: a sign or none, then nothing but digits.
+pub fn whole(text: str) -> Option<i64> {
+    let n: Option<i64> = try std.num.parse_i64(if text.starts_with("+") { text[1..] } else { text })
+    if text.starts_with("+-") || text.starts_with("++") { .None } else { n }
+}
+
+fn is_blank(b: u8) -> bool { b == ' ' || b == '\t' || b == 12u8 }
+
+fn after_blanks(b: [u8], from: u64) -> u64 {
+    let at = from
+    while at < b.len() && is_blank(b[at]) { at += 1 }
+    at
+}
+
+/// Where the key ends: at the first blank, = or : without a backslash before it.
+fn key_end(b: [u8]) -> u64 {
+    let at: u64 = 0
+    while at < b.len() && !is_blank(b[at]) && b[at] != '=' && b[at] != ':' { at += if b[at] == '\\' { 2 } else { 1 } }
+    std.num.min(at, b.len())
+}
+
+/// The lines without their leading blanks, without comments and empty ones; a line that ends in a backslash goes on in the next.
+fn logical_lines(b: [u8]) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    let line: Vec<u8> = []
+    let goes_on = false
+    let at: u64 = 0
+    while at < b.len() {
+        at = after_blanks(b, at)
+        let end = at
+        while end < b.len() && b[end] != '\n' && b[end] != '\r' { end += 1 }
+        let next = if end + 1 < b.len() && b[end] == '\r' && b[end + 1] == '\n' { end + 2 } else { end + 1 }
+        // After a backslash alone on its line a new one begins.
+        if !line.is_empty() || end > at && b[at] != '#' && b[at] != '!' {
+            let slashes: u64 = 0
+            while end - slashes > at && b[end - slashes - 1] == '\\' { slashes += 1 }
+            goes_on = slashes % 2 == 1 && end < b.len()
+            for i in at..(if slashes % 2 == 1 { end - 1 } else { end }) { line.push(b[i]) }
+            if !goes_on { out.push(std.mem.take(mut line)) }
+        }
+        at = next
+    }
+    if !line.is_empty() { out.push(line) }
+    out
+}
+
+/// A key or a value without its backslashes.
+fn plain(b: [u8]) -> str fails { Malformed } {
+    let out = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while at < b.len() {
+        if b[at] != '\\' || at + 1 == b.len() {
+            if b[at] != '\\' { out.push_byte(b[at]) }
+            at += 1
+            continue
+        }
+        at += 2
+        match b[at - 1] {
+            't' => out.push_byte('\t'),
+            'n' => out.push_byte('\n'),
+            'r' => out.push_byte('\r'),
+            'f' => out.push_byte(12u8),
+            'u' => {
+                let c = code(b, at)?
+                at += 4
+                // A character beyond the first 65,536 is written as two.
+                if c >= 0xD800 && c < 0xDC00 && at + 1 < b.len() && b[at] == '\\' && b[at + 1] == 'u' {
+                    let low = code(b, at + 2)?
+                    if low >= 0xDC00 && low < 0xE000 {
+                        c = 0x1_0000 + (c - 0xD800 << 10) + (low - 0xDC00)
+                        at += 6
+                    }
+                }
+                let _ = out.push_scalar(if c >= 0xD800 && c < 0xE000 { 0xFFFD } else { c })
+            },
+            other => out.push_byte(other),
+        }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// Four hexadecimal digits.
+fn code(b: [u8], at: u64) -> u32 fails { Malformed } {
+    let n: u32 = 0
+    for i in at..at + 4 {
+        if i >= b.len() || !std.text.is_ascii_hexdigit(b[i]) { fail Malformed {} }
+        let digit = std.text.ascii_lower(b[i])
+        n = n * 16 + (if digit >= 'a' { digit - 'a' + 10 } else { digit - '0' }).to_u32()
+    }
+    n
+}
+
+test "properties: escapes, blanks, comments and long lines" {
+    let p = Properties.read("# told\n  a = 1\nname=Anna\\ B\\\\ \\u00e4\\uD83D\\uDE00#x \n!no\nlong:one \\\n   two\nempty\n\\=k\\ =v\r\nlast=7")?
+    assert p.get("a") == .Some("1") && p.get("name") == .Some("Anna B\\ \u{e4}\u{1f600}#x ") && p.get("long") == .Some("one two")
+    assert Properties.read("a=1\n\\\n#b=2\nc=3")?.get("#b") == .None
+    assert p.get("empty") == .Some("") && p.get("=k ") == .Some("v") && p.get("last") == .Some("7") && p.get("told") == .None
+}
+
+test "properties: numbers as Java reads them" {
+    let p = Properties.read("a=5\nb=+7\nc=\\ 5\nd=99\ne=-3\nf=+-3\ng=99999999999")?
+    assert p.number("a", 1, 0, 9) == 5 && p.number("b", 1, 0, 9) == 7 && p.number("c", 1, 0, 9) == 1 && p.number("d", 1, 0, 9) == 9
+    assert p.number("e", 1, 0, 9) == 0 && p.number("f", 1, 0, 9) == 1 && p.number("g", 1, 0, 9) == 1 && p.number("z", 2, 0, 9) == 2
+}

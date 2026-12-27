@@ -1,0 +1,200 @@
+/// What a car finds from its state when it looks at nobody else: its moves, what the referee says to them, how far home it
+/// is after each, and what lies beyond each landing. The cars of a forecast come back to the same states again and again,
+/// so it is kept in a table. A slot holds its whole key and a newer entry takes an older one's place, so nothing here can
+/// change an answer. Only for states on the maps, in races whose way home is known.
+namespace race.ai
+
+pub struct Outlook {
+    key: u64
+    /// Masks of the nine moves: the legal ones within the cap, those the referee lets pass if no car is in the way, and
+    /// those that finish.
+    open: u32
+    passes: u32
+    ends: u32
+    /// Two bits a move: the gate events it collects.
+    events: u32
+    /// The legal moves in the order of the way home: four bits a move, the fewest turns first, equals in Direction's order;
+    /// from bit 36 how many of them lead home at all.
+    order: u64
+    /// The move of a car alone, and the best scores of the three lane styles when no other car is in the way; 9 for none, and
+    /// where another landing is faster than the best one, for it may take its place.
+    solo: u64
+    free: [u64; 3]
+    /// The turns home after each move.
+    turns: [i32; 9]
+    /// What lies beyond each landing: see World.beyond.
+    beyond: [u64; 9]
+}
+
+const OUTLOOKS: u64 = 13
+/// No move.
+const NONE: u64 = 9
+/// Beyond the landing lies the finish: one turn, nine ways.
+const FLAG: u64 = 1
+
+fn Outlook.none() -> Outlook { Outlook { key: 0, open: 0, passes: 0, ends: 0, events: 0, order: 0, solo: NONE, free: [NONE; 3], turns: [NEVER; 9], beyond: [0; 9] } }
+
+pub fn Outlook.table() -> Vec<Outlook> { Vec.filled(1u64 << OUTLOOKS, Outlook.none()) }
+
+/// Has this car's state an outlook: does it stand on the maps, no faster than the cap, and is its way home known?
+fn World.charted(w: World, b: Board, i: u64) -> bool { w.projected() && w.word(b, i) != 0 }
+
+/// The slot of a charted car's outlook.
+fn Ai.outlook(mut a: Ai, w: World, b: Board, i: u64) -> u64 { a.outlook_by(w, b, i, w.word(b, i).to_u64()) }
+
+/// The same for a noted board.
+fn Ai.outlook_of(mut a: Ai, w: World, b: Board, i: u64) -> u64 { a.outlook_by(w, b, i, b.word(i)) }
+
+/// The key is the car's number, which says its state and what it owes, and the grid rule.
+@inline @overflow(wrap)
+fn Ai.outlook_by(mut a: Ai, w: World, b: Board, i: u64, word: u64) -> u64 {
+    let key = word << 1 | (if w.grid { 1u64 } else { 0 })
+    let at = key * 0x9E37_79B9_7F4A_7C15 >> 64 - OUTLOOKS
+    if a.outlooks[at].key != key { a.outlooks[at] = w.look_out(b, i, key) }
+    at
+}
+
+@overflow(wrap)
+fn World.look_out(w: World, b: Board, i: u64, key: u64) -> Outlook {
+    let o = Outlook.none()
+    o.key = key
+    let x = b.x[i]
+    let y = b.y[i]
+    let owed = w.owed(b, i)
+    o.open = w.moves(x, y, b.vx[i], b.vy[i])
+    let least = NEVER
+    let range = within(b.vx[i], b.vy[i])
+    for d in 0..9u64 {
+        let bit = 1u32 << d.to_u32()
+        if range & bit == 0 { continue }
+        let vx = b.vx[i] + DX[d]
+        let vy = b.vy[i] + DY[d]
+        let r = w.ruling(b.lap[i], b.gate[i], x, y, vx, vy, false)
+        if r.legal { o.passes |= bit }
+        if r.finishes { o.ends |= bit }
+        let events = w.events(b.gate[i], x, y, x + vx, y + vy)
+        o.events |= events.to_u32() << 2 * d.to_u32()
+        if o.open & bit == 0 { continue }
+        let left = if w.g.exact { owed - events } else { 1 }
+        o.turns[d] = if w.g.exact { w.home(left, x + vx, y + vy, vx, vy) } else { w.turns_to_finish(x + vx, y + vy, vx, vy) }
+        // A move that collects all the car owes without a legal way up to the line is no move of a car alone.
+        if left != 0 && o.turns[d] < least {
+            least = o.turns[d]
+            o.solo = d
+        }
+        if o.turns[d] != NEVER { o.beyond[d] = w.beyond(gate_after(b.gate[i], events), left, x + vx, y + vy, vx, vy) }
+    }
+    o.order = order_by(o.turns)
+    for style in 0..3u64 {
+        let best = NO_SCORE
+        for d in 0..9u64 {
+            if o.turns[d] == NEVER { continue }
+            let (ahead, ways) = seen_beyond(o.beyond[d], 0)
+            let score = w.score(style, if ahead == NEVER { o.turns[d] + 20 } else { ahead }, 0.0, speed_of(b.vx[i] + DX[d], b.vy[i] + DY[d]), ways)
+            if score < best {
+                best = score
+                o.free[style] = d
+            }
+        }
+        // The best landing is the fastest unless the look past it goes over the grid's pocket, which the map has closed to a
+        // car past its first gate.
+        if best != NO_SCORE && o.turns[o.order & 15] < o.turns[o.free[style]] { o.free[style] = NONE }
+    }
+    o
+}
+
+/// The moves with a number of turns, the fewest first.
+@overflow(wrap)
+fn order_by(turns: [i32; 9]) -> u64 {
+    let by: [u64; 9] = [0; 9]
+    let n: u64 = 0
+    for d in 0..9u64 {
+        if turns[d] == NEVER { continue }
+        // Behind all that are as fast or faster.
+        let k = n
+        while k > 0 && turns[by[k - 1]] > turns[d] {
+            by[k] = by[k - 1]
+            k -= 1
+        }
+        by[k] = d
+        n += 1
+    }
+    let out = n << 36
+    for k in 0..n { out |= by[k] << 4 * k }
+    out
+}
+
+/// The moves on from a landing, for a car that has `gate` next and owes so much there: from bit 36 one more than the least
+/// turns home after them, below it which moves need the least, one, two and three turns more, nine bits each. 0 if none
+/// leads home, FLAG if one finishes.
+@overflow(wrap)
+fn World.beyond(w: World, gate: i32, owed: i32, x: i32, y: i32, vx: i32, vy: i32) -> u64 {
+    let over = w.crossings(x, y, vx, vy)
+    while over != 0 {
+        let d = over.trailing_zeros().to_u64()
+        over &= over - 1
+        if !w.g.exact || w.events(gate, x, y, x + vx + DX[d], y + vy + DY[d]) >= owed { return FLAG }
+    }
+    let turns: [i32; 9] = [NEVER; 9]
+    let least = NEVER
+    let left = w.moves(x, y, vx, vy)
+    while left != 0 {
+        let d = left.trailing_zeros().to_u64()
+        left &= left - 1
+        let nvx = vx + DX[d]
+        let nvy = vy + DY[d]
+        turns[d] = if w.g.exact { w.home(owed - w.events(gate, x, y, x + nvx, y + nvy), x + nvx, y + nvy, nvx, nvy) } else { w.turns_to_finish(x + nvx, y + nvy, nvx, nvy) }
+        least = std.num.min(least, turns[d])
+    }
+    if least == NEVER { return 0 }
+    let out = (least + 1).to_u64() << 36
+    for d in 0..9u64 { if turns[d] != NEVER && turns[d] - least <= 3 { out |= 1u64 << 9 * (turns[d] - least).to_u64() + d } }
+    out
+}
+
+/// The fewest turns home over the moves on from a landing, and how many of them reach that number: one for the move, and
+/// three more where a rival will stand (`held`).
+@overflow(wrap)
+fn seen_beyond(v: u64, held: u32) -> (i32, i32) {
+    if v == 0 { return (NEVER, 0) }
+    if v == FLAG { return (1, 9) }
+    let least = (v >> 36).to_i32()
+    let free = ~held & 0x1FF
+    for more in 0..3u64 {
+        let ways = (v >> 9 * more).to_u32() & free
+        if ways != 0 { return (least + more.to_i32(), ways.popcount().to_i32()) }
+    }
+    // A held landing costs three more.
+    (least + 3, ((v.to_u32() & held & 0x1FF).popcount() + ((v >> 27).to_u32() & free).popcount()).to_i32())
+}
+
+/// The first move of an order that is not among the held ones.
+@overflow(wrap)
+fn first_free(order: u64, held: u32) -> Option<u64> {
+    for k in 0..order >> 36 {
+        let d = order >> 4 * k & 15
+        if held >> d.to_u32() & 1 == 0 { return .Some(d) }
+    }
+    .None
+}
+
+fn speed_of(vx: i32, vy: i32) -> f64 { (vx * vx + vy * vy).to_f64().sqrt() }
+
+const MOMENTUM: f64 = 0.02
+const ROBUSTNESS: f64 = 0.05
+const LANE_STYLE: f64 = 0.12
+
+/// The score of a landing, the least wins: the turns it costs, the price of a queue, and two small tie-breaks. In lap traffic
+/// each driver weighs the two a little differently, so that the field fans out over near-equal lines. Both forms stay as
+/// they are: one rounding more or less turns ties.
+fn World.score(w: World, style: u64, cost: i32, queue: f64, speed: f64, ways: i32) -> f64 {
+    let momentum = MOMENTUM * speed
+    let robustness = ROBUSTNESS * std.num.min(ways, 5).to_f64()
+    if w.g.lapped {
+        let own = 1.0 + LANE_STYLE * (style.to_f64() - 1.0)
+        cost.to_f64() + queue - (momentum * own + robustness * (2.0 - own))
+    } else { cost.to_f64() + queue - momentum - robustness }
+}
+
+/// The lane style of a car, by its number.
+fn style_of(me: u64) -> u64 { (me + 1) % 3 }

@@ -301,7 +301,7 @@ final class RaceAiDuelSearch {
      *  epoch (load 3/4); past the cap, and for a state outside the key's range, move() asks
      *  the referee directly, as the original does. A 4-move chain expands at most
      *  2 * (1 + 9 + 81 + 729) = 1640 car states, under the cap. 4096 slots of 20 bytes: 80 KiB
-     *  per thread that ever runs a duel proof (in the browser, the AI's one thread). */
+     *  per thread that ever runs a duel proof. */
     private static final class Table {
         private static final int BITS = 12, SLOTS = 1 << BITS, MASK = SLOTS - 1, ROW_CAP = SLOTS / 4 * 3;
         private final long[] keys = new long[SLOTS];

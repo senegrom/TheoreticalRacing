@@ -1,0 +1,131 @@
+/// The private-lane proof of the pace override (RaceAiPrivateLane in Java): after a landing the car keeps some way on that
+/// loses no turn and that no rival can close, whatever the rivals do. One session proves all landings of one decision.
+namespace race.ai
+
+/// The plies the proof may look ahead, and the private ways on it asks for at their end: against every cell a rival's
+/// accelerations could reach, and against those it can reach by legal moves.
+const BASE_HORIZON: i32 = 3
+const BASE_ESCAPES: i32 = 3
+const EXACT_HORIZON: i32 = 4
+const EXACT_ESCAPES: i32 = 2
+
+pub struct Lane {
+    me: u64
+    legal_rivals: bool
+    /// The states the searches of one session may expand between them; past it every cell may be taken. The answers are kept
+    /// because a question asked again must not cost states again.
+    left: i32
+    asked: Vec<(i32, i32, i32, bool)>
+}
+
+pub fn Lane.new(me: u64) -> Lane { Lane { me: me, legal_rivals: false, left: 512, asked: [] } }
+
+/// Is the landing of this legal move certified, by the simple bound or by the rivals' legal moves?
+pub fn Lane.certifies(mut l: Lane, w: World, b: Board, d: u64) -> bool {
+    let r = b.runner(l.me)
+    let m = w.free_ruling(r, d)
+    // A move on open ground can still be none for the referee: over the line, with no legal way up to it.
+    if !m.legal { return false }
+    let landing = r.after(d, m)
+    l.legal_rivals = false
+    if l.keeps(w, b, landing, 0, BASE_HORIZON, BASE_ESCAPES) { return true }
+    l.legal_rivals = true
+    l.keeps(w, b, landing, 0, EXACT_HORIZON, EXACT_ESCAPES)
+}
+
+/// Enough private, live ways on from here; or a private move that is a turn nearer home and keeps the lane; or the finish.
+@overflow(wrap)
+fn Lane.keeps(mut l: Lane, w: World, b: Board, r: Runner, ply: i32, horizon: i32, escapes: i32) -> bool {
+    if l.ways_on(w, b, r, ply + 1, escapes) >= escapes { return true }
+    if ply >= horizon { return false }
+    for d in 0..9u64 {
+        if too_fast(r.vx + DX[d], r.vy + DY[d]) { continue }
+        let m = w.free_ruling(r, d)
+        if m.finishes { return true }
+        let to = r.after(d, m)
+        if m.legal && l.is_private(w, b, to, ply + 1) && w.progress(to) < w.progress(r) && l.keeps(w, b, to, ply + 1, horizon, escapes) { return true }
+    }
+    false
+}
+
+/// The count stops at enough: further questions would cost states of the shared budget.
+@overflow(wrap)
+fn Lane.ways_on(mut l: Lane, w: World, b: Board, r: Runner, ply: i32, enough: i32) -> i32 {
+    let n: i32 = 0
+    for d in 0..9u64 {
+        if too_fast(r.vx + DX[d], r.vy + DY[d]) { continue }
+        let m = w.free_ruling(r, d)
+        if m.finishes { return enough }
+        if m.legal && l.is_private(w, b, r.after(d, m), ply) {
+            n += 1
+            if n >= enough { return n }
+        }
+    }
+    n
+}
+
+/// The rivals are asked before the map, and every question may cost states.
+fn Lane.is_private(mut l: Lane, w: World, b: Board, r: Runner, ply: i32) -> bool { !l.may_be_taken(w, b, ply, r.x, r.y) && w.alive(r.x, r.y, r.vx, r.vy) }
+
+/// Turns home by the exact map, or on a point-to-point course by the finish map; without either the gate events owed, then
+/// the turns to the next gate.
+@overflow(wrap)
+fn World.progress(w: World, r: Runner) -> i32 {
+    let owed = w.owes(r.gate, r.lap)
+    if w.g.exact { return w.home(owed, r.x, r.y, r.vx, r.vy) }
+    if !w.g.lapped { return w.turns_to_finish(r.x, r.y, r.vx, r.vy) }
+    let turns = if owed == 1 { w.turns_to_finish(r.x, r.y, r.vx, r.vy) } else { w.turns_to_gate(r.gate, r.x, r.y, r.vx, r.vy) }
+    if turns >= 1 << 16 { NEVER } else { (owed << 16) + turns }
+}
+
+/// Can a rival stand on this cell after so many of its moves?
+fn Lane.may_be_taken(mut l: Lane, w: World, b: Board, ply: i32, x: i32, y: i32) -> bool {
+    let near = false
+    for i in 0..b.n { if b.live[i] && i != l.me && could_reach(b.runner(i), ply, x, y) { near = true } }
+    if !near || !l.legal_rivals { return near }
+    if x < 0 || y < 0 || x >= w.c.w || y >= w.c.h { return false }
+    for q in l.asked { if q.0 == ply && q.1 == x && q.2 == y { return q.3 } }
+    let answer = l.a_rival_reaches(w, b, ply, x, y)
+    l.asked.push((ply, x, y, answer))
+    answer
+}
+
+fn holds_runner(v: Vec<Runner>, r: Runner) -> bool { for q in v { if q == r { return true } }; false }
+
+/// So many accelerations shift a coasting car by moves * (moves + 1) / 2 at most.
+@overflow(wrap)
+fn could_reach(r: Runner, moves: i32, x: i32, y: i32) -> bool {
+    let shift = moves * (moves + 1) / 2
+    (x - (r.x + moves * r.vx)).abs() <= shift && (y - (r.y + moves * r.vy)).abs() <= shift
+}
+
+/// Follows every legal way of every rival that can still reach the cell, any of the nine accelerations. Bodies and the turn
+/// limit are ignored, which only adds ways. The states keep the order they came in: it decides where the budget runs out.
+@overflow(wrap)
+fn Lane.a_rival_reaches(mut l: Lane, w: World, b: Board, ply: i32, x: i32, y: i32) -> bool {
+    if l.left <= 0 { return true }
+    let now: Vec<Runner> = []
+    for i in 0..b.n {
+        let r = b.runner(i)
+        if b.live[i] && i != l.me && could_reach(r, ply, x, y) && !holds_runner(now, r) { now.push(r) }
+    }
+    let left = ply - 1
+    while left >= 0 {
+        let next: Vec<Runner> = []
+        for r in now {
+            l.left -= 1
+            if l.left < 0 { return true }
+            for d in 0..9u64 {
+                let m = w.free_ruling(r, d)
+                if !m.legal || m.finishes { continue }
+                let to = r.after(d, m)
+                if !could_reach(to, left, x, y) { continue }
+                if left == 0 { return true }
+                if !holds_runner(next, to) { next.push(to) }
+            }
+        }
+        now = next
+        left -= 1
+    }
+    false
+}

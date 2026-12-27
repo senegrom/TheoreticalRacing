@@ -4044,8 +4044,7 @@ final class RaceAi {
 	 *  publication, on this thread, so the map's contents are visible and every nested read is this
 	 *  thread's own. RaceGame writes the field once per game before optimalPotentialReady, and after
 	 *  that only to null, on a cancel: restartMe, on the event thread that runs the decisions and so
-	 *  never during one, or a worker that outlived that cancel, whose game races no more. The
-	 *  browser build cancels nothing.
+	 *  never during one, or a worker that outlived that cancel, whose game races no more.
 	 *
 	 *  The install no longer zeroes traceStart, gateMark and leftGrid. Nothing beneath a decision
 	 *  reads them (passGate and the snapshots run on real moves, the trace is drawn between decisions

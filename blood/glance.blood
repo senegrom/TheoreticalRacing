@@ -1,0 +1,232 @@
+/// Decisions by the score alone, nearly all of those a forecast takes. They are Ai.sure_move's and Ai.priced_move's, worked
+/// out from the car's outlook and from the few other cars that can have to do with its next two moves; where they need more,
+/// the general functions decide. The boards here are noted ones.
+namespace race.ai
+
+/// A car this slow, by the square of its speed, stalls: one behind it may run into a queue.
+const STALLED: i32 = 6
+
+/// The other live cars at a glance, a bit each: those within the distance at which a car is alone; those that may stand on
+/// one of the car's landings or of the landings after it once every car has moved; those that stand on a landing now; those
+/// that may land where the car lands.
+@derive(Copy)
+struct Glance { near: u32, touching: u32, taken: u32, landing: u32 }
+
+/// The larger of the two distances of every car from (x, y), column by column and row by row.
+@inline @overflow(wrap)
+fn away(xs: simd<i16, 16>, ys: simd<i16, 16>, x: i32, y: i32) -> simd<i16, 16> {
+    let zero = std.simd.i16x16.splat(0)
+    let dx = xs - std.simd.i16x16.splat(x.to_i16())
+    let dy = ys - std.simd.i16x16.splat(y.to_i16())
+    std.simd.i16x16.max(std.simd.i16x16.max(dx, zero - dx), std.simd.i16x16.max(dy, zero - dy))
+}
+
+@inline
+fn up_to(far: simd<i16, 16>, cells: i16) -> simd<bool, 16> { far <= std.simd.i16x16.splat(cells) }
+
+@overflow(wrap)
+fn Board.glance(b: Board, me: u64) -> Glance {
+    let vx = b.vx[me]
+    let vy = b.vy[me]
+    // Where the car coasts to with its next move, and with the one after it.
+    let x = b.x[me] + vx
+    let y = b.y[me] + vy
+    let taken = up_to(away(b.stands_x, b.stands_y, x, y), 1)
+    let landing = up_to(away(b.coasts_x, b.coasts_y, x, y), 2)
+    let others = b.on & ~(1u32 << me.to_u32())
+    Glance {
+        near: up_to(away(b.stands_x, b.stands_y, x - vx, y - vy), SOLO_DISTANCE.to_i16()).bitmask() & others,
+        touching: (taken | landing | up_to(away(b.stands_x, b.stands_y, x + vx, y + vy), 3) | up_to(away(b.coasts_x, b.coasts_y, x + vx, y + vy), 4)).bitmask() & others,
+        taken: taken.bitmask() & others, landing: landing.bitmask() & others
+    }
+}
+
+/// The cars whose next moves decide where the touching ones will stand: those themselves, whatever car may stand on a landing
+/// of one of them when it moves, and so on. `alone`: those of them that no other car but the decider can be in the way of.
+@derive(Copy)
+struct Company { who: u32, alone: u32 }
+
+@overflow(wrap)
+fn Board.company(b: Board, me: u64, touching: u32) -> Company {
+    let others = b.on & ~(1u32 << me.to_u32())
+    let upto_me = (2u32 << me.to_u32()) - 1
+    let c = Company { who: touching, alone: 0 }
+    let ask = touching
+    while ask != 0 {
+        let i = ask.trailing_zeros().to_u64()
+        ask &= ask - 1
+        let bit = 1u32 << i.to_u32()
+        let x = b.x[i] + b.vx[i]
+        let y = b.y[i] + b.vy[i]
+        // Of the cars that move between the car and this one it matters where they may land, of all where they stand.
+        let sooner = if i > me { bit - 1 & ~upto_me } else { bit - 1 | ~upto_me }
+        let more = (up_to(away(b.stands_x, b.stands_y, x, y), 1).bitmask() | up_to(away(b.coasts_x, b.coasts_y, x, y), 2).bitmask() & sooner) & others & ~bit
+        if more == 0 { c.alone |= bit }
+        ask |= more & ~c.who
+        c.who |= more
+    }
+    c
+}
+
+/// Which cells the company will hold when the car moves again: of the nine around the cell it coasts to next, and of the
+/// 7 x 7 around the one it would coast to after that.
+@derive(Copy)
+struct Ahead { landings: u32, map: u64 }
+
+/// Ai.rivals_moved for the company, all of it with outlooks. `there`: the car stands on its landing d meanwhile, else nowhere.
+@overflow(wrap)
+fn Ai.look_ahead(mut a: Ai, w: World, b: Board, me: u64, c: Company, there: bool, d: u64) -> Ahead {
+    let x = b.x
+    let y = b.y
+    let on = c.who
+    if there {
+        x[me] += b.vx[me] + DX[d]
+        y[me] += b.vy[me] + DY[d]
+        on |= 1u32 << me.to_u32()
+    }
+    // Those after the car first, then those before it.
+    let upto_me = (2u32 << me.to_u32()) - 1
+    for part in [c.who & ~upto_me, c.who & upto_me] {
+        let ask = part
+        while ask != 0 {
+            let i = ask.trailing_zeros().to_u64()
+            let bit = 1u32 << i.to_u32()
+            ask &= ask - 1
+            let at = a.outlook_of(w, b, i)
+            if a.outlooks[at].ends != 0 {
+                on &= ~bit
+                continue
+            }
+            let kx = b.x[i] + b.vx[i]
+            let ky = b.y[i] + b.vy[i]
+            let held: u32 = 0
+            let bodies = if c.alone & bit != 0 { on & 1u32 << me.to_u32() } else { on & ~bit }
+            while bodies != 0 {
+                let j = bodies.trailing_zeros().to_u64()
+                bodies &= bodies - 1
+                let dx = (x[j] - kx + 1).to_u32()
+                let dy = (y[j] - ky + 1).to_u32()
+                if dx < 3 && dy < 3 { held |= 1u32 << 3 * dy + dx }
+            }
+            let step = first_free(a.outlooks[at].order, held)
+            if step.is_none() { step = w.nearest_the_finish(b.x[i], b.y[i], b.vx[i], b.vy[i], a.outlooks[at].open & ~held, 0, .None) }
+            if step is .Some(s) {
+                x[i] = kx + DX[s]
+                y[i] = ky + DY[s]
+                // Beyond the board, where a part of the starting grid may lie, it is in nobody's way.
+                if !w.c.on_board && !w.on_board(x[i], y[i]) { on &= ~bit }
+            }
+        }
+    }
+    let out = Ahead { landings: 0, map: 0 }
+    on &= c.who
+    while on != 0 {
+        let j = on.trailing_zeros().to_u64()
+        on &= on - 1
+        let dx = x[j] - b.x[me] - b.vx[me]
+        let dy = y[j] - b.y[me] - b.vy[me]
+        if (dx + 1).to_u32() < 3 && (dy + 1).to_u32() < 3 { out.landings |= 1u32 << (3 * dy + dx + 4).to_u32() }
+        let mx = (dx - b.vx[me] + 3).to_u32()
+        let my = (dy - b.vy[me] + 3).to_u32()
+        if mx < 7 && my < 7 { out.map |= 1u64 << (7 * my + mx).to_u64() }
+    }
+    out
+}
+
+/// Of the nine cells the car may reach from its landing d those that are held on the map.
+@overflow(wrap)
+fn held_beyond(map: u64, d: u64) -> u32 {
+    let from = (7 * (2 * DY[d] + 2) + 2 * DX[d] + 2).to_u64()
+    ((map >> from & 7) | (map >> from + 7 & 7) << 3 | (map >> from + 14 & 7) << 6).to_u32()
+}
+
+/// Two cars this far apart cannot stand on one cell within two moves each.
+@overflow(wrap)
+fn Board.apart(b: Board, i: u64, j: u64) -> bool {
+    let dx = b.x[i] - b.x[j]
+    let dy = b.y[i] - b.y[j]
+    let dvx = b.vx[i] - b.vx[j]
+    let dvy = b.vy[i] - b.vy[j]
+    std.num.max((dx + dvx).abs(), (dy + dvy).abs()) > 2 && std.num.max((dx + 2 * dvx).abs(), (dy + 2 * dvy).abs()) > 6
+}
+
+/// Is there surely no proven win of two moves (Ai.win_now)? The car is not home by then, and the rival, which has a way
+/// home, drives on out of its reach.
+@overflow(wrap)
+fn Ai.no_duel(mut a: Ai, w: World, b: Board, me: u64, rival: u64) -> bool {
+    if !b.apart(me, rival) || w.timed_out(b.turns + 60, b.n) || !w.mapped(b, rival) || w.turns_home(b, rival) == NEVER { return false }
+    if !w.mapped(b, me) || w.may_leave_the_maps(b.x[me], b.y[me], b.vx[me], b.vy[me], 2) { return w.as_the_crow_flies(b.x[me], b.y[me], b.vx[me], b.vy[me]) > 2 }
+    let at = a.outlook_of(w, b, me)
+    a.outlooks[at].turns[a.outlooks[at].order & 15] >= 2
+}
+
+/// Do the maps count this car's way home by the very moves that are legal in this world? They let a car over the grid's
+/// pocket as long as it owes all its gates, on a course without laps always.
+fn World.mapped(w: World, b: Board, i: u64) -> bool { w.m.pocket.is_empty() || w.grid == (!w.g.lapped || w.owed(b, i).to_u64() == w.r.stages) }
+
+/// The move by the score alone.
+@overflow(wrap)
+fn Ai.score_move(mut a: Ai, w: World, b: Board, me: u64) -> u64 {
+    if !w.projected() || b.strange >> me.to_u32() & 1 == 1 { return a.move_in_general(w, b, me, .Score) }
+    let at = a.outlook_of(w, b, me)
+    if a.outlooks[at].ends != 0 {
+        // A car that owes a checkpoint on its way to the line may still leave its rival without a move first.
+        return if b.gate[me] == 0 { a.outlooks[at].ends.trailing_zeros().to_u64() } else { a.move_in_general(w, b, me, .Score) }
+    }
+    let g = b.glance(me)
+    if g.near == 0 && a.outlooks[at].solo != NONE { return a.outlooks[at].solo }
+    let free = a.outlooks[at].free[style_of(me)]
+    // In a duel a proven win comes first.
+    let rivals = b.on & ~(1u32 << me.to_u32())
+    if rivals & rivals - 1 == 0 && rivals != 0 && !a.no_duel(w, b, me, rivals.trailing_zeros().to_u64()) {
+        if a.win_now(w, b, me, false) is .Some(d) { return d }
+    }
+    // Only a car that moves after this one and may land where it lands can be left without a move.
+    if g.landing >> me.to_u32() != 0 {
+        let places = w.place_rivals(b, me)
+        if places >= 1 && places <= 3 { if a.sealing_move(w, b, me) is .Some(d) { return d } }
+    }
+    let slow = b.slow & rivals
+    let queue = slow & slow - 1 != 0 && speed_of(b.vx[me].abs() + 1, b.vy[me].abs() + 1) > 4.0
+    if g.touching == 0 && !queue && free != NONE { return free }
+    let c = b.company(me, g.touching)
+    if c.who & b.strange != 0 { return a.move_in_general(w, b, me, .Score) }
+    let ahead = a.look_ahead(w, b, me, c, false, 0)
+    if ahead.landings == 0 && ahead.map == 0 && g.taken == 0 && !queue && free != NONE { return free }
+    a.scored(w, b, me, c, ahead, queue)
+}
+
+/// The best score with the company about; then the pace landing where one is faster than the pick.
+@overflow(wrap)
+fn Ai.scored(mut a: Ai, w: World, b: Board, me: u64, c: Company, ahead: Ahead, queue: bool) -> u64 {
+    // The outlook may have made way for another car's.
+    let at = a.outlook_of(w, b, me)
+    let turns = a.outlooks[at].turns
+    let beyond = a.outlooks[at].beyond
+    let open = a.outlooks[at].open
+    let taken = b.around(me, b.x[me] + b.vx[me], b.y[me] + b.vy[me])
+    let best = NO_SCORE
+    let pick = NONE
+    for d in 0..9u64 {
+        if turns[d] == NEVER || taken >> d.to_u32() & 1 == 1 { continue }
+        let vx = b.vx[me] + DX[d]
+        let vy = b.vy[me] + DY[d]
+        // The round is the same for every landing that no rival would take.
+        let map = if ahead.landings >> d.to_u32() & 1 == 1 { a.look_ahead(w, b, me, c, true, d).map } else { ahead.map }
+        let held = held_beyond(map, d)
+        let (cost, ways) = seen_beyond(beyond[d], held)
+        let speed = speed_of(vx, vy)
+        let price = if queue { a.queue(w, b, me, b.x[me] + vx, b.y[me] + vy, vx, vy, speed, held) } else { 0.0 }
+        // Every way on blocked, but not the way home: a large price, not a refusal.
+        let score = w.score(style_of(me), if cost == NEVER { turns[d] + 20 } else { cost }, price, speed, ways)
+        if score < best {
+            best = score
+            pick = d
+        }
+    }
+    if pick == NONE { return w.last_resort(b, me, open & ~taken, within(b.vx[me], b.vy[me]) & ~open) }
+    let least = NEVER
+    for d in 0..9u64 { if taken >> d.to_u32() & 1 == 1 { turns[d] = NEVER } else { least = std.num.min(least, turns[d]) } }
+    // A car that decides by its score alone takes the pace landing only where it is faster than the pick.
+    if least < turns[pick] { a.pace_landing(w, b, me, turns, turns[pick]) ?? pick } else { pick }
+}

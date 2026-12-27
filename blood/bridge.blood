@@ -1,0 +1,353 @@
+/// The calls of the page and their answers (java/tr/logic/BrowserBridge.java). A call is JSON, [method, argument, ...], and so is its
+/// answer: {"result": ...} or {"error": "..."}. The state of the race goes out whole once and then as what has changed; the
+/// page puts it together (mergeSnapshot in web/engine.js).
+///
+///     create, course or "", settings, seed or ""      a race on a course of tracks.json, or on one to be drawn
+///     prepare                                         the next step of working out the maps; until `ready` no AI car moves
+///     readiness                                       the same answer without the work
+///     tick                                            the next AI car takes its place or makes its move
+///     click, x, y    ok    undo    preview, d    move, d, agreed    snapshot    log
+namespace race.bridge
+
+pub struct Bridge {
+    /// The race; none before the first `create`.
+    pub race: Vec<race.session.Session>
+    /// The acceleration a person has chosen.
+    selected: Option<u64>
+    /// What the page knows: how many states it was told, the borders' lengths and whether the course was finished, each
+    /// driver's fields as they were written, and its history.
+    revision: i64
+    told_borders: Option<(u64, u64, bool)>
+    told_drivers: Vec<str>
+    told_histories: Vec<Vec<(i32, i32)>>
+}
+
+/// A call that is not carried out, and why.
+pub struct Refused { why: str }
+
+pub fn Bridge.new() -> Bridge { Bridge { race: [], selected: .None, revision: 0, told_borders: .None, told_drivers: [], told_histories: [] } }
+
+/// Carries out a call and gives the answer, both JSON.
+pub fn Bridge.call(mut b: Bridge, request: [u8]) -> std.bytes.Bytes {
+    let w = std.json.Writer.with_capacity(4096)
+    w.begin_object()
+    let refusal: Option<str> = try { b.carry_out(request, mut w)?; .None } catch { Refused { why } => .Some(why) }
+    if refusal is .Some(why) {
+        w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("error", why)
+    }
+    w.end_object()
+    w.finish_bytes()
+}
+
+fn Bridge.carry_out(mut b: Bridge, request: [u8], mut w: std.json.Writer) fails { Refused } {
+    let call = try { std.json.Value.parse_bytes(request)? } catch { std.json.Bad { .. } => fail Refused { why: "Invalid engine request" } }
+    let method = text(call, 0)?
+    if method == "create" { b.create(call)? } else if b.race.is_empty() { fail Refused { why: "No race has been created" } }
+    w.key("result")
+    match method {
+        "prepare" => {
+            if !b.race[0].ready() { b.race[0].field[0].work() }
+            b.readiness(mut w)
+        },
+        "readiness" => b.readiness(mut w),
+        "log" => w.str(std.text.from_utf8_lossy(b.race[0].log)),
+        "snapshot" => b.whole(mut w),
+        "create" => b.whole(mut w),
+        _ => {
+            b.act(method, call)?
+            b.changes(mut w)
+        },
+    }
+}
+
+/// The calls that change the race.
+fn Bridge.act(mut b: Bridge, method: str, call: std.json.Value) fails { Refused } {
+    match method {
+        "tick" => b.race[0].tick(),
+        "ok" => b.race[0].confirm(),
+        "click" => {
+            let x = whole(call, 1)?
+            let y = whole(call, 2)?
+            if x < 0 || y < 0 || x > b.race[0].plan.cols || y > b.race[0].plan.rows { fail Refused { why: "Click is outside the grid" } }
+            b.race[0].click(x, y)
+        },
+        "undo" => if b.race[0].undo {
+            b.race[0].take_back()
+            b.selected = .None
+        },
+        "preview" => {
+            let d = b.direction(call)?
+            b.race[0].look_at(d)
+            b.selected = .Some(d)
+        },
+        "move" => {
+            let d = b.direction(call)?
+            let before = b.race[0].turns
+            let agreed = if call.at_view(2) is .Some(v) { v.as_bool() ?? false } else { false }
+            b.race[0].move_person(d, agreed)
+            if b.race[0].turns != before { b.selected = .None }
+        },
+        _ => fail Refused { why: "Invalid engine request" },
+    }
+}
+
+fn Bridge.create(mut b: Bridge, call: std.json.Value) fails { Refused } {
+    if !b.race.is_empty() { fail Refused { why: "Create a fresh engine for a new race" } }
+    let settings = text(call, 2)?
+    if settings.len() > 100_000 { fail Refused { why: "Configuration is too large" } }
+    let given: Option<race.Plan> = .None
+    let .Some(course) = call.at_view(1) else { fail Refused { why: "Invalid engine request" } }
+    if !(course.is_str() && (course.as_str() ?? "").is_empty()) {
+        given = race.json.plan(course)
+        if given.is_none() { fail Refused { why: "Cannot load track: ${name_of(course)}" } }
+    }
+    let p = try { race.properties.Properties.read(settings)? } catch { race.properties.Malformed { .. } => fail Refused { why: "Malformed \\uxxxx encoding." } }
+    let seed: Option<i64> = .None
+    let asked = text(call, 3)?
+    if !asked.trim().is_empty() {
+        seed = race.properties.whole(asked)
+        if seed.is_none() { fail Refused { why: "For input string: \"$asked\"" } }
+    }
+    b.race.push(race.session.Session.of(p, given, seed))
+}
+
+fn name_of(course: std.json.Value) -> str { if course.get_view("id") is .Some(id) { id.as_str() ?? "" } else { "" } }
+
+fn text(call: std.json.Value, i: u64) -> str fails { Refused } {
+    let .Some(v) = call.at_view(i) else { fail Refused { why: "Invalid engine request" } }
+    let .Some(s) = v.as_str() else { fail Refused { why: "Invalid engine request" } }
+    s
+}
+
+fn whole(call: std.json.Value, i: u64) -> i32 fails { Refused } {
+    let .Some(v) = call.at_view(i) else { fail Refused { why: "Invalid engine request" } }
+    let .Some(n) = race.json.number(v) else { fail Refused { why: "Invalid engine request" } }
+    n
+}
+
+/// The acceleration a call names, when a person is to move.
+fn Bridge.direction(b: Bridge, call: std.json.Value) -> u64 fails { Refused } {
+    if !b.asks_person() { fail Refused { why: "It is not a human turn" } }
+    let d = whole(call, 1)?
+    if d < 0 || d > 8 { fail Refused { why: "Invalid direction" } }
+    d.to_u64()
+}
+
+fn Bridge.asks_person(b: Bridge) -> bool { b.race[0].phase is .Racing && b.race[0].awaits_person() }
+
+// ------------------------------------------------------------------------------------------------------------------ answers
+
+fn Bridge.readiness(b: Bridge, mut w: std.json.Writer) {
+    let s = b.race[0]
+    w.begin_object()
+    w.field_bool("ready", s.ready())
+    if !s.field.is_empty() {
+        let p = s.field[0].progress()
+        w.key("progress")
+        w.begin_object()
+        w.field_str("phase", p.phase)
+        w.field_u64("stage", p.stage)
+        w.field_u64("stages", p.stages)
+        w.field_bool("complete", s.ready())
+        w.end_object()
+    }
+    w.end_object()
+}
+
+/// The whole state.
+fn Bridge.whole(mut b: Bridge, mut w: std.json.Writer) {
+    b.revision += 1
+    w.begin_object()
+    w.field_str("_snapshot", "full")
+    w.field_i64("_revision", b.revision)
+    b.write_state(mut w)
+    b.write_course(mut w)
+    let drivers = [b.driver(i) for i in 0..b.race[0].drivers.len()]
+    w.key("players")
+    w.begin_array()
+    for i in 0..drivers.len() {
+        w.begin_object()
+        b.write_driver(mut w, i)
+        w.key("history")
+        race.json.cells(mut w, b.race[0].drivers[i].history)
+        w.end_object()
+    }
+    w.end_array()
+    w.end_object()
+    b.told_drivers = drivers
+    b.told_histories = [d.history.clone() for d in b.race[0].drivers]
+    b.told_borders = .Some(b.borders())
+    b.race[0].messages.clear()
+}
+
+/// What is new since the last answer. The page has the rest.
+fn Bridge.changes(mut b: Bridge, mut w: std.json.Writer) {
+    w.begin_object()
+    w.field_str("_snapshot", "delta")
+    w.field_i64("_base", b.revision)
+    b.revision += 1
+    w.field_i64("_revision", b.revision)
+    w.key("set")
+    w.begin_object()
+    b.write_state(mut w)
+    w.field_null("failure")
+    w.end_object()
+    if b.told_borders != .Some(b.borders()) {
+        w.key("geometry")
+        w.begin_object()
+        b.write_course(mut w)
+        w.end_object()
+        b.told_borders = .Some(b.borders())
+    }
+    b.write_changed_drivers(mut w)
+    w.end_object()
+    b.race[0].messages.clear()
+}
+
+fn Bridge.borders(b: Bridge) -> (u64, u64, bool) { (b.race[0].plan.left.len(), b.race[0].plan.right.len(), !b.race[0].field.is_empty()) }
+
+fn Bridge.write_changed_drivers(mut b: Bridge, mut w: std.json.Writer) {
+    let any = false
+    for i in 0..b.race[0].drivers.len() {
+        let fields = b.driver(i)
+        let known = b.told_histories[i].len()
+        let now = b.race[0].drivers[i].history.len()
+        let goes_on = known <= now && std.slice.eq(b.race[0].drivers[i].history[0..known], b.told_histories[i])
+        if fields == b.told_drivers[i] && goes_on && known == now { continue }
+        if !any {
+            w.key("players")
+            w.begin_array()
+            any = true
+        }
+        w.begin_object()
+        w.field_u64("index", i)
+        if fields != b.told_drivers[i] {
+            w.key("set")
+            w.begin_object()
+            b.write_driver(mut w, i)
+            w.end_object()
+            b.told_drivers[i] = fields
+        }
+        if !goes_on || known < now {
+            w.key(if goes_on { "historyAppend" } else { "history" })
+            race.json.cells(mut w, b.race[0].drivers[i].history[(if goes_on { known } else { 0 })..])
+            b.told_histories[i] = b.race[0].drivers[i].history.clone()
+        }
+        w.end_object()
+    }
+    if any { w.end_array() }
+}
+
+/// A driver's fields as text, to see whether they have changed.
+fn Bridge.driver(b: Bridge, i: u64) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    b.write_driver(mut w, i)
+    w.end_object()
+    w.finish()
+}
+
+/// Everything about a driver but its history. A car without a place on the course stands far off, as in Java.
+fn Bridge.write_driver(b: Bridge, mut w: std.json.Writer, i: u64) {
+    let s = b.race[0]
+    let d = s.drivers[i]
+    let q = if i < s.race.cars.len() { s.race.cars[i] } else { race.ai.waiting_at((race.session.NO_PLACE, race.session.NO_PLACE)) }
+    let away = !d.outcome.is_empty()
+    w.field_str("name", d.name)
+    w.field_u64("number", i + 1)
+    w.field_str("kind", d.kind)
+    w.key("position")
+    if away { race.json.cell(mut w, race.session.NO_PLACE, race.session.NO_PLACE) } else { race.json.cell(mut w, q.x, q.y) }
+    w.key("velocity")
+    if away { race.json.cell(mut w, 0, 0) } else { race.json.cell(mut w, q.vx, q.vy) }
+    w.field_u64("place", q.place)
+    w.field_str("outcome", d.outcome)
+    w.field_u64("lap", q.lap)
+    w.field_u64("nextGate", q.gate)
+    w.field_u64("traceStart", d.trace.start)
+    w.field_str("color", d.color)
+}
+
+/// What nearly every call can change.
+fn Bridge.write_state(b: Bridge, mut w: std.json.Writer) {
+    let s = b.race[0]
+    w.field_str("phase", match s.phase { .Start => "START", .Drawing => "DRAWTRACK", .Placing => "PLACEPLAYERS", .Racing => "PLAY", .Finished => "FINISHED" })
+    w.field_str("status", s.status)
+    w.key("placementFailure")
+    if s.stuck is .Some(why) { w.str(why) } else { w.null() }
+    w.field_i64("cols", s.plan.cols.to_i64())
+    w.field_i64("rows", s.plan.rows.to_i64())
+    w.field_u64("current", match s.phase { .Placing => s.race.cars.len(), .Racing => s.race.mover, .Finished => s.race.mover, _ => s.side })
+    w.field_i64("turn", s.turns.to_i64())
+    w.field_u64("laps", s.laps)
+    w.field_i64("selected", if b.selected is .Some(d) { d.to_i64() } else { -1 })
+    w.field_bool("ok", s.ok)
+    w.field_bool("undo", s.undo)
+    w.field_bool("ready", s.ready())
+    w.key("messages")
+    w.begin_array()
+    for m in s.messages { w.str(m) }
+    w.end_array()
+    w.key("startZone")
+    if s.on_grid { race.json.grid(mut w, s.field[0].course.grid) } else { w.null() }
+    w.key("prePath")
+    if s.path.is_empty() { w.null() } else { race.json.cells(mut w, s.path) }
+    w.key("moves")
+    w.begin_array()
+    if b.asks_person() { for d in 0..9u64 { b.write_move(mut w, d) } }
+    w.end_array()
+    w.key("starts")
+    w.begin_array()
+    if s.phase is .Placing && s.awaits_person() {
+        for at in race.ai.grid_cells(s.field[0].course) { if !race.ai.holds(s.race.cars, at.0, at.1) { race.json.cell(mut w, at.0, at.1) } }
+    }
+    w.end_array()
+}
+
+/// What an acceleration would lead to.
+fn Bridge.write_move(b: Bridge, mut w: std.json.Writer, d: u64) {
+    let s = b.race[0]
+    let q = s.race.cars[s.race.mover]
+    let vx = q.vx + race.ai.DX[d]
+    let vy = q.vy + race.ai.DY[d]
+    let v = s.verdict(d)
+    w.begin_object()
+    w.field_u64("index", d)
+    w.key("position")
+    race.json.cell(mut w, q.x + vx, q.y + vy)
+    w.key("velocity")
+    race.json.cell(mut w, vx, vy)
+    w.field_bool("legal", v.legal)
+    w.field_bool("finishes", v.finishes)
+    w.field_bool("lap", v.laps || v.finishes)
+    w.field_bool("timeout", s.past_limit())
+    w.end_object()
+}
+
+/// The borders and what is drawn of the finished course.
+fn Bridge.write_course(b: Bridge, mut w: std.json.Writer) {
+    let s = b.race[0]
+    w.key("left")
+    race.json.cells(mut w, s.plan.left)
+    w.key("right")
+    race.json.cells(mut w, s.plan.right)
+    let loops = !s.field.is_empty() && !s.field[0].course.gates.is_empty()
+    w.key("checkpoints")
+    if loops {
+        w.begin_array()
+        for k in 1..3u64 { race.json.line(mut w, s.field[0].course.gates[k], false) }
+        w.end_array()
+    } else { w.null() }
+    w.key("closures")
+    if loops {
+        w.begin_array()
+        for e in s.field[0].course.closers { race.json.line(mut w, race.Line { a: race.point(e.x1, e.y1), b: race.point(e.x2, e.y2) }, false) }
+        w.end_array()
+    } else { w.null() }
+    w.key("finish")
+    if s.field.is_empty() { w.null() } else { race.json.line(mut w, s.field[0].course.line, true) }
+    w.key("shape")
+    if s.field.is_empty() { race.json.cells(mut w, []) } else { race.json.shape(mut w, s.field[0].course.outline) }
+}

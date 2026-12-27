@@ -1,0 +1,191 @@
+/// Where the cars start (StartPlacement and RaceGame.findStartPosition, scatterStart in Java): on the grid by the seed's draw,
+/// on the grid by computation, or scattered over the course already moving.
+namespace race.ai
+
+/// java.util.Random.
+pub struct Dice { seed: u64 }
+
+const DICE_MASK: u64 = 0xFFFF_FFFF_FFFF
+
+@overflow(wrap)
+pub fn Dice.new(seed: i64) -> Dice { Dice { seed: (seed.to_u64() ^ 0x5_DEEC_E66D) & DICE_MASK } }
+
+@overflow(wrap)
+fn Dice.bits(mut d: Dice, n: u64) -> i32 {
+    d.seed = d.seed * 0x5_DEEC_E66D + 11 & DICE_MASK
+    (d.seed >> 48 - n).to_i32()
+}
+
+@overflow(wrap)
+pub fn Dice.below(mut d: Dice, bound: i32) -> i32 {
+    let r = d.bits(31)
+    if bound & bound - 1 == 0 { return (bound.to_i64() * r.to_i64() >> 31).to_i32() }
+    let u = r
+    r = u % bound
+    while u - r + (bound - 1) < 0 {
+        u = d.bits(31)
+        r = u % bound
+    }
+    r
+}
+
+/// The seed's draw among so many cells for a car: its own output of new java.util.SplittableRandom(seed), the first for the first car.
+@overflow(wrap)
+fn draw(seed: i64, number: u64, size: u64) -> u64 {
+    let z = seed.to_u64() + number * 0x9E37_79B9_7F4A_7C15
+    z = (z ^ z >> 30) * 0xBF58_476D_1CE4_E5B9
+    z = (z ^ z >> 27) * 0x94D0_49BB_1331_11EB
+    (z ^ z >> 31) % size
+}
+
+/// A cell of the grid, its turns home from rest, and its fastest first moves (without a finish or none at all) as a mask.
+@derive(Copy)
+struct Cell { x: i32, y: i32, turns: i32, launch: u32 }
+
+/// The cells of the grid on the board, in x-then-y order.
+fn grid_cells(c: race.Course) -> Vec<(i32, i32)> {
+    let west = c.grid_box[0]
+    let east = c.grid_box[1]
+    let north = c.grid_box[2]
+    let south = c.grid_box[3]
+    let out: Vec<(i32, i32)> = []
+    let x0 = std.num.max(0i32, west.floor().to_i32())
+    let x1 = std.num.min(c.w - 1, east.ceil().to_i32())
+    let y0 = std.num.max(0i32, north.floor().to_i32())
+    let y1 = std.num.min(c.h - 1, south.ceil().to_i32())
+    for x in x0..=x1 { for y in y0..=y1 { if c.on_grid(x, y) { out.push((x, y)) } } }
+    out
+}
+
+/// Values every cell of the grid from rest: by the exact race map, on point-to-point courses by the finish map, and where the
+/// race map is over its budget by the way to the first checkpoint.
+fn World.start_cells(w: World) -> Vec<Cell> {
+    let out: Vec<Cell> = []
+    for at in grid_cells(w.c) {
+        let cell = Cell { x: at.0, y: at.1, turns: NEVER, launch: 0 }
+        for d in 0..9u64 {
+            let r = w.ruling(0, 1, cell.x, cell.y, DX[d], DY[d], false)
+            if !r.legal { continue }
+            let nx = cell.x + DX[d]
+            let ny = cell.y + DY[d]
+            let rest = if r.finishes { 0 } else if !w.g.lapped { w.turns_to_finish(nx, ny, DX[d], DY[d]) } else if w.g.exact { w.home(w.owes(r.gate, r.lap), nx, ny, DX[d], DY[d]) } else if r.gate != 1 { 0 } else { w.turns_to_gate(1, nx, ny, DX[d], DY[d]) }
+            if rest == NEVER { continue }
+            let bit = if r.finishes || d == 4 { 0u32 } else { 1u32 << d.to_u32() }
+            if rest + 1 < cell.turns {
+                cell.turns = rest + 1
+                cell.launch = bit
+            } else if rest + 1 == cell.turns { cell.launch |= bit }
+        }
+        out.push(cell)
+    }
+    out
+}
+
+fn find_cell(cells: Vec<Cell>, x: i32, y: i32) -> Option<Cell> {
+    for c in cells { if c.x == x && c.y == y { return .Some(c) } }
+    .None
+}
+
+fn holds_cell(v: Vec<(i32, i32)>, c: (i32, i32)) -> bool { for q in v { if q.0 == c.0 && q.1 == c.1 { return true } }; false }
+
+fn holds(cars: Vec<race.Car>, x: i32, y: i32) -> bool { for q in cars { if q.x == x && q.y == y { return true } }; false }
+
+/// Computed starts: a best cell among those left free; of equally good ones those with no fastest first move onto a cell a later
+/// car may take or an earlier one may launch to, failing those the ones with at least one such move, failing those all. What is
+/// left is equally good: the seed draws.
+fn chosen_cell(cells: Vec<Cell>, cars: Vec<race.Car>, seed: Option<i64>, last: bool) -> Option<(i32, i32)> {
+    let best = NEVER
+    for c in cells { if !holds(cars, c.x, c.y) { best = std.num.min(best, c.turns) } }
+    if best == NEVER { return .None }
+    let pool = [c for c in cells if c.turns == best && !holds(cars, c.x, c.y)]
+    if !last {
+        let launches: Vec<(i32, i32)> = []
+        for q in cars { if find_cell(cells, q.x, q.y) is .Some(c) { for d in 0..9u64 { if c.launch >> d.to_u32() & 1 == 1 { launches.push((c.x + DX[d], c.y + DY[d])) } } } }
+        let least: i32 = 3
+        let kept: Vec<Cell> = []
+        for c in pool {
+            let moves: i32 = 0
+            let exposed: i32 = 0
+            for d in 0..9u64 {
+                if c.launch >> d.to_u32() & 1 == 0 { continue }
+                moves += 1
+                let x = c.x + DX[d]
+                let y = c.y + DY[d]
+                if find_cell(cells, x, y).is_some() && !holds(cars, x, y) || holds_cell(launches, (x, y)) { exposed += 1 }
+            }
+            let exposure: i32 = if exposed == 0 { 0 } else if exposed < moves { 1 } else { 2 }
+            if exposure > least { continue }
+            if exposure < least {
+                least = exposure
+                kept.clear()
+            }
+            kept.push(c)
+        }
+        pool = kept
+    }
+    let at = match seed { .None => 0, .Some(s) => draw(s, cars.len() + 1, pool.len()) }
+    .Some((pool[at].x, pool[at].y))
+}
+
+/// Scattered starts: a live state anywhere on the course at speed 6 or less, which keeps two ways on and, on a lap course, goes
+/// on to its nearest gate even if a move is denied each time.
+fn World.scattered(w: World, mut dice: Dice, cars: Vec<race.Car>) -> Option<race.Car> {
+    for _ in 0..4000u64 {
+        let x = dice.below(w.c.w)
+        let y = dice.below(w.c.h)
+        if !w.c.is_inside(x, y) || holds(cars, x, y) { continue }
+        let vx = dice.below(13) - 6
+        let vy = dice.below(13) - 6
+        if !w.alive(x, y, vx, vy) { continue }
+        let gate: i32 = 0
+        if w.g.lapped {
+            let best = NEVER
+            for g in [1i32, 2, 0] {
+                let t = w.turns_to_gate(g, x, y, vx, vy)
+                if t < best {
+                    best = t
+                    gate = g
+                }
+            }
+            if best == NEVER || !w.robust(gate, x, y, vx, vy) { continue }
+        }
+        let ways: i32 = 0
+        let live = w.live_moves(x, y, vx, vy)
+        for d in 0..9u64 { if live >> d.to_u32() & 1 == 1 && !holds(cars, x + vx + DX[d], y + vy + DY[d]) { ways += 1 } }
+        if ways >= 2 { return .Some(race.Car { x: x, y: y, vx: vx, vy: vy, lap: 0, gate: gate.to_u64(), left_grid: false, place: 0 }) }
+    }
+    .None
+}
+
+/// Random starts: one of the free cells of the grid, by the seed's draw or the first.
+fn drawn_cell(ground: Vec<(i32, i32)>, cars: Vec<race.Car>, seed: Option<i64>) -> Option<(i32, i32)> {
+    let free = [p for p in ground if !holds(cars, p.0, p.1)]
+    if free.is_empty() { return .None }
+    let at = match seed { .None => 0, .Some(s) => draw(s, cars.len() + 1, free.len()) }
+    .Some(free[at])
+}
+
+/// A car at rest on its starting cell.
+fn waiting_at(p: (i32, i32)) -> race.Car { race.Car { x: p.0, y: p.1, vx: 0, vy: 0, lap: 0, gate: 1, left_grid: false, place: 0 } }
+
+/// The cars on their places. `mode`: informed, legacy (random) or scatter; without a seed the first cell stands for the draw.
+/// None where a car finds no place.
+pub fn World.placed(w: World, n: u64, mode: str, seed: Option<i64>) -> Option<Vec<race.Car>> {
+    let cars: Vec<race.Car> = []
+    let cells = if mode == "informed" { w.start_cells() } else { [] }
+    let ground = grid_cells(w.c)
+    let dice = Dice.new(seed ?? 0)
+    for i in 0..n {
+        if mode == "scatter" {
+            // Without a seed every car draws from a stream of its own.
+            if seed.is_none() { dice = Dice.new(7 * (i.to_i64() + 1)) }
+            let .Some(q) = w.scattered(mut dice, cars) else { return .None }
+            cars.push(q)
+            continue
+        }
+        let at = if mode == "informed" { chosen_cell(cells, cars, seed, i + 1 == n) } else { drawn_cell(ground, cars, seed) }
+        let .Some(p) = at else { return .None }
+        cars.push(waiting_at(p))
+    }
+    .Some(cars)
+}

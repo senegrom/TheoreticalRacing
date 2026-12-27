@@ -1,0 +1,70 @@
+/// Java's Math.hypot, bit for bit (java.lang.FdLibm.Hypot). The square root of the sum of the squares is the same for whole
+/// numbers of this size; for fractions its last bit differs now and then, and the last bit can decide how often a move is probed.
+namespace race
+
+const BIG: f64 = std.f64.from_bits(0x5F30_0000_FFFF_FFFF)
+const SMALL: f64 = std.f64.from_bits(0x20B0_0000_0000_0000)
+const DOWN: f64 = std.f64.from_bits(0x1A70_0000_0000_0000)
+const UP: f64 = std.f64.from_bits(0x6570_0000_0000_0000)
+const UP_1022: f64 = std.f64.from_bits(0x7FD0_0000_0000_0000)
+
+/// For finite numbers.
+@overflow(wrap)
+fn exact_hypot(x: f64, y: f64) -> f64 {
+    let a = x.abs()
+    let b = y.abs()
+    if b > a {
+        let t = a
+        a = b
+        b = t
+    }
+    let ha = high_word(a)
+    let hb = high_word(b)
+    if ha - hb > 0x3c0_0000 { return a + b }
+    let k: i32 = 0
+    if a > BIG {
+        ha -= 0x2580_0000
+        hb -= 0x2580_0000
+        a = a * DOWN
+        b = b * DOWN
+        k += 600
+    }
+    if b < SMALL {
+        if b < std.f64.MIN_POSITIVE {
+            if b == 0.0 { return a }
+            b = b * UP_1022
+            a = a * UP_1022
+            k -= 1022
+        } else {
+            ha += 0x2580_0000
+            hb += 0x2580_0000
+            a = a * UP
+            b = b * UP
+            k -= 600
+        }
+    }
+    let w = a - b
+    let r = if w > b {
+        let t1 = with_high_word(ha)
+        let t2 = a - t1
+        (t1 * t1 - (b * (-b) - t2 * (a + t1))).sqrt()
+    } else {
+        a = a + a
+        let y1 = with_high_word(hb)
+        let y2 = b - y1
+        let t1 = with_high_word(ha + 0x0010_0000)
+        let t2 = a - t1
+        (t1 * y1 - (w * (-w) - (t1 * y2 + t2 * b))).sqrt()
+    }
+    if k != 0 { std.f64.from_bits((k + 1023).to_u64() << 52) * r } else { r }
+}
+
+fn high_word(x: f64) -> i32 { (x.to_bits() >> 32).to_i32() }
+
+fn with_high_word(h: i32) -> f64 { std.f64.from_bits(h.to_u32().to_u64() << 32) }
+
+test "hypot differs from the square root in the last bit" {
+    assert exact_hypot(-16.02349788856327, -85.96163042374855) == 87.4422917683081
+    assert hypot(-16.02349788856327, -85.96163042374855) == 87.44229176830811
+    assert exact_hypot(3.0, 4.0) == 5.0 && exact_hypot(0.0, 2.5) == 2.5 && exact_hypot(0.0, 0.0) == 0.0
+}

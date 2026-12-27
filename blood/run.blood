@@ -1,0 +1,102 @@
+/// run COURSE.track RACE.properties OUT.log SEED ...   races the AI against itself and writes the log Java writes, one for each
+/// seed (none: a race without one); with more than one, OUT gets _sSEED before its ending. The properties are the desktop's: nPlayers,
+/// maxPlayers, laps, aiStartPlacement, playerNName, playerNKind. The exit status is 2 where these make no race, with the reason in words;
+/// 3 when a file cannot be read, or not as UTF-8; 4 when its form is wrong; 5 when a car finds no start; 6 when a log cannot be written.
+namespace race.run
+
+/// The borders as the log tells them: x,y;x,y and so on.
+fn told_border(course: race.properties.Properties, key: str) -> str {
+    let n = race.replay.numbers(course.get(key) ?? "")
+    let out = "".clone()
+    let i: u64 = 0
+    while i + 1 < n.len() {
+        out.push("${if i > 0 { ";" } else { "" }}${n[i]},${n[i + 1]}")
+        i += 2
+    }
+    out
+}
+
+struct Setup { cars: u64, laps: u64, mode: str, slots: str, drivers: Vec<race.session.Driver> }
+
+/// Unlike a race with a window this one takes random starts unless the settings say otherwise.
+fn setup(p: race.properties.Properties) -> Setup {
+    let cars = p.number("nPlayers", 2, 1, p.number("maxPlayers", race.session.MOST_CARS, 1, race.session.MOST_CARS)).to_u64()
+    Setup {
+        cars: cars, laps: p.number("laps", 1, 1, 99).to_u64(), mode: std.text.ascii_lower_str((p.get("aiStartPlacement") ?? "legacy").trim()),
+        slots: p.get("candidateSlots") ?? "", drivers: [race.session.driver_of(p, i) for i in 0..cars]
+    }
+}
+
+/// Why these settings make no race without a window.
+fn Setup.fault(s: Setup) -> Option<str> {
+    if s.mode != "legacy" && s.mode != "informed" && s.mode != "scatter" { return .Some("aiStartPlacement must be informed, legacy or scatter") }
+    if !s.slots.trim().is_empty() { return .Some("candidateSlots names cars with another policy, and here is none") }
+    for d in s.drivers { if d.person { return .Some("${d.name} is a person: give every car playerNKind=AI1 or AI2") } }
+    .None
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    let args = std.os.args()
+    if args.len() < 4 { return 2 }
+    let text = try { std.sys.Fs.read_text(args[0])? } catch { std.sys.IoError { .. } => return 3, std.Malformed { .. } => return 3 }
+    let props = try { std.sys.Fs.read_text(args[1])? } catch { std.sys.IoError { .. } => return 3, std.Malformed { .. } => return 3 }
+    let c = try { race.Course.read(text)? } catch { race.Unreadable { .. } => return 4 }
+    let course = try { race.properties.Properties.read(text)? } catch { race.properties.Malformed { .. } => return 4 }
+    let s = try { setup(race.properties.Properties.read(props)?) } catch { race.properties.Malformed { .. } => return 4 }
+    if s.fault() is .Some(why) {
+        let _ = try std.sys.Stdio.write_out(std.bytes.of_str("${args[1]}: $why\n"))
+        return 2
+    }
+    let t0 = std.sys.Clock.now()
+    let m = race.Maps.of(c)
+    let g = race.ai.Ground.of(c, m, s.laps)
+    if !g.exact || s.mode == "scatter" { m.measure_gates(c) }
+    let r = if g.exact { race.RaceMap.of(m, c, s.laps) } else { race.RaceMap.none() }
+    let closed = race.ai.World.of(c, m, r, g, false)
+    let open = race.ai.World.of(c, m, r, g, true)
+    let t1 = std.sys.Clock.now()
+    let head = "# Theoretical Racing 0.3.0 — game log\n".clone()
+    if s.mode == "scatter" { head.push("# start-placement scatter\n") }
+    if s.mode == "informed" { head.push(if g.lapped && !g.exact { "# start-placement informed (first-checkpoint map: the exact full-race map is over budget)\n" } else { "# start-placement informed\n" }) }
+    head.push("# Grid ${c.w - 1}x${c.h - 1}\n# checkpoints ${if g.lapped { "enabled" } else { "disabled" }}\n")
+    if g.laps > 1 { head.push("# laps ${g.laps}\n") }
+    head.push("trackLeft=${told_border(course, "trackLeft")}\ntrackRight=${told_border(course, "trackRight")}\n")
+    let a = race.ai.Ai.new()
+    for k in 3..args.len() {
+        let seed = race.properties.whole(args[k])
+        if seed is .None && args[k] != "none" {
+            let _ = try std.sys.Stdio.write_out(std.bytes.of_str("${args[k]} is no seed\n"))
+            return 2
+        }
+        let .Some(cars) = open.placed(s.cars, s.mode, seed) else {
+            let _ = try std.sys.Stdio.write_out(std.bytes.of_str("${args[k]}: a car finds no start\n"))
+            return 5
+        }
+        let log = std.bytes.Bytes.new()
+        log.push_str(head)
+        for i in 0..s.cars {
+            log.push_str("player${i + 1} name=${s.drivers[i].name} kind=${s.drivers[i].kind} start=${cars[i].x},${cars[i].y}${if s.mode == "scatter" { " vel=${cars[i].vx},${cars[i].vy} gate=${cars[i].gate}" } else { "" }}\n")
+        }
+        log.push_str("# turns: turn player kind dir vBefore→vAfter pos→newPos outcome\n")
+        let q = race.Race.of(c, s.laps, move cars)
+        let turns: i32 = 0
+        while !q.over() {
+            let i = q.mover
+            let b = race.drive.board_of(q, turns, g.lapped)
+            let d = a.real_move(if race.drive.counts_grid(q, c) { open } else { closed }, b, i)
+            let vx = b.vx[i] + race.ai.DX[d]
+            let vy = b.vy[i] + race.ai.DY[d]
+            let o = q.move_by(c, race.ai.DX[d], race.ai.DY[d])
+            turns += 1
+            log.push_str("$turns p${i + 1} ${s.drivers[i].kind} ${race.drive.NAMES[d]} v(${b.vx[i]},${b.vy[i]})→($vx,$vy) (${b.x[i]},${b.y[i]})→(${b.x[i] + vx},${b.y[i] + vy}) ${race.replay.told(o, q.laps)}\n")
+        }
+        log.push_str("# results\n")
+        for place in 1..=s.cars { for i in 0..s.cars { if q.cars[i].place == place { log.push_str("$place. ${s.drivers[i].name}\n") } } }
+        let out = args[2].clone()
+        if args.len() > 4 { out = "${args[2].replace(".log", "")}_s${args[k]}.log".clone() }
+        let done = try std.sys.Fs.write(out, std.bytes.Bytes.into_vec(move log))
+        if done.is_err() { return 6 }
+    }
+    let _ = try std.sys.Stdio.write_out(std.bytes.of_str("prepared ${(t1 - t0) / 1000000} ms, raced ${(std.sys.Clock.now() - t1) / 1000000} ms\n"))
+    0
+}

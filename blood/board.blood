@@ -1,0 +1,103 @@
+/// A race at one moment: every car by its slot (its number less one) and the count of moves made. Every decision is taken
+/// on a board, those inside a forecast on the forecast's own copy. Nine slots always; those without a car are not live.
+namespace race.ai
+
+pub struct Board {
+    pub n: u64
+    /// The moves made in the race so far, by all cars together.
+    pub turns: i32
+    pub x: [i32; 9]
+    pub y: [i32; 9]
+    pub vx: [i32; 9]
+    pub vy: [i32; 9]
+    /// Laps done, and the next gate: 1 and 2 are the checkpoints, 0 the finish line. Without gates it is always 0.
+    pub lap: [i32; 9]
+    pub gate: [i32; 9]
+    /// Still racing: neither home nor out.
+    pub live: [bool; 9]
+    /// What follows says the same once more, for the questions asked all the time in forecasts; Board.note keeps it up to
+    /// date there. Every car as a number of 32 bits, two in a word, and a sum over them, for the memory of moves.
+    words: [u64; 5]
+    sum: u64
+    /// The cells where the cars stand and those they will coast to next, for questions about all of them at once.
+    stands_x: simd<i16, 16>
+    stands_y: simd<i16, 16>
+    coasts_x: simd<i16, 16>
+    coasts_y: simd<i16, 16>
+    /// A bit for each car that races; for those of them that hardly move; for those the maps do not know.
+    on: u32
+    slow: u32
+    strange: u32
+}
+
+/// Where a car that is out stands for the questions about all cars: near nobody.
+const FAR_OFF: i16 = 16000
+
+/// No car: for questions that leave none out.
+pub const NOBODY: u64 = 99
+
+pub fn Board.empty(n: u64, turns: i32) -> Board {
+    Board {
+        n: n, turns: turns, x: [0; 9], y: [0; 9], vx: [0; 9], vy: [0; 9], lap: [0; 9], gate: [0; 9], live: [false; 9], words: [0; 5], sum: 0,
+        stands_x: std.simd.i16x16.splat(FAR_OFF), stands_y: std.simd.i16x16.splat(FAR_OFF), coasts_x: std.simd.i16x16.splat(FAR_OFF),
+        coasts_y: std.simd.i16x16.splat(FAR_OFF), on: 0, slow: 0, strange: 0
+    }
+}
+
+/// How many other cars race.
+pub fn Board.rivals(b: Board, me: u64) -> i32 {
+    let n: i32 = 0
+    for i in 0..9u64 { if b.live[i] && i != me { n += 1 } }
+    n
+}
+
+/// Does another live car stand on this cell?
+pub fn Board.taken(b: Board, me: u64, x: i32, y: i32) -> bool {
+    let n: u32 = 0
+    for i in 0..9u64 { if b.x[i] == x && b.y[i] == y && b.live[i] && i != me { n += 1 } }
+    n != 0
+}
+
+/// The same for the nine cells around one: the landings of a car that would coast to it.
+@overflow(wrap)
+pub fn Board.around(b: Board, me: u64, x: i32, y: i32) -> u32 {
+    let bits: u32 = 0
+    for i in 0..9u64 {
+        let dx = (b.x[i] - x + 1).to_u32()
+        let dy = (b.y[i] - y + 1).to_u32()
+        bits |= if dx < 3 && dy < 3 && b.live[i] && i != me { 1u32 << (3 * dy + dx & 31) } else { 0 }
+    }
+    bits
+}
+
+/// How many other live cars are at most `cells` columns and rows from this cell?
+@overflow(wrap)
+pub fn Board.near(b: Board, me: u64, x: i32, y: i32, cells: i32) -> i32 {
+    let n: i32 = 0
+    for i in 0..9u64 { if (b.x[i] - x).abs() <= cells && (b.y[i] - y).abs() <= cells && b.live[i] && i != me { n += 1 } }
+    n
+}
+
+/// A list of cells: where cars stand or may stand.
+@derive(Copy)
+pub struct Cells { n: u64, xs: [i32; 24], ys: [i32; 24] }
+
+pub fn Cells.none() -> Cells { Cells { n: 0, xs: [0; 24], ys: [0; 24] } }
+
+pub fn Cells.add(mut c: Cells, x: i32, y: i32) {
+    c.xs[c.n] = x
+    c.ys[c.n] = y
+    c.n += 1
+}
+
+/// Which of the nine cells around this one are on the list?
+@overflow(wrap)
+pub fn Cells.around(c: Cells, x: i32, y: i32) -> u32 {
+    let bits: u32 = 0
+    for i in 0..c.n {
+        let dx = (c.xs[i] - x + 1).to_u32()
+        let dy = (c.ys[i] - y + 1).to_u32()
+        bits |= if dx < 3 && dy < 3 { 1u32 << (3 * dy + dx & 31) } else { 0 }
+    }
+    bits
+}

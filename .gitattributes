@@ -3,8 +3,12 @@
 *.sh text eol=lf
 *.py text eol=lf
 *.java text eol=lf
+# The module's record has a checksum of the engine's sources.
+*.blood text eol=lf
 *.track text eol=lf
 *.properties text eol=lf
 *.md text
 *.jar binary
+*.wasm binary
+*.gz binary
 .gitattributes text eol=lf

@@ -1,0 +1,5 @@
+Package {
+    name: "race"
+    version: "0.1.0"
+    ffi: Ffi { symbols: ["engine_new", "engine_call", "engine_answer"] }
+}

@@ -1,6 +1,6 @@
 # Theoretical Racing
 
-A Java Swing implementation of the classic pen-and-paper [Racetrack](https://en.wikipedia.org/wiki/Racetrack_(game)) game, with deterministic computer players, exact empty-track reachability, benchmark tooling, and a library of real and synthetic tracks.
+A Java Swing implementation of the classic pen-and-paper [Racetrack](https://en.wikipedia.org/wiki/Racetrack_(game)) game, with deterministic computer players, exact empty-track reachability, benchmark tooling, and a library of real and synthetic tracks. **[Play it in the browser](https://senegrom.github.io/TheoreticalRacing/)**, without Java and, after the first visit, without a network.
 
 Players draw or select a track, place their cars in the start zone, then take turns racing by adjusting their velocity vector. Each turn changes velocity by at most 1 in each axis; the new position is the current position plus the updated velocity. Leaving the track or landing on another live car crashes the player.
 
@@ -11,6 +11,10 @@ Players draw or select a track, place their cars in the start zone, then take tu
 - `sh` for the convenience scripts
 
 The Java game itself has no third-party dependencies.
+
+## Two engines, one game
+
+The desktop program and all measurements run the Java engine in `src/`. The web page runs a port of it to the language Blood, `blood/`, compiled to WebAssembly, which decides move for move the same. A change in `src/tr/logic` has to be made in `blood/` too, in the same commit; [blood/README.md](blood/README.md) says how. The automatic tests refuse a change of one engine alone (`blood/engines.py`), race both and compare the logs byte for byte (`web/tests/parity.py`). If they fail, nothing is published.
 
 ## Build and run
 
@@ -155,8 +159,7 @@ selects the other two modes:
   Each start line then carries `vel=vx,vy gate=g`, which the offline board
   parser reads.
 
-See [web/README.md](web/README.md)
-for stages, memory limits and the independent placement tests.
+See [web/README.md](web/README.md) for the page.
 
 ## Configuration
 
@@ -170,6 +173,8 @@ Important properties include `windowX`, `windowY`, `gameX`, `gameY`, `nPlayers`,
 src/tr/main/          application entry point
 src/tr/logic/         game rules, track IO/geometry, reachability, AI
 src/tr/gui/           Swing UI and rendering
+blood/                the same engine in Blood, for the web page
+web/                  the web page, its build and its tests
 tracks/               bundled circuits, generators, benchmark tooling
 tests/tr/logic/       dependency-free regression tests
 tests/ai1_*.py        champion AI regression pins, run by CI on every push

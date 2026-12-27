@@ -144,7 +144,7 @@ final class RaceAiMoveMemo {
 	/** Write the key at the pool's free end; its length in words, or -1 when the pool is
 	 *  full or a value does not fit its bits. Every value is checked, so a key stands for
 	 *  one board. The fields go together in int arithmetic and each car's two halves into
-	 *  one long: shifts and ors, no multiplication, for CheerpJ's long arithmetic too. */
+	 *  one long: shifts and ors, no multiplication. */
 	private int build(final int mover, final int turns, final boolean gridLegal, final int[] px,
 			final int[] py, final int[] vx, final int[] vy, final boolean[] alive, final int[] laps,
 			final int[] gates) {

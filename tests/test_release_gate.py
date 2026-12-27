@@ -109,7 +109,7 @@ class ReleaseGateTests(unittest.TestCase):
             self.assertEqual(calls.read_text().splitlines(), ['tests/ai1_00broken_regression.py'])
 
     def test_gate_and_tooling_edits_trigger_browser_validation(self):
-        for path in ['web/app.js', 'src/tr/Main.java', 'tests/test_release_gate.py',
+        for path in ['web/app.js', 'blood/think.blood', 'src/tr/Main.java', 'tests/test_release_gate.py',
                      'tracks/bench_ai.py', 'build_main.sh', '.gitattributes', '.gitignore',
                      '.github/dependabot.yml', 'LICENSE',
                      '.github/workflows/browser.yml', '.github/workflows/ci.yml']:

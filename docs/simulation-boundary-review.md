@@ -73,8 +73,8 @@ deterministic, and a second Undo reaches exactly the preceding human action.
 
 ## Validation and publication status
 
-The new Java suite is in `run_tests.sh`; timeout checks are in the existing
-`BrowserTests`, already executed by native browser parity CI. New regressions
+The new Java suite is in `run_tests.sh`; timeout checks were in `BrowserTests` until
+round 360 and are in the recorded sessions of `blood/sessions` since. New regressions
 fail on the unmodified base source and pass with this patch. No referee rule,
 map format, bundled track, saved user configuration or golden expectation is
 changed. These fixes can affect AI decisions; they are not a claimed policy

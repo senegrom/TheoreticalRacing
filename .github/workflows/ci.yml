@@ -91,9 +91,7 @@ jobs:
     # installs the same pinned Playwright, which supports no browser on the
     # Ubuntu 26.04 that ubuntu-latest became.
     runs-on: ubuntu-24.04
-    # The live-site check races the browser test's two whole AI races again, each
-    # allowed 60 minutes since rounds 305/309 (as the browser job).
-    timeout-minutes: 150
+    timeout-minutes: 30
     permissions:
       contents: read
       pages: write
@@ -137,6 +135,7 @@ jobs:
         run: |
           python3 -m pip install playwright==1.57.0
           python3 -m playwright install --with-deps chromium
+      # GitHub's cache can have the page before for ten minutes: this waits for the new one.
       - name: Verify gameplay on the public site
         if: steps.current.outputs.allowed == 'true'
         env:

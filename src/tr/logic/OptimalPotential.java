@@ -61,8 +61,7 @@ final class OptimalPotential {
 	/** What the map would take if it held every board cell, as it did until round 359. The distance budget is still
 	 *  measured so: with its places alone the Nordschleife would fit at three laps too, and its cars would drive
 	 *  differently. That is a round of its own. (The heap is asked for what the map really takes, so on a heap below
-	 *  2 GB, the browser's for one, more courses get a map than before.) MAX where not even an int could count the
-	 *  states. */
+	 *  2 GB more courses get a map than before.) MAX where not even an int could count the states. */
 	static long boardBytes(final RaceGame game, final int totalLaps) {
 		if (game.lapGates == null || totalLaps <= 0) return 0;
 		final long entries = (game.gameCols + 1L) * (game.gameRows + 1L) * RoadMoves.STATES * 3 * totalLaps;

@@ -1,0 +1,628 @@
+/// The engine's exact maps (Reachability in Java): how many moves each state is from the finish and
+/// from each gate, which states can go on at all, and which keep a way out when one move is denied.
+///
+/// A state is a cell and a velocity. Java keeps every cell of the board; here only the cells a move
+/// can start or end on have a place, a few per cent of them, and sets of states are kept as rows of
+/// bits: `rows[place * 25 + vx + 12]` holds a bit for each vy. A list of numbers holds for each row the
+/// run from its first live state to its last, a fifth of all states.
+namespace race
+
+const NOWHERE: u32 = std.u32.MAX
+const PLACE: u64 = 625
+/// The most moves a list of numbers can tell. A state farther away has none, as if no way led on from it: on a labyrinth a cell
+/// wide over the whole of the largest board. (Java refuses such a course.)
+const MOST: u32 = 65_535
+/// The square of the speed a car must be able to brake to within two moves behind the line.
+const CALM: u8 = 36
+
+pub struct Maps {
+    /// The cells that have a place, and the place of each cell of the board.
+    pub xs: Vec<i32>
+    pub ys: Vec<i32>
+    pub place_of: Vec<u32>
+    /// The cell of each place, x * h + y, and h.
+    cells: Vec<u32>
+    down: u64
+    /// Steps between neighbouring cells of the track to the finish line, for every cell of the board.
+    pub steps: Vec<i32>
+    /// Legal moves, those of them that cross the line forward, and those that land in a live state.
+    pub legal: Vec<u32>
+    pub ends: Vec<u32>
+    pub good: Vec<u32>
+    /// The states that a legal move leads into. A flood goes backwards from no other.
+    into: Vec<u32>
+    /// The live states, those that reach the finish line. The same rows again, with what to add to a vy to find its number
+    /// in every list in the upper half; and how long the lists are.
+    pub alive: Vec<u32>
+    pub ranks: Vec<u64>
+    pub length: u64
+    /// Moves to the finish line.
+    pub turns: Vec<u16>
+    /// The legal moves over the part of the grid beside the corridor, and the finishing ones that touch it before the line;
+    /// both empty where there are none.
+    pub pocket: Vec<u32>
+    pub pocket_ends: Vec<u32>
+    /// For the places near a gate where in `gate_rows` their moves through the gates are; NOWHERE for nearly all.
+    pub near_gate: Vec<u32>
+    pub gate_rows: Vec<[u32; 75]>
+    /// On lap courses the states that can go round for ever, which reach every gate, and the passages that lead them on.
+    pub lasting: Vec<u32>
+    passages: Vec<Vec<Passage>>
+    /// The moves to each gate, and the states that reach it even if one move is denied each time: Maps.measure_gates.
+    pub gates: Vec<Vec<u16>>
+    pub robust: Vec<Vec<u32>>
+}
+
+/// A move through a gate: where it starts and where it lands, both with the move's velocity.
+@derive(Copy, Eq)
+struct Passage { from: u32, to: u32 }
+
+pub fn Maps.of(c: Course) -> Maps {
+    let m = Maps {
+        xs: [], ys: [], place_of: Vec.filled((c.w * c.h).to_u64(), NOWHERE), cells: [], down: c.h.to_u64(), steps: steps_home(c), legal: [], ends: [], good: [], into: [], alive: [], ranks: [], length: 0,
+        turns: [], pocket: [], pocket_ends: [], near_gate: [], gate_rows: [], lasting: [], passages: [], gates: [], robust: []
+    }
+    settle(mut m, c)
+    find_pocket(mut m, c)
+    find_gates(mut m, c)
+    m.into = landings(m, ways_home(m, c))
+    find_the_way_home(mut m, c)
+    if !c.gates.is_empty() { go_round(mut m, c) }
+    m
+}
+
+/// Gives a place to every cell with a legal move, and to every cell of the track, and lists its moves.
+fn settle(mut m: Maps, c: Course) {
+    let land = Columns.of(c)
+    let long = [w for w in c.walls if (w.x2 - w.x1).to_i64() * (w.x2 - w.x1).to_i64() + (w.y2 - w.y1).to_i64() * (w.y2 - w.y1).to_i64() > 10000]
+    for x in 0..c.w { for y in 0..c.h {
+        let cell = (x * c.h + y).to_u64()
+        // A move that starts off the track and is legal all the same enters through an edge that is no wall.
+        if !c.inside[cell] && !near_opening(c, long, x, y) { continue }
+        let rows: [u32; 25] = [0; 25]
+        c.moves_from(land, x, y, mut rows)
+        if !c.inside[cell] {
+            let any: u32 = 0
+            for i in 0..25u64 { any |= rows[i] }
+            if any == 0 { continue }
+        }
+        m.place_of[cell] = m.xs.len().to_u32()
+        m.xs.push(x)
+        m.ys.push(y)
+        m.cells.push(cell.to_u32())
+        for i in 0..25u64 { m.legal.push(rows[i]) }
+        let close = may_meet(c.line, x, y)
+        for i in 0..25u64 {
+            let row: u32 = 0
+            if close { for j in 0..25u64 { if c.finishes(x, y, i.to_i32() - FAST, j.to_i32() - FAST) { row |= 1u32 << j.to_u32() } } }
+            m.ends.push(row)
+        }
+    } }
+}
+
+fn near_opening(c: Course, long: Vec<Wall>, x: i32, y: i32) -> bool {
+    for w in c.closers {
+        if off(Line { a: point(w.x1, w.y1), b: point(w.x2, w.y2) }, x.to_f64(), y.to_f64()) < 1.0 { return true }
+    }
+    for e in c.grid { if off(e, x.to_f64(), y.to_f64()) < 1.0 { return true } }
+    // A cell a hundredth beside a wall longer than 100 cells leads onto it.
+    for w in long { if off(Line { a: point(w.x1, w.y1), b: point(w.x2, w.y2) }, x.to_f64(), y.to_f64()) <= 0.0001 { return true } }
+    false
+}
+
+/// Reachability.computeDistMap: steps between neighbouring cells of the track, the starting grid included, to the line between
+/// the borders' last points, both ways round.
+fn steps_home(c: Course) -> Vec<i32> {
+    let out = Vec.filled((c.w * c.h).to_u64(), std.i32.MAX)
+    let queue: Vec<u64> = []
+    let dx = c.flag.b.x - c.flag.a.x
+    let dy = c.flag.b.y - c.flag.a.y
+    let samples = (hypot(dx, dy) * 2.0).ceil().to_i32() + 1
+    for i in 0..=samples {
+        let t = i.to_f64() / samples.to_f64()
+        let x = round(c.flag.a.x + t * dx)
+        let y = round(c.flag.a.y + t * dy)
+        if x < 0 || y < 0 || x >= c.w || y >= c.h { continue }
+        let cell = (x * c.h + y).to_u64()
+        if out[cell] != std.i32.MAX { continue }
+        out[cell] = 0
+        queue.push(cell)
+    }
+    let head: u64 = 0
+    while head < queue.len() {
+        let cell = queue[head]
+        head += 1
+        for i in -1..=1i32 { for j in -1..=1i32 {
+            let x = cell.to_i32() / c.h + i
+            let y = cell.to_i32() % c.h + j
+            if x < 0 || y < 0 || x >= c.w || y >= c.h { continue }
+            let to = (x * c.h + y).to_u64()
+            if out[to] != std.i32.MAX || !c.inside[to] { continue }
+            out[to] = out[cell] + 1
+            queue.push(to)
+        } }
+    }
+    out
+}
+
+/// The moves the searches go over: the legal ones. A point-to-point course ends at its line, so there the way home never leads
+/// over cells that steps along the road do not join with it.
+fn ways_home(m: Maps, c: Course) -> Vec<u32> {
+    let out = m.legal.clone()
+    if !c.gates.is_empty() { return out }
+    for place in 0..m.xs.len() { if m.steps[m.cells[place].to_u64()] == std.i32.MAX { for i in 0..25u64 { out[place * 25 + i] = 0 } } }
+    out
+}
+
+/// The last move of a race starts no more than so many steps from its line, or cells from its gate.
+const LAST_MOVE: i32 = 2 * FAST + 5
+
+/// Of a row of moves over the line those that the searches begin with (Reachability.cellNearSegment). The others are there by
+/// rounding alone: see on_extension.
+fn Maps.last_moves(m: Maps, c: Course, row: u64) -> u32 {
+    if m.ends[row] == 0 { return 0 }
+    let place = row / 25
+    let far = if c.gates.is_empty() { m.steps[m.cells[place].to_u64()] > LAST_MOVE } else { !near(c.gates[0], m.xs[place], m.ys[place]) }
+    if far { 0 } else { m.ends[row] }
+}
+
+fn near(l: Line, x: i32, y: i32) -> bool { off(l, x.to_f64(), y.to_f64()) <= (LAST_MOVE * LAST_MOVE).to_f64() }
+
+/// Does the cell lie on the line's own extension, or within what rounding makes of it? If the line's ends are no grid points, a
+/// move from there along it can count as one that meets it, from however far, here as in Java.
+fn on_extension(l: Line, x: i32, y: i32) -> bool { ((l.b.x - l.a.x) * (y.to_f64() - l.a.y) - (l.b.y - l.a.y) * (x.to_f64() - l.a.x)).abs() < 0.000001 }
+
+/// Can a move within the cap meet the line from this cell? Its longest is 17 cells.
+fn may_meet(l: Line, x: i32, y: i32) -> bool { off(l, x.to_f64(), y.to_f64()) <= 324.0 || on_extension(l, x, y) }
+
+/// The states that these moves lead into.
+@overflow(wrap)
+fn landings(m: Maps, ways: Vec<u32>) -> Vec<u32> {
+    let out = Vec.filled(m.legal.len(), 0u32)
+    for row in 0..m.legal.len() {
+        let left = ways[row]
+        if left == 0 { continue }
+        let vx = row % 25
+        let base = m.cells[row / 25].to_u64() + vx * m.down - 12 * m.down - 12
+        while left != 0 {
+            let vy = left.trailing_zeros()
+            left &= left - 1
+            out[m.place_of[base + vy.to_u64()].to_u64() * 25 + vx] |= 1u32 << vy
+        }
+    }
+    out
+}
+
+/// The legal moves that land in one of these states.
+@overflow(wrap)
+fn moves_into(m: Maps, states: Vec<u32>) -> Vec<u32> {
+    let out = Vec.filled(states.len(), 0u32)
+    for row in 0..states.len() {
+        let left = states[row] & m.into[row]
+        if left == 0 { continue }
+        let base = behind(m.cells[row / 25], row % 25, m.down)
+        while left != 0 {
+            let vy = left.trailing_zeros()
+            left &= left - 1
+            out[m.place_of[base - vy.to_u64()].to_u64() * 25 + row % 25] |= 1u32 << vy
+        }
+    }
+    out
+}
+
+/// Where the moves with this vx start that end on a cell: for the velocity vy at this cell less vy.
+@overflow(wrap)
+fn behind(cell: u32, vx: u64, down: u64) -> u64 { cell.to_u64() + 12 * down + 12 - vx * down }
+
+/// The legal moves that land in a live state, wherever they start. No way home leads over cells that steps along the road do not
+/// join with the finish (ways_home), so m.good has none of their moves; but a car may stand there.
+@overflow(wrap)
+pub fn Maps.moves_to_the_living(m: Maps) -> Vec<u32> {
+    let out = m.good.clone()
+    for place in 0..m.xs.len() {
+        if m.steps[m.cells[place].to_u64()] != std.i32.MAX { continue }
+        for vx in 0..25u64 {
+            let left = m.legal[place * 25 + vx]
+            while left != 0 {
+                let vy = left.trailing_zeros()
+                left &= left - 1
+                if has(m.alive, landing(m, place, vx, vy.to_u64())) { out[place * 25 + vx] |= 1u32 << vy }
+            }
+        }
+    }
+    out
+}
+
+/// A flood goes backwards from its last moves, one move at a time. It holds the live states it has not reached yet, and
+/// the waves it has reached last: a wave is a place, a vx and a bit for each of up to three neighbouring vy, packed as
+/// place << 40 | vx << 32 | bits.
+struct Flood { left: Vec<u32>, now: Vec<u64>, count: u64, next: Vec<u64> }
+
+const CHUNK: u64 = 1024
+
+fn Flood.over(move live: Vec<u32>) -> Flood { Flood { left: live, now: Vec.filled(4 * CHUNK, 0u64), count: 0, next: [] } }
+
+/// Adds the states that can make this move next to the newest waves.
+fn Flood.add(mut f: Flood, move_at: u32) {
+    let row = move_at.to_u64() / 25
+    if f.count + 3 > f.now.len() { widen(mut f.now, f.count) }
+    f.count = arrive(mut f.left, mut f.now, f.count, row / 25, row % 25, move_at % 25)
+}
+
+/// Makes room for the waves that a chunk of others may add.
+fn widen(mut waves: Vec<u64>, count: u64) { waves.append_move(Vec.filled(count + 16 * CHUNK, 0u64)) }
+
+/// The states that can make a move next stand on its place and have a velocity within one of its own: three rows of three.
+/// Those not reached before become waves; a wave without any is written too, but the next one takes its place.
+@inline @overflow(wrap)
+fn arrive(mut left: [u32], mut waves: [u64], count: u64, place: u64, vx: u64, vy: u32) -> u64 {
+    let mask = 7u32 << vy >> 1 & ROW
+    let row = place * 25 + vx
+    let first: u64 = if vx == 0 { 0 } else { 1 }
+    let last: u64 = if vx == 24 { 0 } else { 1 }
+    let wave = place << 40 | vx << 32
+    let n = count
+    let a = left[row - first] & mask & 0 - first.to_u32()
+    left[row - first] ^= a
+    waves[n] = wave - (1u64 << 32) | a.to_u64()
+    if a != 0 { n += 1 }
+    let b = left[row] & mask
+    left[row] ^= b
+    waves[n] = wave | b.to_u64()
+    if b != 0 { n += 1 }
+    let c = left[row + last] & mask & 0 - last.to_u32()
+    left[row + last] ^= c
+    waves[n] = wave + (1u64 << 32) | c.to_u64()
+    if c != 0 { n += 1 }
+    n
+}
+
+/// Takes the newest waves one move back. `into`: the states that a move leads into which may be made.
+fn Flood.go_back(mut f: Flood, m: Maps, into: Vec<u32>) {
+    let count: u64 = 0
+    let from: u64 = 0
+    while from < f.count {
+        let to = std.num.min(from + CHUNK, f.count)
+        if count + 9 * CHUNK + 3 > f.next.len() { widen(mut f.next, count) }
+        count = one_back(m.place_of, m.cells, m.down, into, mut f.left, f.now[from..to], mut f.next, count)
+        from = to
+    }
+    std.mem.swap(mut f.now, mut f.next)
+    f.count = count
+}
+
+@overflow(wrap)
+fn one_back(places: [u32], cells: [u32], down: u64, into: [u32], mut left: [u32], now: [u64], mut next: [u64], count: u64) -> u64 {
+    let n = count
+    for w in now {
+        let place = w >> 40
+        let vx = w >> 32 & 255
+        let bits = w.to_u32() & into[place * 25 + vx]
+        let base = behind(cells[place], vx, down)
+        while bits != 0 {
+            let vy = bits.trailing_zeros()
+            bits &= bits - 1
+            n = arrive(mut left, mut next, n, places[base - vy.to_u64()].to_u64(), vx, vy)
+        }
+    }
+    n
+}
+
+/// Backwards from the moves over the line: the live states, how many moves each of them needs, and the moves that keep a
+/// car alive.
+@overflow(wrap)
+fn find_the_way_home(mut m: Maps, c: Course) {
+    let f = Flood.over(Vec.filled(m.legal.len(), ROW))
+    for row in 0..m.ends.len() {
+        let left = m.last_moves(c, row)
+        while left != 0 {
+            f.add((row * 25).to_u32() + left.trailing_zeros())
+            left &= left - 1
+        }
+    }
+    // The waves of each number of moves, to be written down once the live states are known. A list for each: in one piece they
+    // would be too long for a page's memory on the widest courses.
+    let waves: Vec<Vec<u64>> = []
+    while f.count > 0 {
+        waves.push(f.now[0..f.count].to_vec())
+        f.go_back(m, m.into)
+    }
+    // The first row's run would begin at less than nothing without these.
+    m.length = 25
+    for left in f.left {
+        let row = ROW & ~left
+        let first = if row == 0 { 0 } else { row.trailing_zeros() }
+        m.alive.push(row)
+        m.ranks.push(m.length - first.to_u64() << 32 | row.to_u64())
+        m.length += if row == 0 { 0 } else { (32 - row.leading_zeros() - first).to_u64() }
+    }
+    m.good = moves_into(m, m.alive)
+    m.turns = m.empty_list()
+    for n in 0..std.num.min(waves.len(), MOST.to_u64()) { write_numbers(m.ranks, mut m.turns, waves[n], (n + 1).to_u16()) }
+}
+
+/// A list of numbers, with room behind them for what write_numbers may touch.
+fn Maps.empty_list(m: Maps) -> Vec<u16> { Vec.filled(m.length + 2, 0u16) }
+
+/// Gives the states of these waves their number.
+@overflow(wrap)
+fn write_numbers(ranks: [u64], mut list: [u16], waves: [u64], n: u16) {
+    for w in waves {
+        let low = w.to_u32().trailing_zeros()
+        let those = (w.to_u32() >> low).to_u16()
+        let at = (ranks[(w >> 40) * 25 + (w >> 32 & 255)] >> 32) + low.to_u64()
+        list[at] = n
+        list[at + 1] |= (those >> 1 & 1) * n
+        list[at + 2] |= (those >> 2) * n
+    }
+}
+
+/// Where a live state's number stands in every list of numbers. The runs of a place's rows stand side by side.
+@overflow(wrap)
+fn Maps.rank(m: Maps, row: u64, bit: u32) -> u64 { (m.ranks[row] >> 32) + bit.to_u64() }
+
+/// A state's number in a list, 0 for none.
+@overflow(wrap)
+pub fn Maps.number(m: Maps, list: Vec<u16>, row: u64, bit: u32) -> u16 { if m.ranks[row] >> bit & 1 == 0 { 0 } else { list[m.rank(row, bit)] } }
+
+/// A move whose maker needs so many moves, it among them.
+@derive(Copy, Eq)
+struct Seed { number: u32, from: u32 }
+
+/// The moves that every live state needs to make one of the seeds, whose own numbers may differ; 0 where it cannot.
+/// `into` holds the states that a move leads into which may be made on the way.
+@overflow(wrap)
+fn count_back(m: Maps, into: Vec<u32>, seeds: Vec<Seed>) -> Vec<u16> {
+    let out = m.empty_list()
+    let f = Flood.over(m.alive.clone())
+    let order = by_number(seeds)
+    let n: u32 = 0
+    let k: u64 = 0
+    while k < order.len() || f.count > 0 {
+        n = if f.count == 0 { order[k].number } else { n + 1 }
+        if n > MOST { break }
+        f.go_back(m, into)
+        while k < order.len() && order[k].number == n {
+            f.add(order[k].from)
+            k += 1
+        }
+        write_numbers(m.ranks, mut out, f.now[0..f.count], n.to_u16())
+    }
+    out
+}
+
+/// The seeds by their numbers.
+fn by_number(seeds: Vec<Seed>) -> Vec<Seed> {
+    let starts: Vec<u64> = [0]
+    for s in seeds {
+        while starts.len() <= s.number.to_u64() + 1 { starts.push(0) }
+        starts[s.number.to_u64() + 1] += 1
+    }
+    for n in 1..starts.len() { starts[n] += starts[n - 1] }
+    let out = seeds.clone()
+    for s in seeds {
+        out[starts[s.number.to_u64()]] = s
+        starts[s.number.to_u64()] += 1
+    }
+    out
+}
+
+/// Can a car in this live state slow down to CALM within so many moves that do not speed it up and land in a live state?
+@overflow(wrap)
+fn calms(m: Maps, good: Vec<u32>, s: u64, moves: u64) -> bool {
+    let vx = s % PLACE / 25
+    let vy = s % 25
+    let now = speed(vx, vy)
+    if now <= CALM.to_i32() { return true }
+    if moves == 0 { return false }
+    for i in (if vx == 0 { 0 } else { vx - 1 })..=(if vx == 24 { 24 } else { vx + 1 }) {
+        for j in (if vy == 0 { 0 } else { vy - 1 })..=(if vy == 24 { 24 } else { vy + 1 }) {
+            if good[s / PLACE * 25 + i] >> j.to_u32() & 1 == 1 && speed(i, j) <= now && calms(m, good, landing(m, s / PLACE, i, j), moves - 1) { return true }
+        }
+    }
+    false
+}
+
+fn speed(vx: u64, vy: u64) -> i32 {
+    let x = vx.to_i32() - FAST
+    let y = vy.to_i32() - FAST
+    x * x + y * y
+}
+
+/// The state a legal move from a place lands in.
+@overflow(wrap)
+fn landing(m: Maps, place: u64, vx: u64, vy: u64) -> u64 {
+    (m.place_of[m.cells[place].to_u64() + vx * m.down + vy - 12 * m.down - 12].to_u64() * 25 + vx) * 25 + vy
+}
+
+/// Reachability.computeGateMaps: a passage through a gate counts only if it can go on to the next one, a crossing of the
+/// line only if it has two ways on. So the states that can go round for ever are the largest set from which each gate is
+/// reached by passages into the set itself. It is found from the live states downwards, one gate after the other: the
+/// passages into the set, and the states that reach them, a set inside the last one, until no gate changes it any more.
+fn go_round(mut m: Maps, c: Course) {
+    let all = [passages(m, c, 0), passages(m, c, 1), passages(m, c, 2)]
+    let set = m.alive.clone()
+    // The moves over the line are what the live states reach.
+    let finishes: Vec<Passage> = []
+    for row in 0..m.ends.len() {
+        let left = m.last_moves(c, row)
+        while left != 0 {
+            finishes.push(Passage { from: (row * 25).to_u32() + left.trailing_zeros(), to: 0 })
+            left &= left - 1
+        }
+    }
+    // For each gate the passages into the set when it was last asked, and whether the set is what reaches them.
+    let used: Vec<Vec<Passage>> = [[], [], []]
+    let found: [bool; 3] = [false; 3]
+    let fine: u64 = 0
+    let gate: u64 = 0
+    while fine < 3 {
+        let taken = [p for p in all[gate] if has(set, p.to.to_u64()) && (gate != 0 || ways_on(m, p, set) >= 2)]
+        if gate == 0 && taken.is_empty() { return go_round_anyhow(mut m, all) }
+        fine += 1
+        if !found[gate] || !std.slice.eq(taken, used[gate]) {
+            // Going backwards from a gate the one before it comes soonest.
+            let before = (gate + 2) % 3
+            let others: view Vec<Passage> = if found[before] { used[before] } else { finishes }
+            if reaching(m, taken, others) is .Some(smaller) {
+                set = smaller
+                found = [false; 3]
+                fine = 0
+            }
+        }
+        used[gate] = taken
+        found[gate] = true
+        gate = (gate + 1) % 3
+    }
+    m.lasting = set
+    m.passages = used
+}
+
+/// Where no crossing of the line has two ways on, those with one have to do. Then the order in which the gates are asked
+/// decides, and it is Java's: from the second checkpoint backwards, each by the set of the gate after it, three rounds at
+/// least.
+fn go_round_anyhow(mut m: Maps, all: [Vec<Passage>; 3]) {
+    let used: Vec<Vec<Passage>> = [[], [], []]
+    let sets: Vec<Vec<u32>> = [[], [], []]
+    let pass: u64 = 0
+    loop {
+        pass += 1
+        let settled = true
+        for gate in [2u64, 1, 0] {
+            let next = (gate + 1) % 3
+            let going_on = [p for p in all[gate] if sets[next].is_empty() || has(sets[next], p.to.to_u64())]
+            let taken = if gate != 0 { going_on.clone() } else { [p for p in going_on if ways_on(m, p, sets[next]) >= 2] }
+            if taken.is_empty() { taken = going_on }
+            if !sets[gate].is_empty() && std.slice.eq(taken, used[gate]) { continue }
+            let set = reaching(m, taken, []) ?? []
+            settled = settled && !sets[gate].is_empty() && std.slice.eq(set, sets[gate])
+            sets[gate] = set
+            used[gate] = taken
+        }
+        if pass >= 3 && settled { break }
+    }
+    m.lasting = std.mem.take(mut sets[0])
+    m.passages = used
+}
+
+/// The states from which legal moves lead to one of the passages. None if every state that can make one of the `others` is
+/// among them: then they are the states that reach those, and the flood need not go on.
+fn reaching(m: Maps, last: Vec<Passage>, others: Vec<Passage>) -> Option<Vec<u32>> {
+    let f = Flood.over(m.alive.clone())
+    for p in last { f.add(p.from) }
+    let covered: u64 = 0
+    while f.count > 0 {
+        while covered < others.len() && f.has_makers(others[covered].from) { covered += 1 }
+        if covered == others.len() && covered > 0 { return .None }
+        f.go_back(m, m.into)
+    }
+    .Some([m.alive[i] & ~f.left[i] for i in 0..m.alive.len()])
+}
+
+/// Has the flood reached every state that can make this move next?
+@overflow(wrap)
+fn Flood.has_makers(f: Flood, move_at: u32) -> bool {
+    let row = move_at.to_u64() / 25
+    let mask = 7u32 << move_at % 25 >> 1 & ROW
+    (row % 25 == 0 || f.left[row - 1] & mask == 0) && f.left[row] & mask == 0 && (row % 25 == 24 || f.left[row + 1] & mask == 0)
+}
+
+/// Reachability's gate maps and robust sets, for races without an exact race map and for scattered starts.
+pub fn Maps.measure_gates(mut m: Maps, c: Course) {
+    if c.gates.is_empty() || !m.gates.is_empty() { return }
+    m.gates = [count_back(m, m.into, [Seed { number: 1, from: p.from } for p in used]) for used in m.passages]
+    let all = [passages(m, c, 0), passages(m, c, 1), passages(m, c, 2)]
+    let robust: Vec<Vec<u32>> = [[], [], []]
+    let used: Vec<Vec<Passage>> = [[], [], []]
+    let pass: u64 = 0
+    loop {
+        pass += 1
+        let settled = true
+        for gate in [2u64, 1, 0] {
+            let next = (gate + 1) % 3
+            let taken = [p for p in all[gate] if (robust[next].is_empty() || has(robust[next], p.to.to_u64())) && (gate != 0 || ways_on(m, p, robust[next]) >= 2)]
+            if !robust[gate].is_empty() && std.slice.eq(taken, used[gate]) { continue }
+            let set = twice(m, taken)
+            settled = settled && !robust[gate].is_empty() && std.slice.eq(set, robust[gate])
+            robust[gate] = set
+            used[gate] = taken
+        }
+        if pass >= 3 && settled { break }
+    }
+    m.robust = robust
+}
+
+fn has(rows: Vec<u32>, s: u64) -> bool { rows[s / 25] >> (s % 25).to_u32() & 1 == 1 }
+
+/// The legal moves through a gate into a live state; across the line only those that a car can brake
+/// from within two moves.
+fn passages(m: Maps, c: Course, gate: u64) -> Vec<Passage> {
+    let out: Vec<Passage> = []
+    let by_rows = gate == 0 || whole(c.gates[gate])
+    for place in 0..m.xs.len() {
+        let x = m.xs[place]
+        let y = m.ys[place]
+        if by_rows && m.near_gate[place] == NOWHERE || !near(c.gates[gate], x, y) { continue }
+        // Java asks here by another formula than the referee's. Where a gate's ends are no grid points, rounding can part the two.
+        let met: [u32; 25] = if by_rows { [0; 25] } else { asked_all(x, y) { nx, ny => meet(c.gates[gate], point(x, y), point(nx, ny)) } }
+        for vx in 0..25u64 {
+            let at = place * 25 + vx
+            let row = m.good[at] & (if gate == 0 { m.ends[at] } else if by_rows { m.gate_rows[m.near_gate[place].to_u64()][(gate - 1) * 25 + vx] } else { met[vx] })
+            while row != 0 {
+                let vy = row.trailing_zeros().to_u64()
+                row &= row - 1
+                let to = landing(m, place, vx, vy)
+                if gate != 0 || calms(m, m.good, to, 2) { out.push(Passage { from: (at * 25 + vy).to_u32(), to: to.to_u32() }) }
+            }
+        }
+    }
+    out
+}
+
+/// How many moves from the state behind a passage land in a live state of this set. An empty one lets every state through.
+fn ways_on(m: Maps, p: Passage, set: Vec<u32>) -> u64 {
+    let s = p.to.to_u64()
+    let vx = s % PLACE / 25
+    let vy = s % 25
+    let n: u64 = 0
+    for i in (if vx == 0 { 0 } else { vx - 1 })..=(if vx == 24 { 24 } else { vx + 1 }) {
+        for j in (if vy == 0 { 0 } else { vy - 1 })..=(if vy == 24 { 24 } else { vy + 1 }) {
+            if m.good[s / PLACE * 25 + i] >> j.to_u32() & 1 == 1 && (set.is_empty() || has(set, landing(m, s / PLACE, i, j))) { n += 1 }
+        }
+    }
+    n
+}
+
+/// Reachability.computeRobustReach: the states with two ways to the gate, each a passage or a move to
+/// a state already in the set. A move that is both counts twice, as in Java.
+@overflow(wrap)
+fn twice(m: Maps, start: Vec<Passage>) -> Vec<u32> {
+    let one: Vec<u32> = Vec.filled(m.legal.len(), 0u32)
+    let two: Vec<u32> = Vec.filled(m.legal.len(), 0u32)
+    let waves: Vec<u64> = []
+    for p in start { arrive_twice(mut one, mut two, mut waves, p.from.to_u64() / 25, p.from % 25) }
+    while !waves.is_empty() {
+        let row = waves[waves.len() - 1] >> 32
+        let left = waves[waves.len() - 1].to_u32() & m.into[row]
+        waves.truncate(waves.len() - 1)
+        let base = behind(m.cells[row / 25], row % 25, m.down)
+        while left != 0 {
+            let vy = left.trailing_zeros()
+            left &= left - 1
+            arrive_twice(mut one, mut two, mut waves, m.place_of[base - vy.to_u64()].to_u64() * 25 + row % 25, vy)
+        }
+    }
+    two
+}
+
+@overflow(wrap)
+fn arrive_twice(mut one: Vec<u32>, mut two: Vec<u32>, mut waves: Vec<u64>, row: u64, bit: u32) {
+    let mask = 7u32 << bit >> 1 & ROW
+    let vx = row % 25
+    for r in (if vx == 0 { row } else { row - 1 })..=(if vx == 24 { row } else { row + 1 }) {
+        let fresh = mask & one[r] & ~two[r]
+        one[r] |= mask
+        two[r] |= fresh
+        if fresh != 0 { waves.push(r << 32 | fresh.to_u64()) }
+    }
+}

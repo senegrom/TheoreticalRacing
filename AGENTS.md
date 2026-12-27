@@ -5,6 +5,24 @@ entry first). Read its top entries before changing `src/tr/logic/RaceAi*.java`
 or the maps in `Reachability.java` / `OptimalPotential.java`, and add an entry
 there for every change you push: what it does, and what it measured.
 
+## Two engines, one game
+
+The desktop runs the Java engine in `src/tr/logic`, the web page a port of it in
+`blood/`, checked in as `web/race.wasm`. They decide move for move the same, and
+Java is the reference: measurements, fleets and promotions stay with it. A change
+in `src/tr/logic` is finished only when it is made in `blood/` too, in the same
+commit (`blood/README.md` says which file is which class):
+
+- `python3 blood/engines.py renew` races all races of `blood/races.txt` in both
+  engines. If all go the same it records that, records the sessions anew and builds
+  the module. Commit everything together.
+- If a fleet has measured the change, `python3 blood/engines.py fleet LOGS` races all
+  its logs with the port. That is the proof: the recorded races notice most small
+  changes of the AI, not all.
+- CI refuses a change in the code of one engine alone (`python3 blood/engines.py
+  check`) and publishes nothing. A change that only makes one engine faster or
+  tidier, or a repair of the port, needs no twin: `renew --alone "why"`.
+
 ## Racecraft evaluation rule (decided by the owner, 2026-09-07)
 
 We care about **lexicographic performance**: every car races for its own
@@ -133,7 +151,8 @@ and needs the owner.
   copies of itself, say) shows only in it (owner, 2026-09-29).
 - Build with `sh build_main.sh` (JDK 25, warnings are errors); run
   `sh run_tests.sh`, `python tests/golden_races.py` and every
-  `tests/ai1_*_regression.py` before publishing.
+  `tests/ai1_*_regression.py` before publishing, and after a change in
+  `src/tr/logic` what "Two engines, one game" asks for.
 - Never edit `user.properties`; never regenerate fleet tracks in place; do not
   change tooling under `tracks/` while a fleet grid is running, the runner
   binds it into the grid's manifest.

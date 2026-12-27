@@ -1,0 +1,73 @@
+/// Which rival has most to do with a car over the next two rounds (ChooserTraffic in Java): it plays more of its forecast
+/// moves by its full policy than the others. Every car's reachable cells after one move and after two are found ignoring
+/// all bodies; two cars interact where one arrives on a cell the other may hold then, the car itself moving last.
+namespace race.ai
+
+/// The cells a car can stand on after one move, a bit for each of the 3 x 3 around where it coasts to, and after two, of the
+/// 7 x 7 around where it would coast to then; moves that finish left out. A cell is told by its row's seven bits.
+struct Reach { x: i32, y: i32, vx: i32, vy: i32, one: [u32; 7], two: [u32; 7] }
+
+@overflow(wrap)
+fn World.reach_of(w: World, r: Runner) -> Reach {
+    let out = Reach { x: r.x, y: r.y, vx: r.vx, vy: r.vy, one: [0; 7], two: [0; 7] }
+    let row = w.row(r)
+    let left = row.legal & ~row.finishes
+    // The 3 x 3 lies in the middle of a 7 x 7 of its own.
+    for k in 0..3u32 { out.one[k.to_u64() + 2] = (left >> 3 * k & 7) << 2 }
+    while left != 0 {
+        let d = left.trailing_zeros().to_u64()
+        left &= left - 1
+        let on = w.row(w.next(r, row, d))
+        let cells = on.legal & ~on.finishes
+        let from = (2 * DY[d] + 2).to_u64()
+        for k in 0..3u32 { out.two[from + k.to_u64()] |= (cells >> 3 * k & 7) << (2 * DX[d] + 2).to_u32() }
+    }
+    out
+}
+
+/// How many cells two such maps have in common, the second one's middle lying (dx, dy) from the first one's.
+@overflow(wrap)
+fn common(a: [u32; 7], b: [u32; 7], dx: i32, dy: i32) -> i32 {
+    if dx.abs() > 6 || dy.abs() > 6 { return 0 }
+    let n: u32 = 0
+    for k in 0..7i32 {
+        let j = k - dy
+        if j < 0 || j > 6 { continue }
+        let row = if dx < 0 { b[j.to_u64()] >> (-dx).to_u32() } else { b[j.to_u64()] << dx.to_u32() }
+        n += (a[k.to_u64()] & row).popcount()
+    }
+    n.to_i32()
+}
+
+/// The live rival with the heaviest interaction, then the nearer, then the lower slot; none where nothing interacts.
+@overflow(wrap)
+pub fn World.relevant_rival(w: World, b: Board, me: u64) -> Option<u64> {
+    let mine = w.reach_of(b.runner(me))
+    let best: Option<u64> = .None
+    let most: i32 = 0
+    let nearest: i32 = 0
+    for i in 0..b.n {
+        if !b.live[i] || i == me { continue }
+        let dx = b.x[i] - mine.x
+        let dy = b.y[i] - mine.y
+        let dvx = b.vx[i] - mine.vx
+        let dvy = b.vy[i] - mine.vy
+        let vx = b.vx[i]
+        let vy = b.vy[i]
+        // After one move each, after two each, on the car's cell, and the rival's second on the car's first.
+        if !within_box(dx + dvx, dy + dvy, 2) && !within_box(dx + 2 * dvx, dy + 2 * dvy, 6) && !within_box(dx + vx, dy + vy, 1) && !within_box(dx + dvx + vx, dy + dvy + vy, 4) { continue }
+        let theirs = w.reach_of(b.runner(i))
+        let on_mine = if within_box(dx + vx, dy + vy, 1) { (theirs.one[(3 - dy - vy).to_u64()] >> (3 - dx - vx).to_u32() & 1).to_i32() } else { 0 }
+        let meetings = common(mine.one, theirs.one, dx + dvx, dy + dvy) + common(mine.two, theirs.two, dx + 2 * dvx, dy + 2 * dvy) + on_mine + common(mine.one, theirs.two, dx + dvx + vx, dy + dvy + vy)
+        let far = std.num.max(dx.abs(), dy.abs())
+        if meetings > most || meetings == most && best.is_some() && far < nearest {
+            best = .Some(i)
+            most = meetings
+            nearest = far
+        }
+    }
+    best
+}
+
+@overflow(wrap)
+fn within_box(dx: i32, dy: i32, r: i32) -> bool { dx.abs() <= r && dy.abs() <= r }

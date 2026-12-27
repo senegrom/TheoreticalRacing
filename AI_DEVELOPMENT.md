@@ -5,6 +5,11 @@
 > instruments, and the current frontier -- is `racing-memory.md` at the repo
 > root; read that first. Since the 2026-08-25 promotion AI2 delegates to AI1,
 > so the AI1-vs-AI2 differential workflow described below is historical.
+>
+> The AI exists twice: `src/tr/logic` drives the desktop and every measurement,
+> `blood/` drives the web page and decides the same. A change of the AI has to be
+> made in both; `blood/README.md` says how, and the automatic tests refuse a change
+> of one alone.
 
 
 `RaceAi` currently uses one promoted champion body: AI2 delegates to AI1.

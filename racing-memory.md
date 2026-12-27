@@ -1,5 +1,114 @@
 # racing-memory.md — full working state for continuing the AI campaign
 
+## Round 360 promoted (2026-12-27): the web page runs without Java, and without a network
+
+The go, on 2026-12-27, came from the operator: "Please carry on where the limit cut you off at about 01:00: the fleet
+races of the new engine, the page as one file, the record against forgotten changes, then the independent check.
+Release as usual once everything has passed." The wish is the owner's, 2026-12-24: "what about porting the full
+racing logic to blood? ... then also the webapp could be native blood"; on 2026-12-25 "yes" to doing it step by step,
+after round 359.
+
+The web page has a race engine of its own: the desktop's Java engine written once more in the language Blood and
+compiled to one WebAssembly file of half a megabyte. It decides move for move the same, so the page's cars drive as
+before. The page no longer loads a Java runtime; a race stands on the grid in a fraction of a second, and after one
+visit every course can be raced without a network, installed or not. No desktop race changes: in src/ only comments
+do.
+
+**What it is worth.** From the click to the ready grid, eight cars, three laps, in ms, the page before and now. The
+page before was visited once over the network, the new one three times on a local host that imitates GitHub's (the
+middle value stands here), so the first two columns are not quite under equal conditions:
+
+| browser, course | first visit | later visit | engine already loaded |
+|---|---|---|---|
+| Chromium, Silverstone | 7,154 -> 71 | 6,315 -> 71 | 3,627 -> 66 |
+| Chromium, Monaco | 7,993 -> 91 | 5,143 -> 82 | 3,917 -> 82 |
+| Chromium, Nordschleife | 8,366 -> 210 | 6,647 -> 205 | 5,002 -> 207 |
+| Chromium, dspiral2 | 20,029 -> 907 | 18,743 -> 917 | 16,711 -> 886 |
+| WebKit, Silverstone | 8,255 -> 129 | 7,057 -> 121 | 3,689 -> 123 |
+| WebKit, Nordschleife | 8,565 -> 285 | 8,985 -> 271 | 6,404 -> 261 |
+| WebKit, dspiral2 | 19,816 -> 1,079 | 21,080 -> 1,083 | 16,033 -> 1,069 |
+
+A first visit loads 0.35 MB instead of 14.6 (WebKit fetches the page twice: 0.68), a later one next to nothing. An AI
+move on Silverstone takes 4 ms on average instead of 197, in WebKit 14 instead of 286. The page's process holds 62 MB
+instead of 261 there, 159 instead of 628 on dspiral2, the course with the most road.
+
+**What changes.**
+
+- blood/ holds the engine: geometry, referee, maps, AI, the interactive race and its calls, about 7,850 lines with
+  the programs that prove it. blood/README.md says which file is which Java class, how to build it and what to do
+  after a change in Java. web/race.wasm is checked in with a note of the compiler, the build line and the checksums;
+  the automatic tests build it from its sources again and compare it byte for byte.
+- The port is faster than its original for reasons of its own: it holds only the states that lead home, asks nine
+  moves at once, and decides many inner moves from the few cars that can matter. Four races of three laps in one go
+  take the server about a seventh of the Java engine's processor time with eight cars, a 17th with four and a 23rd
+  with two (Monaco, Hybrid20, Spa and Rand8), and 13 to 23 MB of memory instead of 350 to 430.
+- The page is one file with everything in it that a race needs. A first version of many files would have shut
+  visitors out after a release: GitHub's caches keep one copy of each file for ten minutes, each with a clock of its
+  own, whatever address or header one asks with, so a page could get its parts from two versions. One file is one
+  version.
+- A service worker keeps that file for use without a network, checked against its hash. A newer version is taken over
+  as the next race starts; a race in progress is never touched, none waits for the network, and no page goes back to
+  an older version. What the Java runtime still had stored at the visitor's is deleted.
+- Gone: the browser's half of the Java engine, the scripts that rewrote src/ for it, the version stamps, the server's
+  byte ranges and the tests that belonged to them. web/java-page/ answers what copies of the page before still ask
+  for; it goes some days after this release.
+
+**The same decisions.** Asked of both engines, all the same at the end: the whole fleet, 9,240 races of three laps on
+84 courses with two, four and eight cars, logs equal byte for byte; every table the AI reads on the 84 bundled and
+2,425 drawn courses; 1,165,334 made-up positions, many of them with persons, some at 40 cells a move; 2.5 million
+decisions of cars inside Java's own forecasts; 2,888 recorded sessions of persons and AI cars, and 565 more that a
+finished page itself wrote down in two browsers (31,012 answers); 254,145 starting grids.
+
+**What the attacks found.** The fleet's races went the same long before the port was right. Three attacks with
+made-up positions, drawn courses and persons who drive recklessly found some twenty places more where the port or one
+of its shortcuts parted from Java, one of them in decisions on bundled courses (2 of 440,000 positions made up for
+it), two that stopped the program on odd drawings; every one is repaired. 18 rare outcomes of the AI's branches were
+compared by reading only: no position reached them.
+
+**From now on a change of rules, maps or AI has to be made twice**, in src/tr/logic and in blood/, in one commit.
+blood/races.txt holds the checksums of both engines' code (comments and blanks left out) and 391 races that both have
+raced, on all courses, with one to nine cars and one to 99 laps. The automatic tests refuse a change of one engine
+alone before they build anything, and the page is not published. `python3 blood/engines.py renew` races both engines
+again and writes the file; for a change of one engine that can alter no decision it wants the reason in words, and
+the changed engine has to give the recorded races. What the races notice when somebody ports a change wrongly or says
+it alters nothing: 44 of 52 small changes planted for the purpose (the 18 races and 42 sessions of the test before:
+34 of 51). Of 31 more that an independent checker planted, races and recorded sessions noticed 24; for four of the
+other seven a race or a session has been added since. Java stays the reference: measurements, fleets and promotions
+run there, and `engines.py fleet` races a fleet's logs again with the port.
+
+**Checks.** On this very state, on the server: the module built again from its sources, byte for byte (by the x86-64
+compiler too); the engine's own 16 tests; 18 races the same on the desktop, in the native program and on the page;
+the 391 recorded races and 45 recorded sessions; 57 tests of the page's engine and 47 of the programs around it; the
+worker, interface, browser and offline suites in Chromium and WebKit. The desktop program's classes are those of
+round 359 but for line numbers; run_tests.sh, smoke, query replay, lap progress, the golden races and all 32 pins
+pass. The same tests ran on GitHub's machines before this commit came to master, on a branch that publishes nothing:
+every job green.
+
+**The review.** Six agents that had not seen the work checked it before the release. The first, on a version of many
+files, found two weak spots: after a release GitHub's caches could have shut visitors out for up to ten minutes, and
+the automatic tests noticed only half of 24 small changes made in the Java AI alone. Hence the page of one file and
+the record of races. Three then checked the merged result. One drove the page: 122 storms of random actions in two
+browsers with 477 releases in between, old and new copies mixed, lines that halt or break, old browsers, stores that
+are full, broken or thrown away. One attacked the record with 55 planted changes. One read the whole change. Nothing
+they found had to stop the release; some thirty smaller faults are repaired. A browser whose store could not be
+opened was shut out; stored files that it had thrown away never came again; old browsers and slow lines read wrong
+advice; the pace of the AI cars fell back at a change of version; the record could be emptied without a word; some
+twenty sentences here and in the documents were not so. The last two looked at these repairs alone and found a few
+more of the kind, repaired as well. What is left: for three of the 31 changes in Java's rules and four of twelve in
+the port nobody found a race or a session that notices them, one of the three being how an AI car seals in a person
+who drives faster than its own speed cap; and a page that halts in its first three per cent has no place yet for
+words.
+
+**Limits.** The page needs Safari 16.4, Chrome 92 or Firefox 114 (WebAssembly with SIMD) and says so to older ones.
+On a line of 200 KB a second a first race can be set up after 1.9 s and stands on the grid after 2.0. Not tried: a
+real iPhone. In the ten minutes after this release GitHub's caches still hold copies of the page before: whoever gets
+a mixture is asked to load the page again, some until the copies are gone (16 of 30 random mixtures). Who opened the
+page before in the seconds before the release can wait for its Java engine without end; loading it again helps. Blood
+is a young language, a pre-alpha by its makers' word. Its version is pinned, and every publication, of a mere
+document too, fetches the compiler from its release on GitHub and builds the engine again: were that release gone,
+nothing could be published until another way is found. The speed cap of 12 is one number in Java and the layout of
+all tables in blood/, so another cap means work there first.
+
 ## Round 359 promoted (2026-12-25): the maps hold the road, not the board
 
 The go, on 2026-12-25, came from the operator, under the owner's word of the day before, "Try to answer yourself most

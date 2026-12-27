@@ -1,4 +1,6 @@
-/** Canvas is a view only: all geometry, placements and move results come from Java. */
+/** Canvas is a view only: all geometry, placements and move results come from the engine. */
+/** Not `at(-1)`: a browser without it is too old for the engine, and the page has to come as far as to say so. */
+const lastOf = list => list?.[list.length - 1];
 export class Board {
   constructor(canvas, onClick = null, onHover = () => {}) {
     this.canvas = canvas;
@@ -117,14 +119,14 @@ export class Board {
     };
     const line = (points, color, width = 2) => { if (!points?.length) return; path(points); c.strokeStyle = color; c.lineWidth = width; c.stroke(); };
     const fill = (points, color) => { if (!points?.length) return; path(points); c.closePath(); c.fillStyle = color; c.fill(); };
-    if (s.shape?.length) {
+    if (s.shape?.length) { // outlines, the road lies between them
       c.beginPath();
       for (const [kind, x, y] of s.shape) {
         if (kind === 4) c.closePath();
         else if (kind === 0) c.moveTo(...point([x, y]));
         else c.lineTo(...point([x, y]));
       }
-      c.fillStyle = '#e9ede2'; c.fill('nonzero');
+      c.fillStyle = '#e9ede2'; c.fill('evenodd');
     } else if (s.left?.length && s.right?.length) fill([...s.left, ...[...s.right].reverse()], '#e9ede2');
     if (s.startZone) fill(s.startZone[0].map((x, i) => [x, s.startZone[1][i]]), '#b6d6bb');
     const first = this.world([0, 0]), last = this.world([this.width, this.height]);
@@ -150,7 +152,7 @@ export class Board {
     }
     if (s.left?.length && s.right?.length) line([s.left[0], s.right[0]], '#4b9671', 3);
     if (s.finish) line(s.finish, '#ae3928', 3);
-    else if (s.left?.length && s.right?.length) line([s.left.at(-1), s.right.at(-1)], '#ae3928', 3);
+    else if (s.left?.length && s.right?.length) line([lastOf(s.left), lastOf(s.right)], '#ae3928', 3);
     for (const seg of s.closures ?? []) line([[seg[0], seg[1]], [seg[2], seg[3]]], '#2c5264', 2.2);
     c.setLineDash([7, 5]);
     for (const seg of s.checkpoints ?? []) line([[seg[0], seg[1]], [seg[2], seg[3]]], '#b9850d');
@@ -179,10 +181,10 @@ export class Board {
       c.stroke();
     }
     for (const [i, player] of (s.players ?? []).entries()) {
-      // Retired cars have a sentinel position in Java. Draw their recorded final
+      // The engine puts retired cars far off the board. Draw their recorded final
       // landing as a result marker; never treat that marker as a live car.
       const terminal = player.position[0] < -1000;
-      const position = terminal ? player.history?.at(-1) : player.position;
+      const position = terminal ? lastOf(player.history) : player.position;
       if (!position || position[0] < -1000) continue;
       const p = point(position);
       const r = 7;

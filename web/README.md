@@ -2,69 +2,28 @@
 
 **[Play on GitHub Pages](https://senegrom.github.io/TheoreticalRacing/)**
 
-A native HTML/Canvas interface around the original Java engine. Like mahjong,
-decisions live in one engine, not in a separate JavaScript ruleset. The engine
-runs locally in the browser through the pinned CheerpJ 4.3 Java 17 runtime.
-Players need no Java installation, account, game server or browser plugin.
+A native HTML/Canvas interface around one race engine, a WebAssembly file of half a megabyte. The engine is a port of the
+desktop's Java engine to the language Blood ([blood/](../blood/README.md)) and decides move for move the same; the rules are not
+written a second time in JavaScript. Everything runs in the visitor's browser. The page is one file with all that a race needs. It
+needs no account, no game server and no Java, and after the first visit no network.
 
-## Hosting and automatic updates
+## Files
 
-The site tracks `master`. Every push to `master`, including documentation-only
-and ledger changes, runs `.github/workflows/ci.yml`, which calls the browser
-workflow at the **same commit**. A documentation successor can cancel a pending
-code release, so it must build and validate its own publishable artifact rather
-than skip the unpublished code. Only pull requests use browser path filtering.
-
-Publication requires full engine CI, native parity, and both real browser suites.
-Engine CI includes JDK 25/26 builds and core tests, tooling checks, headless smoke,
-query replay, lap progression, the golden corpus, every champion regression pin,
-and benchmark failure propagation. A failed, skipped or cancelled dependency
-prevents publication; green browser parity cannot override a failed engine test.
-The exact tested artifact is deployed to GitHub Pages only while its commit is
-still current `master`. Manually dispatch CI at current `master` to recover a
-cancelled publication; a superseded run cannot publish over a newer revision.
-
-The repository's Pages publishing source is **GitHub Actions**. There is no
-generated branch to edit: the artifact is served straight from the run that
-built it, which is why deleting the old `gh-pages` branch cost the site
-nothing. The published site still includes `source.tar.gz` (corresponding AGPL
-source for the exact commit) and `deployment.json` (that commit and the
-repository). After deployment the workflow plays a real Java race against the
-public URL, and saves the evidence as `live-pages-evidence` in Actions.
-
-The publish job empties a staging folder under `RUNNER_TEMP` before
-downloading the tested artifact -- the one both browser suites raced, since they
-download it from the parity job rather than rebuild. The build's
-`asset-manifest.json` binds every file to its SHA-256 digest and source commit;
-missing files, altered files, symlinks and leftovers fail publication. Matching
-source is archived from that exact checkout, then hashed into the manifest too.
-The page links current `master`, the exact corresponding source archive, and
-the immutable build commit. The commit link is stamped before the artifact is
-hashed and tested; publication does not rewrite the tested HTML. Local builds
-without revision metadata leave the commit link hidden rather than guessing.
-
-General CI and browser publication share one engine test definition through
-`workflow_call`. The browser job depends on its own validation result instead of
-polling unrelated CI runs. Changes to that definition or any track-tooling input
-also trigger browser validation. The expensive manual promotion battery remains
-separate; publication does not claim to have run it.
-
-Public verification first waits for a cache-busted `deployment.json` matching
-`--expected-sha` and the repository, then starts gameplay. An older functioning
-site cannot satisfy the revision gate. Publication jobs queue without cancelling
-one another, and a final guard refuses a candidate that is no longer current
-`master`. Thus an old workflow rerun cannot roll back the site or cancel a newer
-run. A skipped superseded build can be replaced by dispatching the workflow on
-current `master`, including when the newer commit was only a ledger edit.
-
-No personal access token is stored in the repository: deployment uses the
-run's own OIDC identity, so the workflow needs `pages: write` and
-`id-token: write` and no write access to repository contents.
+| | |
+|---|---|
+| `index.html`, `app.css`, `app.js` | the page and its controller |
+| `board.js` | the canvas: a view only, all geometry and verdicts come from the engine |
+| `activity.js` | the slot that says what the engine is doing |
+| `engine.js` | the page's end of a worker with one race: calls, state, watchdogs |
+| `runtime.js`, `race.js` | the worker, and what starts the module in it |
+| `race.wasm`, `race.json` | the engine, built from `blood/`; the compiler, the build line and both checksums |
+| `offline.js`, `sw.js` | use without a network, and new versions |
+| `scripts/` | what builds and checks the site; `build.sh` calls it. `one_file.py` puts the page together |
+| `java-page/` | what copies of the page before this one still ask for; it goes some days after the release |
 
 ## Build and play locally
 
-The browser build needs JDK 19+ (the reproducible jar's `jar --date`), Python 3.9+ and the pinned icon-export dependencies in `web/requirements-icons.txt` (CairoSVG uses the system Cairo library). Desktop/parity tests require
-the repository's supported JDK 25+.
+Python 3.9+ and the pinned icon packages (CairoSVG uses the system's Cairo library). No compiler: the engine is checked in.
 
 ```sh
 python3 -m pip install -r web/requirements-icons.txt
@@ -73,268 +32,173 @@ python3 web/serve.py --port 8080
 # Open http://localhost:8080
 ```
 
-Serve the contents of `web/dist` over HTTP(S) with byte-range support (206 /
-Content-Range). Subdirectory hosting is supported. Opening `index.html` as a
-`file:` URL does not work. The standard `python -m http.server` also lacks
-byte ranges; use `web/serve.py` or `npx http-server web/dist`. The app checks
-host compatibility before starting Java. A prebuilt `browser-webapp` artifact
-is available from the workflow for other static hosts.
+`web/dist` can lie on any static host, in a subfolder too, and its `index.html` races by itself when it is opened from a disk. A
+prebuilt `browser-webapp` artifact is available from the workflow. After a change in `blood/` the module has to be built again
+([blood/README.md](../blood/README.md)); `build.sh` refuses a module that does not belong to its sources. The service worker keeps
+the page that you have looked at: load it twice after a build.
+A host that sends a Content-Security-Policy has to allow what the page holds: its inline style and scripts, `wasm-unsafe-eval`, and a
+worker from a `blob:`.
 
-## What is preserved
+## What is the same as on the desktop
 
-* Rules, finish approaches, checkpoints, laps, collisions, retirement, turn
-  ordering and undo enter the original `RaceGame` methods.
-* AI1 and AI2 use the original promoted `RaceAi` policy, not separate invented
-  difficulty levels. The full reachability computation and search are retained.
-* All 84 `.track` files are copied byte-for-byte. The original Java parser
-  exports the catalogue. `track-hashes.json` and `engine-sources.json` allow
-  independent audits.
-* Interactive AI starts use the completed shared maps and the positions already
-  placed, and, except the last to place, prefer a best cell whose launch neither
-  later players nor the earlier cars' fastest first moves can block. Seeded
-  randomness breaks only ties among equally good cells. Explicit legacy
-  placement keeps the seeded-random/first-free starts for benchmarks.
-
-Both hosts compile the same shared `src/`, including the computed placement
-policy described below. At build time, `scripts/prepare_sources.py` adapts Swing
-hosts and counted Java 21 list conveniences to Java 17, schedules distance BFS
-in the preparation daemon, and adds erasable output-only map-progress hooks.
-Upstream drift fails the build. Driving AI, placement scoring and move-query
-sources are byte-for-byte copies; the browser does not substitute its own policy.
-
-`java/tr/logic/BrowserBridge.java` exports snapshots, queries the existing live
-referee for previews and forwards commands to the public methods used by Swing.
-Canvas renders Java's actual corridor and exact finish segment; it never decides
-legality. One dedicated Web Worker owns each Java runtime. Starting a new race
-or stopping work terminates the old worker immediately.
+* Rules, finish approaches, checkpoints, laps, collisions, retirement, turn order, undo and the AI, to the last move: logs are
+  equal byte for byte.
+* The page's catalogue holds the 84 `.track` files; `scripts/catalogue.py` makes it, and the parity test holds it against the
+  desktop's own reader.
+* AI cars take their starting cells by the owner's computed-start rule (`README.md`, `CLAUDE.md`), in roster order, with the
+  maps of the course complete; people whose turn it is can place meanwhile. Legacy starts are under Advanced setup.
 
 ## Interface
 
-Configure 1–9 human/computer drivers, colours, names, order, track, laps and an
-optional seed. Draw custom tracks through the original validator. Use touch,
-mouse or coordinate inputs for placement/drawing, and pan, pinch, zoom, fit or
-focus the board. Keyboard controls are explained in the in-app help.
+Configure 1–9 human/computer drivers, colours, names, order, track, laps and an optional seed. Draw custom tracks. Use touch,
+mouse or coordinate inputs for placement/drawing, and pan, pinch, zoom, fit or focus the board. Keyboard controls are explained
+in the in-app help.
 
-Select a move to preview, then confirm it. Crashes require separate consent.
-Undo restores the human decision and intervening AI replies. AI pause, step
-and pacing affect scheduling only. Exported logs retain the original format.
-Settings are saved locally when storage is available; active races are not
-restored after reloading or leaving the page.
+Select a move to preview, then confirm it. Crashes require separate consent. Undo restores the human decision and intervening AI
+replies. AI pause, step and pacing affect scheduling only. Exported logs have the desktop's format. Settings are saved locally
+when storage is available; active races are not restored after reloading or leaving the page.
+
+## The worker and what the page shows
+
+One dedicated worker holds the engine with one race; a new race gets a new one, and stopping a race ends its worker at once. The
+page sends `{id, method, args}` and gets `{id, result}` or `{id, error}`; `blood/bridge.blood` lists the methods. The state goes
+out whole once, then only what has changed. The first race's engine starts while that race is being set up.
+
+When a course is given or drawn, the worker works out its maps step by step and reports each step. For most courses that takes
+about a tenth of a second, for the slowest a whole one, and an AI move a few milliseconds. The page therefore shows work only when it lasts: the
+finished grid appears in one go if it is there within 0.3 s, words about a call come after 0.15 s, and the list of stages after
+0.4 s. The list has three stages for people alone, five with AI cars, six on a course with laps. It says how much is done, never
+how long it will take.
+
+The activity slot, the acceleration pad and the confirm button stay mounted during the whole race, with fixed sizes, so nothing
+jumps between turns. Watchdogs measure silence, not elapsed time: three minutes while loading, five during a call. They warn and
+offer **Keep waiting** and **Stop race**; they never end a race.
+
+## One file, one version
+
+The sources are modules and files, but `scripts/one_file.py` puts style, scripts, worker, courses and engine into `index.html`. The
+engine lies there as text, the base64 of its gzip; `engine.js` unpacks it once for all races. The file has 0.6 MB, half of that on
+its way.
+
+The reason is GitHub's cache. It keeps one copy of each file for up to ten minutes, each with a clock of its own, and neither a query
+nor `no-cache` gets past it. So after a release a page of many files meets mixtures of two versions, whatever it asks for. A page of
+one file is an old one or a new one, and both race. That a file is missing the cache remembers for up to an hour: do not ask the
+public site for a new name before the release that brings it.
+
+The service worker (`sw.js`) stores one version of the page with its icons, manifest and licence texts, each file checked against
+its SHA-256. It answers for these files and lets everything else through. After one visit the page and a race on any course work
+without a network, after a reload and as an installed app too.
+
+A version has the time of its commit for a number (`scripts/site_artifact.py`). A release changes `sw.js`, and the browser installs
+the new one beside the old as soon as the site has all its files. As long as a cache on the way answers with old ones, that fails
+without a word, the stored version stays at work, and the browser tries again later. An older version is never installed over a
+newer one.
+
+An open page asks for a newer version when it loads, when somebody thinks of a new race and when it comes back into view
+(`offline.js`). It changes over only to a version that is stored whole, when the next race starts, with the setup as it was just
+filled in. So no race in progress is touched, and none waits for the network. If the browser has thrown stored files away meanwhile,
+the page says that nothing is stored, and they come again. Without a service worker, which some browsers do not allow in private
+windows, a page stays what it is until it is loaded again.
+
+What the page stored before it had this engine is deleted: the files of its Java runtime.
+
+Copies of that page can still be open, or come out of a cache for ten minutes. `java-page/` gives them what they ask for: a race
+that starts there finds its course, and a copy that lacks a script says that it has to be reloaded.
+
+## Taking the page back
+
+A commit that undoes another one is a newer version and reaches everybody as usual. An altogether different page under this address,
+such as the one with the Java engine, would not: who was here before has the service worker, and that goes on answering with the
+stored page. Publish this as `sw.js` beside the other page, and leave it there:
+
+```js
+// Takes the place of the service worker of the page that was here, throws away what that one stored, and removes itself.
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', event => event.waitUntil((async () => {
+  for (const name of await caches.keys()) if (name.startsWith('theoretical-racing ')) await caches.delete(name);
+  await self.registration.unregister();
+})()));
+```
+
+Open pages go on with their race. Who comes back sees the stored page once more, and then the other one.
+
+## Hosting and automatic updates
+
+The site tracks `master`. Every push to `master`, including documentation-only and ledger changes, runs
+`.github/workflows/ci.yml`, which calls the browser workflow at the **same commit**. A documentation successor can cancel a
+pending code release, so it must build and validate its own publishable artifact rather than skip the unpublished code. Only
+pull requests use browser path filtering.
+
+Publication requires full engine CI, parity, and all browser suites. Engine CI includes JDK 25/26 builds and core tests, tooling
+checks, headless smoke, query replay, lap progression, the golden corpus, every champion regression pin, and benchmark failure
+propagation. A failed, skipped or cancelled dependency prevents publication. The exact tested artifact is deployed to GitHub
+Pages only while its commit is still current `master`. Manually dispatch CI at current `master` to recover a cancelled
+publication; a superseded run cannot publish over a newer revision.
+
+The repository's Pages publishing source is **GitHub Actions**; there is no generated branch. The published site includes
+`source.tar.gz` (corresponding AGPL source for the exact commit) and `deployment.json` (that commit and the repository). After
+deployment the workflow races on the public page and saves the evidence as `live-pages-evidence` in Actions.
+
+The publish job empties a staging folder under `RUNNER_TEMP` before downloading the tested artifact -- the one the browser suites
+raced, since they download it from the parity job rather than rebuild. The build's `asset-manifest.json` binds every file to its
+SHA-256 digest and source commit; missing files, altered files, symlinks and leftovers fail publication. Matching source is
+archived from that exact checkout, then hashed into the manifest too. The page links current `master`, the exact corresponding
+source archive, and the immutable build commit. The commit link is stamped before the artifact is hashed and tested; publication
+does not rewrite the tested HTML. Local builds without revision metadata leave the commit link hidden rather than guessing.
+
+The check after the deployment loads the public page anew, each time as somebody who was never here, until its link names the
+commit `--expected-sha`; then this very page races. GitHub's cache can have the page before for ten minutes, so the check waits up
+to twelve. An older functioning site cannot satisfy it. Publication jobs queue without cancelling one another, and a final guard
+refuses a candidate that is no longer current `master`. No personal access token is stored in the repository: deployment uses the
+run's own OIDC identity, so the workflow needs `pages: write` and `id-token: write` and no write access to repository contents.
 
 ## Verification
 
 ```sh
 sh run_tests.sh
 sh web/build.sh
-python3 web/tests/parity.py
-python3 web/tests/server_test.py
-node --test web/tests/engine.test.mjs
+python3 web/tests/parity.py                  # JDK 25, Node, Blood with clang 18
+node --test web/tests/*.test.mjs
 python3 -m unittest discover -s web/tests -p 'test_*.py'
 python3 -m pip install playwright==1.57.0
 python3 -m playwright install chromium webkit
-python3 web/tests/browser_e2e.py --browser chromium
-python3 web/tests/browser_e2e.py --browser webkit
+for browser in chromium webkit; do for suite in worker ui browser offline; do python3 web/tests/${suite}_e2e.py --browser $browser; done; done
 python3 web/tests/browser_e2e.py --browser chromium --url https://senegrom.github.io/TheoreticalRacing/ --expected-sha "$(git rev-parse HEAD)"
 ```
 
-Parity compares complete desktop/adapter logs byte-for-byte for all 12 existing
-golden races plus unseeded AI1, negative-seed mixed AI1/AI2 and multi-lap races
-in explicit legacy mode, and two computed-start races (17 complete pairs).
-It checks original golden hashes, original finish/checkpoint/rollout/geometry
-contracts, repeated previews, crash consent, undo including AI replies, drawing
-and validation. Existing fixtures are not rewritten. Computed placement also
-has an independent forward-search oracle and deliberately delayed preparation
-tests, including a mixed human/AI roster. Track/source hashes are verified,
-and the publisher has offline transport-contract tests.
+* `parity.py`: 18 whole races (the twelve golden ones with their hashes, AI1, a negative seed, several laps, computed starts) on
+  the desktop, in the program built from `blood/` and on the page's module, byte for byte; the races of `blood/races.txt` in that
+  program, whose logs have the checksums that Java's had; the recorded sessions, played again by Java and by that program; the
+  catalogue. It fails first of all when the code of one engine was changed without the other's (`blood/engines.py`).
+* `sessions.test.mjs`: the module plays the 45 recorded sessions of `blood/sessions` and gives Java's answers.
+* `test_engine_module.py`: the module belongs to its sources. The workflow also builds it again and compares it byte for byte.
+* `test_engines.py`: both engines are the ones that raced the same; and what `blood/engines.py` refuses.
+* `browser_e2e.py`: golden races, placement, previews, undo, drawing and the largest courses in Chromium and in phone-sized touch
+  WebKit. `--ui-only` is explicitly not a gameplay test; `--url` requires `--expected-sha` and exercises an already deployed site
+  only after verifying its revision.
+* `test_one_file.py`: what is in the page, and that the service worker keeps the rest that it asks for.
+* `offline_e2e.py`: a host with a cache as GitHub's is switched off, updated, slow to learn of a release and broken; a browser
+  without service workers; the way back to another page.
+* `ui_e2e.py` uses isolated presentation fixtures, not an alternative engine: setup validation, narrow and landscape layouts, long
+  names, keyboard/touch controls, stale downloads, errors, and the same element bounds through every state of a race.
+* `worker_e2e.py`: a busy worker does not hold up the page.
 
-Chromium and phone-sized touch WebKit run the actual CheerpJ JVM and match a
-complete legacy race against its existing Java golden and a computed-start race
-against a separate native-derived fixture. Both check the exact full-race map
-barrier on a closed course and exercise human placement,
-repeated previews, confirmation, undo, session replacement and custom drawing.
-Mobile tests also check that confirmation is visible on the initial screen.
-Screenshots and logs are saved on success or failure. `--ui-only` is explicitly
-not a runtime/gameplay test; `--url` requires `--expected-sha` and exercises an
-already deployed site only after verifying its revision.
+Device-level iOS Home Screen installation cannot be automated by these desktop WebKit tests and should also be checked on an
+iPhone.
 
-## Runtime, resources and licensing
+## Browsers and licences
 
-Large circuits retain the original exact reachability calculation and can need
-substantial startup time and memory, particularly on phones. Preparation or
-failure is reported rather than substituting a weaker AI. Keep the tab visible
-to run computer turns.
+The engine uses WebAssembly SIMD and comes packed (`DecompressionStream`): Safari 16.4, Chrome 92, Firefox 114 or later. Keep the tab
+visible to run computer turns.
 
-Unlike mahjong's bundled Rust/Wasm engine, this app loads Java from
-`https://cjrtnc.leaningtech.com/4.3/loader.js`. It needs network access and is not
-an offline/self-contained PWA. The home-screen manifest does not install an
-incomplete service-worker cache. Game decisions run locally; the runtime is
-third-party code downloaded by the browser.
+Game and page are AGPL-3.0. The module contains parts of Blood's library (MIT and others); their texts are published as
+`BLOOD-LICENSES.txt`.
 
-Every build stamps one engine identity into both `racing.jar` and the worker
-(`web/scripts/engine_identity.py`). For a few minutes after a deploy a browser
-cache can pair a page with a jar from the other side of it; the worker then
-refuses to race and asks for a reload instead of failing midway.
+## Icons and installed app
 
-The first race's Java VM starts loading when the page opens, while that race is
-being set up (not where the visitor asked the browser to save data).
+The browser/Apple icon family is generated from `branding/racing-icon.svg`; see `branding/README.md`. The Install button explains
+Home Screen / Dock setup. Standalone mode includes safe-area spacing, and touch text inputs avoid Safari’s small-input zoom.
 
-Every race starts a new Java VM and computes its maps: 1 to 3 seconds on the bundled
-circuits, 11 on the largest double spiral (Chromium, 2026-12-25). No map is stored in the
-visitor's browser; what versions before round 359 stored there (up to 1 GiB of maps) is
-deleted when a race is created. Every bundled course can be raced, the Nordschleife
-included: the maps hold the road's cells only.
-
-CheerpJ 4.3 stores nothing on `ByteBuffer.putShort` at an even position: write shorts as
-two bytes in anything the browser has to read back.
-
-Game and adapter retain AGPL-3.0. CheerpJ has its separate
-[Community License](https://cheerpj.com/docs/licensing.html), covering personal
-and FOSS projects with attribution; other uses or runtime self-hosting may need
-a commercial licence. Keep the app's runtime credit and game-source links.
-
-The port started from `b9471692e748c7a6c9d509e6b5992d1f7e8d8268`. It now follows
-the shared engine on `master`; its immutable build-source link identifies the
-precise revision. Computed starting placement is an intentional shared policy
-change, not a browser-only optimisation. Engine/track edits must rerun the
-differential and real-browser checks before publication.
-
-## UI and installed-app review
-
-The browser/Apple icon family is generated from `branding/racing-icon.svg`;
-see `branding/README.md`. The Install button explains Home Screen / Dock setup.
-Standalone mode includes safe-area spacing, and touch text inputs avoid Safari’s
-small-input zoom. This is still an online web app; active races are not persisted.
-
-UI regression coverage (`python3 web/tests/ui_e2e.py`) uses isolated presentation
-fixtures, not an alternative game engine. It checks setup validation, narrow and
-landscape layouts, long names, keyboard/touch controls, stale downloads, setup
-cancellation, errors, notification dismissal and icon declarations. Actual Java
-runtime gameplay is checked separately by `browser_e2e.py` on both browser engines
-and the deployed public site. Device-level iOS Home Screen installation cannot
-be automated by these desktop WebKit tests and should also be checked on an iPhone.
-
-
-## Responsiveness and honest progress
-
-The Java runtime now runs in a dedicated Web Worker, not on the page's event
-loop in an iframe. Each operation shows a spinner, an elapsed-time counter and a
-progress bar. Track preparation reports actual phases and percentages of the
-current finite scan. BFS and AI search have unknown final work sizes: they use
-indeterminate bars (with explored-state counts where available), never an
-invented percentage or ETA. Pause takes effect after the current AI turn; Stop
-race terminates it immediately and explicitly discards that race.
-
-The three-minute boot and five-minute operation watchdogs measure silence,
-not total elapsed time. Changed runtime stages or progress counters restart
-monitoring; repeated counters do not count as advancement. Silence produces a
-visible warning with **Keep waiting** and **Stop race**, never an automatic
-termination. Keep waiting retains pending calls and restarts monitoring; genuine
-progress dismisses the warning automatically. Explicit worker failures still
-terminate and reject outstanding calls. No watchdog changes the AI search or
-its outcome. Deterministic clock tests cover the old five-minute race-loss bug,
-late completion, duplicate telemetry, cancellation and fatal failures.
-
-`instrument_progress.py` inserts only tagged, output-only statements in the
-browser copies of Reachability, RoadMoves, OptimalPotential, StartPlacement and geometry setup. Removing
-those lines and reversing the two audited startup-scheduling edits recovers the
-shared source exactly, which CI asserts. Instrumentation does not change AI
-policies, traversal order, bounds, geometry, caches or tracks. The full parity corpus still
-checks complete desktop/browser race logs. Progress instrumentation is not used
-as an AI cutoff or a search budget. Readiness polling transfers only a small
-status object instead of repeatedly rebuilding/rendering full race snapshots.
-
-Physical icon filenames now include both the Racing name and a revision, so
-iOS and tab icons do not depend solely on a query-string cache buster. The app ID
-and start URL remain unchanged. This does not edit the separate PlateLoader app
-or clear another app's data. An existing Home Screen shortcut may still need to
-be removed and added again from the Racing page to refresh its saved icon.
-
-
-## Stable race layout and preparation stages
-
-The activity slot stays mounted during the whole race, including the delay
-between computer turns. Its title, progress, elapsed time and warning/Continue
-slots have fixed dimensions. The acceleration pad and confirmation button also
-stay mounted on AI turns (disabled), rather than changing the control layout.
-Driver names, status, telemetry, results and notifications cannot resize the
-board or move the pad. Normal resizing/rotation and explicit pan/zoom still work.
-
-Startup has two distinct indicators: the current scan/search, and a checklist
-with a second progress bar for **completed prerequisite stages**, not elapsed
-or remaining time. The actual Java geometry selects six stages for a single-lap
-course (runtime, geometry, distance map, road moves, finish routes, driving
-maps) or nine when lap maps are needed (lap routes, lap safety, lap driving).
-A checkpoint course with an AI adds an Exact race map stage, ten in all;
-this was formerly a lazy calculation on the first AI driving turn. Computed
-starts also add a final Starting alternatives scan: seven stages on an open
-single-lap course, eleven when exact checkpoint-aware race maps are needed.
-Checkpoint
-convergence and the different braking/safety passes remain visible within their
-stage; there is no guessed time percentage or fixed number of convergence rounds.
-
-One RaceGame owns one Reachability and one RaceAi controller, shared by all
-1–9 drivers. The map build does not depend on their chosen starting positions.
-A confirmed preset starts preparation immediately; a custom drawing starts it
-only after both valid borders are confirmed. Distance BFS now joins the existing
-background preparation thread, so it too can overlap car placement. No additional
-worker, per-driver map copy, geometry rebuild or weaker search is introduced.
-Start-cell display is cached once inside the start-zone bounds, retaining the
-exact original x-then-y cell order and checking occupancy on each snapshot.
-
-Starting-cell **selection** is now computed by default in interactive Java and
-browser games. Each AI waits for all shared maps (including the exact full-race
-potential on checkpoint courses AND the shared start table), then scores the
-cells still free: the cars already placed take their cells, and a cell's value
-counts nothing else about them. Any cell still free may be taken by a later
-player, and a car already placed may stand where one of its fastest first
-moves lands, so among its best cells an AI with a player after it keeps the
-least exposed launch (the owner, 2026-11-01 and 2026-11-04). Placement order
-and driving turn order remain the roster order: an AI never predicts a later
-player's placement or an earlier car's first move; it only weighs the cells
-they may take. Humans
-whose placement turn comes first can place while the maps are building. There
-is **no humans-first phase**. For example, AI / Human / AI / Human waits for
-analysis, places AI 1, waits for Human 2, places AI 3 using both earlier cells,
-and then lets Human 4 choose. No future positions are assumed or preselected.
-
-The preparation daemon values every start cell **once per race**: the cheapest
-legal first move from rest plus the exact solo continuation, through the
-geometry and gate transitions, and records which first moves achieve that value
-without finishing (its launch). The result is an immutable table shared by all
-AIs. It does not read live players, so a human placing concurrently cannot
-contaminate it. Each placement only refuses the cells already taken and selects
-the best remaining value and, when a car places after it, the least exposed
-launch among those cells: a fastest first move is exposed where it lands on a
-free starting cell or on a landing of an earlier car's fastest first moves,
-which the same table records as that car's launch (the owner, 2026-11-01 and
-2026-11-04). Where the earlier cars will move never changes a cell's value,
-since they move first (the owner's rule, 2026-10-02). Undo changes which cells
-are taken, never prunes the base table, and never launches another analysis
-build.
-
-This is an intentional starting-policy change, not just rescheduling. The driving
-AI, track geometry, physics and finish rules are unchanged. The score is the
-single-player optimum from the cell: the minimum finish time from rest by the
-exact solo route within the engine's velocity domain. It is not a multiplayer
-optimum, by the owner's design. Seeds break only ties among equally good
-cells, and each AI scores afresh after earlier placements.
-
-Legacy benchmark placement remains an explicit setup option and the default for
-headless benchmark runs. The aiStartPlacement=informed property enables computed
-starts in headless Java too; aiStartPlacement=legacy requests the
-first-free/seeded-random policy, and aiStartPlacement=scatter (headless only in
-practice) starts every AI mid-course at speed for racecraft measurement. A board
-whose exact full-race map is over budget scores its starts on the next best map,
-the exact distance to the first checkpoint, in every host and says so in the log. Existing golden fixtures are tested in explicit
-legacy mode, unchanged, alongside new native/browser computed-start comparisons.
-
-Startup regressions independently block distance calculation, full-race potential
-and the starting-alternatives scan. An AI at the current slot prevents manual
-input and later humans/AIs from bypassing any barrier. AI-first, consecutive AIs,
-consecutive humans and interleaved nine-driver/two-lap rosters are covered. Every
-AI's result is checked again against exactly the earlier committed positions;
-Undo and replacement retain the same immutable table. There is still just one
-shared geometry/distance/potential/alternatives build, not one per AI.
-Browser regressions compare actual element bounds through human/AI transitions,
-thinking, pauses, warnings and continuation at five viewport sizes. The real
-Java browser golden race also records and checks stable bounds across AI turns.
+Physical icon filenames include both the Racing name and a revision, so iOS and tab icons do not depend on a query string. The app
+ID and start URL remain unchanged. An existing Home Screen shortcut may need to be removed and added again from the Racing page to
+refresh its saved icon.

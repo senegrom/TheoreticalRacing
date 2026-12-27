@@ -1,0 +1,146 @@
+/// The search of Ai.endgame_move for two cars on the maps, position for position the same as Ai.rival_loses and Ai.car_wins,
+/// but over numbers of states instead of cells: a car is its place << 10 | vx + 16 << 5 | vy + 16. The rival is not bound by
+/// the speed cap, so it may get faster than the numbers go, and it may land beyond the board, where no cell has a place; then this
+/// search gives up and the general one is asked.
+namespace race.ai
+
+/// The positions of one search, a word each: the search's own mark, whether it is won, the side to move, the depth, both
+/// cars. A search visits 50,000 at most. `fast`: the moves of the rival's states that no map holds, at the speed cap or beyond and
+/// at the edge of a board that the course pokes out of.
+pub struct Duels { mark: u64, held: Vec<u64>, nodes: i32, lost: bool, fast: Vec<Fast> }
+
+/// The rival's moves from a state, those over the line and the legal ones; `key` is one more than the state, 0 for none.
+@derive(Copy)
+struct Fast { key: u64, over: u32, legal: u32 }
+
+const DUELS: u64 = 17
+const FAST_STATES: u64 = 10
+const WON: u64 = 1u64 << 58
+const MOST_SPEED: i32 = 15
+
+fn Duels.new() -> Duels { Duels { mark: 0, held: Vec.filled(1u64 << DUELS, 0u64), nodes: 0, lost: false, fast: Vec.filled(1u64 << FAST_STATES, Fast { key: 0, over: 0, legal: 0 }) } }
+
+/// Can the two cars and all the positions the search may meet be told in numbers?
+fn World.numbered(w: World, b: Board, me: u64, rival: u64) -> bool {
+    w.m.xs.len() < 65536 && !w.timed_out(b.turns + 2 * ENDGAME_ROUNDS, b.n) && w.place(b.x[me], b.y[me]) != NOWHERE && w.place(b.x[rival], b.y[rival]) != NOWHERE
+        && std.num.max(b.vx[rival].abs(), b.vy[rival].abs()) <= MOST_SPEED
+}
+
+@overflow(wrap)
+fn number_of(place: u32, vx: i32, vy: i32) -> u64 { place.to_u64() << 10 | (vx + 16).to_u64() << 5 | (vy + 16).to_u64() }
+
+/// Forgets the last search.
+fn Duels.open(mut s: Duels) {
+    s.mark += 1
+    if s.mark == 32 {
+        std.slice.fill(mut s.held, 0)
+        s.mark = 1
+    }
+    s.nodes = 0
+    s.lost = false
+    std.slice.fill(mut s.fast, Fast { key: 0, over: 0, legal: 0 })
+}
+
+/// Goes on to the next position; false when the search has met too many.
+@inline
+fn Duels.visit(mut s: Duels) -> bool {
+    s.nodes += 1
+    s.nodes <= ENDGAME_NODES && !s.lost
+}
+
+/// The slot of this position, or the free one where it belongs.
+@inline @overflow(wrap)
+fn Duels.find(s: Duels, position: u64) -> u64 {
+    let at = position * 0x9E37_79B9_7F4A_7C15 >> 64 - DUELS
+    while s.held[at] >> 59 == s.mark && (s.held[at] ^ position) & WON - 1 != 0 { at = at + 1 & (1u64 << DUELS) - 1 }
+    at
+}
+
+/// Writes down a position, from the slot on that was free when it was looked for.
+@inline @overflow(wrap)
+fn Duels.keep(mut s: Duels, free: u64, position: u64, won: bool) {
+    let at = free
+    while s.held[at] >> 59 == s.mark { at = at + 1 & (1u64 << DUELS) - 1 }
+    s.held[at] = s.mark << 59 | (if won { WON } else { 0 }) | position
+}
+
+/// The state after a move.
+@inline @overflow(wrap)
+fn World.moved_on(w: World, s: u64, d: u64) -> u64 {
+    let vx = (s >> 5 & 31).to_i32() + DX[d]
+    let vy = (s & 31).to_i32() + DY[d]
+    let cell = w.m.cells[s >> 10].to_i32() + (vx - 16) * w.c.h + vy - 16
+    w.m.place_of[cell.to_u64()].to_u64() << 10 | (vx << 5 | vy).to_u64()
+}
+
+/// The rival's moves: those over the line, and the legal ones.
+@overflow(wrap)
+fn Duels.rival_moves(mut s: Duels, w: World, state: u64) -> (u32, u32) {
+    let place = (state >> 10).to_u32()
+    let vx = (state >> 5 & 31).to_i32() - 16
+    let vy = (state & 31).to_i32() - 16
+    let x = w.m.xs[place.to_u64()]
+    let y = w.m.ys[place.to_u64()]
+    if vx.abs() < CAP && vy.abs() < CAP && w.inland(x + vx, y + vy) { return (if w.plain(place) { 0 } else { window(w.ends, place, vx, vy) }, window(w.open, place, vx, vy)) }
+    let at = state * 0x9E37_79B9_7F4A_7C15 >> 64 - FAST_STATES
+    if s.fast[at].key != state + 1 {
+        let q = Fast { key: state + 1, over: 0, legal: 0 }
+        for d in 0..9u64 {
+            if w.over(x, y, vx + DX[d], vy + DY[d]) { q.over |= 1u32 << d.to_u32() }
+            if !w.legal(x, y, vx + DX[d], vy + DY[d]) { continue }
+            if w.on_board(x + vx + DX[d], y + vy + DY[d]) { q.legal |= 1u32 << d.to_u32() } else { s.lost = true }
+        }
+        s.fast[at] = q
+    }
+    (s.fast[at].over, s.fast[at].legal)
+}
+
+/// The rival to move: does every legal reply lose? The car's own state is live here, so a rival without a move has lost.
+@overflow(wrap)
+fn Duels.rival_loses(mut s: Duels, w: World, mine: u64, theirs: u64, depth: u64) -> bool {
+    if !s.visit() || depth == 0 { return false }
+    let position = 1u64 << 57 | depth << 52 | mine << 26 | theirs
+    let at = s.find(position)
+    if s.held[at] >> 59 == s.mark { return s.held[at] & WON != 0 }
+    let (over, legal) = s.rival_moves(w, theirs)
+    // A finish refutes, but the moves before it are looked at first, for each of them counts.
+    let left = over | legal
+    let win = true
+    while left != 0 && win {
+        let d = left.trailing_zeros()
+        left &= left - 1
+        if over >> d & 1 == 1 { win = false } else {
+            let next = w.moved_on(theirs, d.to_u64())
+            if next >> 10 == mine >> 10 { continue }
+            if next & 31 == 0 || next >> 5 & 31 == 0 { s.lost = true }
+            win = s.car_wins(w, mine, next, depth - 1)
+        }
+    }
+    s.keep(at, position, win)
+    win
+}
+
+/// The car to move: does some live or finishing move keep the win?
+@overflow(wrap)
+fn Duels.car_wins(mut s: Duels, w: World, mine: u64, theirs: u64, depth: u64) -> bool {
+    if !s.visit() || depth == 0 { return false }
+    let position = depth << 52 | mine << 26 | theirs
+    let at = s.find(position)
+    if s.held[at] >> 59 == s.mark { return s.held[at] & WON != 0 }
+    let place = (mine >> 10).to_u32()
+    let vx = (mine >> 5 & 31).to_i32() - 16
+    let vy = (mine & 31).to_i32() - 16
+    let over = if w.plain(place) { 0 } else { window(w.ends, place, vx, vy) }
+    let left = over | window(w.good, place, vx, vy)
+    let win = false
+    while left != 0 && !win {
+        let d = left.trailing_zeros()
+        left &= left - 1
+        if over >> d & 1 == 1 { win = true } else {
+            let next = w.moved_on(mine, d.to_u64())
+            if next >> 10 != theirs >> 10 { win = s.rival_loses(w, next, theirs, depth - 1) }
+        }
+    }
+    s.keep(at, position, win)
+    win
+}

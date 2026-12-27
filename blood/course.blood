@@ -1,0 +1,738 @@
+/// A course and what the engine derives from its two borders: the walls, the closed corridor, the
+/// starting grid, the gates, and which moves are legal. The numbers are those of the Java engine
+/// (RaceGame, TrackGeometry), so every verdict must be the same.
+namespace race
+
+/// The fastest velocity on an axis.
+pub const FAST: i32 = 12
+/// The velocities of one row (one vx), a bit for each vy.
+pub const ROW: u32 = 0x1FF_FFFF
+/// What a course needs for laps: so many points on each border, and ends that lie this close together.
+const FEWEST_POINTS: u64 = 8
+const WIDEST_GAP: f64 = 8.0
+/// A point this near to an outline belongs to it: half of Java's 0.01f stroke, squared.
+const NEAR: f64 = 0.004999999888241291 * 0.004999999888241291
+/// A unit square that an outline comes near to: its points have to be asked one by one.
+const ASK: u8 = 3
+/// The walls near a cell are kept for tiles of so many columns and rows.
+const TILE: i32 = 8
+
+@derive(Copy)
+pub struct Point { pub x: f64, pub y: f64 }
+
+@derive(Copy)
+pub struct Line { pub a: Point, pub b: Point }
+
+/// A piece of border between two grid points.
+@derive(Copy)
+pub struct Wall { pub x1: i32, pub y1: i32, pub x2: i32, pub y2: i32 }
+
+pub struct Course {
+    /// Cells are (x, y) with 0 <= x < w and 0 <= y < h, numbered x * h + y.
+    pub w: i32
+    pub h: i32
+    pub walls: Vec<Wall>
+    /// The corridor's closed outline, and those edges of it that are no walls.
+    pub outline: Vec<Line>
+    pub closers: Vec<Wall>
+    /// The starting grid's four edges, and the box around it and its tolerance: west, east, north, south.
+    pub grid: Vec<Line>
+    grid_box: [f64; 4]
+    /// The finish line and both checkpoints; empty where the course has no laps.
+    pub gates: Vec<Line>
+    /// What a move has to cross, in which direction, to finish or to score a lap.
+    pub line: Line
+    /// Between the last points of the two borders: where the steps home are counted from.
+    pub flag: Line
+    pub forward: Point
+    /// The outline's edges by the rows of cells they touch, from `first_row` on: the corner that closes a
+    /// loop may lie beyond the board.
+    pub rows: Vec<Vec<u32>>
+    pub first_row: i32
+    /// For every cell the unit square right and below of it: 0 or 2 where the whole square lies outside or inside the
+    /// corridor, ASK where the outline comes near.
+    squares: Vec<u8>
+    /// The corridor's verdict on the cells themselves: 2 inside, 1 on the outline, 0 outside.
+    pub ground: Vec<u8>
+    /// Is the grid point on the track or on the grid?
+    pub inside: Vec<bool>
+    /// Do the corridor and the grid lie on the board from end to end?
+    pub on_board: bool
+    /// The walls that a move within the cap can meet, for each tile of the board, and all of them.
+    close_walls: Vec<Vec<u32>>
+    tiles_down: i32
+    all_walls: Vec<u32>
+}
+
+fn value_of(text: str, key: str) -> str {
+    for line in text.lines() {
+        if line.starts_with(key) && line.byte(key.len()) == '=' { return line[key.len() + 1..].trim() }
+    }
+    ""
+}
+
+/// The text is not a course.
+pub struct Unreadable {}
+
+/// A course as a file or a drawing gives it: the size of the board and the two borders, both from the start to the finish.
+pub struct Plan {
+    pub cols: i32
+    pub rows: i32
+    pub left: Vec<(i32, i32)>
+    pub right: Vec<(i32, i32)>
+    /// The file says that the loop closes, however far apart its ends lie.
+    pub closable: bool
+    /// Drawn by hand: its checkpoints lie by the length of the left border, those of a file by the count of its points.
+    pub drawn: bool
+}
+
+fn number(text: str) -> i32 fails { Unreadable } {
+    let n: Option<i64> = try std.num.parse_i64(text.trim())
+    let .Some(value) = n else { fail Unreadable {} }
+    value.to_i32()
+}
+
+fn border(text: str) -> Vec<(i32, i32)> fails { Unreadable } {
+    let points: Vec<(i32, i32)> = []
+    for pair in text.split(";") {
+        let xy = pair.trim().split(",")
+        if xy.len() == 2 { points.push((number(xy[0])?, number(xy[1])?)) }
+    }
+    points
+}
+
+fn point(x: i32, y: i32) -> Point { Point { x: x.to_f64(), y: y.to_f64() } }
+
+fn hypot(x: f64, y: f64) -> f64 { (x * x + y * y).sqrt() }
+
+/// Java's Math.round.
+fn round(x: f64) -> i32 {
+    let below = x.floor()
+    if x - below >= 0.5 { below.to_i32() + 1 } else { below.to_i32() }
+}
+
+pub fn Plan.read(text: str) -> Plan fails { Unreadable } {
+    let left = border(value_of(text, "trackLeft"))?
+    let right = border(value_of(text, "trackRight"))?
+    if left.len() < 2 || right.len() < 2 { fail Unreadable {} }
+    Plan {
+        cols: number(value_of(text, "gameX"))?, rows: number(value_of(text, "gameY"))?, left: left, right: right,
+        closable: value_of(text, "lapClosable").eq("true"), drawn: value_of(text, "lastTrackDrawn").eq("true")
+    }
+}
+
+pub fn Course.read(text: str) -> Course fails { Unreadable } { Course.of(Plan.read(text)?) }
+
+/// The course of a plan whose borders have two points each at least and share neither their first point nor their last.
+pub fn Course.of(p: Plan) -> Course {
+    let left = p.left
+    let right = p.right
+    let w = p.cols + 1
+    let h = p.rows + 1
+    let c = Course {
+        w: w, h: h, walls: [], outline: [], closers: [], grid: grid_of(left[0], right[0]), grid_box: [0.0; 4], gates: [],
+        line: Line { a: point(0, 0), b: point(0, 0) }, forward: point(0, 0),
+        flag: Line { a: point(left[left.len() - 1].0, left[left.len() - 1].1), b: point(right[right.len() - 1].0, right[right.len() - 1].1) }, rows: [], first_row: 0,
+        squares: [], ground: [], inside: [], on_board: true, close_walls: [], tiles_down: (h - 1) / TILE + 1, all_walls: []
+    }
+    for side in [left.clone(), right.clone()] {
+        for i in 1..side.len() { c.walls.push(Wall { x1: side[i - 1].0, y1: side[i - 1].1, x2: side[i].0, y2: side[i].1 }) }
+    }
+    if laps_fit(p) {
+        add_ring(mut c, closed(left), left.len())
+        add_ring(mut c, closed(right), right.len())
+        c.gates = [gate(p, 0), gate(p, 1), gate(p, 2)]
+        let g = c.gates[0]
+        let long = hypot(g.b.x - g.a.x, g.b.y - g.a.y)
+        let cut = if long == 0.0 { 0.0 } else { std.num.min(0.3 / long, 0.45) }
+        c.line = Line {
+            a: Point { x: g.a.x + (g.b.x - g.a.x) * cut, y: g.a.y + (g.b.y - g.a.y) * cut },
+            b: Point { x: g.b.x - (g.b.x - g.a.x) * cut, y: g.b.y - (g.b.y - g.a.y) * cut }
+        }
+        c.forward = heading(left[0], left[1], right[0], right[1])
+    } else {
+        // One ring: up the left border and back down the right one.
+        let ring = left.clone()
+        for i in 0..right.len() { ring.push(right[right.len() - 1 - i]) }
+        let n = left.len()
+        for i in 0..ring.len() {
+            let j = if i + 1 == ring.len() { 0 } else { i + 1 }
+            add_edge(mut c, ring[i], ring[j], i + 1 == n || j == 0)
+        }
+        let l = left[n - 1]
+        let r = right[right.len() - 1]
+        c.line = Line { a: point(l.0, l.1), b: point(r.0, r.1) }
+        c.forward = heading(left[n - 2], l, right[right.len() - 2], r)
+        if c.forward.x == 0.0 && c.forward.y == 0.0 {
+            let across = hypot((r.1 - l.1).to_f64(), (r.0 - l.0).to_f64())
+            if across != 0.0 { c.forward = Point { x: (l.1 - r.1).to_f64() / across, y: (r.0 - l.0).to_f64() / across } }
+        }
+    }
+    c.grid_box = box_of(c.grid)
+    for b in [c.grid_box, box_of(c.outline)] { if b[0] < -0.02 || b[1] > (w - 1).to_f64() + 0.02 || b[2] < -0.02 || b[3] > (h - 1).to_f64() + 0.02 { c.on_board = false } }
+    index_rows(mut c)
+    index_walls(mut c)
+    judge_squares(mut c)
+    judge_cells(mut c)
+    c
+}
+
+/// The mean direction of one step on each border.
+fn heading(l1: (i32, i32), l2: (i32, i32), r1: (i32, i32), r2: (i32, i32)) -> Point {
+    let x = (l2.0 - l1.0 + r2.0 - r1.0).to_f64()
+    let y = (l2.1 - l1.1 + r2.1 - r1.1).to_f64()
+    let long = hypot(x, y)
+    if long == 0.0 { point(0, 0) } else { Point { x: x / long, y: y / long } }
+}
+
+fn laps_fit(p: Plan) -> bool {
+    if p.left.len() < FEWEST_POINTS || p.right.len() < FEWEST_POINTS { return false }
+    p.closable || gap(p.left) <= WIDEST_GAP && gap(p.right) <= WIDEST_GAP
+}
+
+fn gap(side: Vec<(i32, i32)>) -> f64 {
+    let last = side[side.len() - 1]
+    hypot((last.0 - side[0].0).to_f64(), (last.1 - side[0].1).to_f64())
+}
+
+/// What closes a border along its own curve: the last and the first piece are extended until they meet;
+/// where they do not, a straight piece closes it.
+fn closing_walls(side: Vec<(i32, i32)>) -> Vec<Line> {
+    let n = side.len()
+    let last = side[n - 1]
+    let first = side[0]
+    if last.0 == first.0 && last.1 == first.1 { return [] }
+    let d1x = (last.0 - side[n - 2].0).to_f64()
+    let d1y = (last.1 - side[n - 2].1).to_f64()
+    let d2x = (first.0 - side[1].0).to_f64()
+    let d2y = (first.1 - side[1].1).to_f64()
+    let det = d2x * d1y - d1x * d2y
+    let from = point(last.0, last.1)
+    let to = point(first.0, first.1)
+    if det > 0.000000001 || det < -0.000000001 {
+        let fx = to.x - from.x
+        let fy = to.y - from.y
+        let t = (d2x * fy - d2y * fx) / det
+        let s = (d1x * fy - d1y * fx) / det
+        let reach = 3.0 * gap(side) + 4.0
+        if t > 0.0 && s > 0.0 && t * hypot(d1x, d1y) < reach && s * hypot(d2x, d2y) < reach {
+            let corner = Point { x: from.x + t * d1x, y: from.y + t * d1y }
+            return [Line { a: from, b: corner }, Line { a: corner, b: to }]
+        }
+    }
+    [Line { a: from, b: to }]
+}
+
+/// The closed border, over grid points.
+fn closed(side: Vec<(i32, i32)>) -> Vec<(i32, i32)> {
+    let ring = side.clone()
+    let first = side[0]
+    for p in closing_walls(side) {
+        for q in [(round((p.a.x + p.b.x) / 2.0), round((p.a.y + p.b.y) / 2.0)), (round(p.b.x), round(p.b.y))] {
+            let end = ring[ring.len() - 1]
+            if (q.0 != end.0 || q.1 != end.1) && (q.0 != first.0 || q.1 != first.1) { ring.push(q) }
+        }
+    }
+    ring
+}
+
+fn add_ring(mut c: Course, ring: Vec<(i32, i32)>, border: u64) {
+    for i in 0..ring.len() {
+        let j = if i + 1 == ring.len() { 0 } else { i + 1 }
+        add_edge(mut c, ring[i], ring[j], i + 1 >= border)
+    }
+}
+
+fn add_edge(mut c: Course, p: (i32, i32), q: (i32, i32), closes: bool) {
+    if p.0 == q.0 && p.1 == q.1 { return }
+    c.outline.push(Line { a: point(p.0, p.1), b: point(q.0, q.1) })
+    if closes { c.closers.push(Wall { x1: p.0, y1: p.1, x2: q.0, y2: q.1 }) }
+}
+
+/// Gate k starts k thirds along the left border and ends at the nearest point of the right one. In a file the thirds are
+/// counted in points; a drawing's checkpoints lie by length, for its points may be few and far between.
+fn gate(p: Plan, k: u64) -> Line {
+    let share = match k { 0 => 0.0, 1 => 1.0 / 3.0, _ => 2.0 / 3.0 }
+    if p.drawn && k > 0 {
+        let from = along(p.left, share)
+        return Line { a: from, b: nearest_on(p.right, from) }
+    }
+    let l = p.left[round(share * (p.left.len() - 1).to_f64()).to_u64()]
+    let best = p.right[0]
+    let least = std.i64.MAX
+    for r in p.right {
+        let dx = (r.0 - l.0).to_i64()
+        let dy = (r.1 - l.1).to_i64()
+        if dx * dx + dy * dy < least {
+            least = dx * dx + dy * dy
+            best = r
+        }
+    }
+    Line { a: point(l.0, l.1), b: point(best.0, best.1) }
+}
+
+/// The point at this share of a border's length (TrackGeometry.pointAlong).
+fn along(side: Vec<(i32, i32)>, share: f64) -> Point {
+    let whole: f64 = 0.0
+    for i in 1..side.len() { whole += piece(side, i) }
+    let rest = share * whole
+    for i in 1..side.len() {
+        let long = piece(side, i)
+        if long > 0.0 && rest <= long {
+            let t = rest / long
+            let a = point(side[i - 1].0, side[i - 1].1)
+            return Point { x: a.x + t * (side[i].0.to_f64() - a.x), y: a.y + t * (side[i].1.to_f64() - a.y) }
+        }
+        rest -= long
+    }
+    point(side[side.len() - 1].0, side[side.len() - 1].1)
+}
+
+/// The length of the piece of a border that ends at its point i.
+fn piece(side: Vec<(i32, i32)>, i: u64) -> f64 { hypot((side[i].0 - side[i - 1].0).to_f64(), (side[i].1 - side[i - 1].1).to_f64()) }
+
+/// The point of a border nearest to this one, between its points too (TrackGeometry.nearestOn).
+fn nearest_on(side: Vec<(i32, i32)>, at: Point) -> Point {
+    let best = point(side[0].0, side[0].1)
+    let least = (at.x - best.x) * (at.x - best.x) + (at.y - best.y) * (at.y - best.y)
+    for i in 1..side.len() {
+        let a = point(side[i - 1].0, side[i - 1].1)
+        let dx = side[i].0.to_f64() - a.x
+        let dy = side[i].1.to_f64() - a.y
+        let square = dx * dx + dy * dy
+        let t = if square == 0.0 { 0.0 } else { std.num.clamp(((at.x - a.x) * dx + (at.y - a.y) * dy) / square, 0.0, 1.0) }
+        let on = Point { x: a.x + t * dx, y: a.y + t * dy }
+        let far = (at.x - on.x) * (at.x - on.x) + (at.y - on.y) * (at.y - on.y)
+        if far < least {
+            least = far
+            best = on
+        }
+    }
+    best
+}
+
+/// The grid is a strip two cells deep behind the first points of the borders, in Java's floats.
+fn grid_of(l: (i32, i32), r: (i32, i32)) -> Vec<Line> {
+    let dx = r.0 - l.0
+    let dy = r.1 - l.1
+    let long = (dx * dx + dy * dy).to_f64().sqrt().to_f32()
+    let ox = (l.1 - r.1).to_f32() * 2.0f32 / long
+    let oy = (r.0 - l.0).to_f32() * 2.0f32 / long
+    let a = point(l.0, l.1)
+    let b = point(r.0, r.1)
+    let d = Point { x: (r.0.to_f32() + ox).to_f64(), y: (r.1.to_f32() + oy).to_f64() }
+    let e = Point { x: (l.0.to_f32() + ox).to_f64(), y: (l.1.to_f32() + oy).to_f64() }
+    [Line { a: a, b: b }, Line { a: b, b: d }, Line { a: d, b: e }, Line { a: e, b: a }]
+}
+
+/// The box around these edges and a hundredth more on each side: west, east, north, south.
+fn box_of(edges: Vec<Line>) -> [f64; 4] {
+    let b: [f64; 4] = [std.f64.INFINITY, std.f64.NEG_INFINITY, std.f64.INFINITY, std.f64.NEG_INFINITY]
+    for e in edges { for p in [e.a, e.b] {
+        b[0] = std.num.min(b[0], p.x - 0.01)
+        b[1] = std.num.max(b[1], p.x + 0.01)
+        b[2] = std.num.min(b[2], p.y - 0.01)
+        b[3] = std.num.max(b[3], p.y + 0.01)
+    } }
+    b
+}
+
+fn index_rows(mut c: Course) {
+    let top: f64 = std.f64.INFINITY
+    let bottom: f64 = std.f64.NEG_INFINITY
+    for e in c.outline {
+        top = std.num.min(top, std.num.min(e.a.y, e.b.y))
+        bottom = std.num.max(bottom, std.num.max(e.a.y, e.b.y))
+    }
+    c.first_row = (top - 0.01).floor().to_i32()
+    for _ in c.first_row..=(bottom + 0.01).floor().to_i32() { c.rows.push([]) }
+    for i in 0..c.outline.len() {
+        let e = c.outline[i]
+        let low = (std.num.min(e.a.y, e.b.y) - 0.01).floor().to_i32()
+        let high = (std.num.max(e.a.y, e.b.y) + 0.01).floor().to_i32()
+        for row in low..=high { c.rows[(row - c.first_row).to_u64()].push(i.to_u32()) }
+    }
+}
+
+/// Lists for every tile of the board the walls that lie within a move of its cells.
+fn index_walls(mut c: Course) {
+    for _ in 0..((c.w - 1) / TILE + 1) * c.tiles_down { c.close_walls.push([]) }
+    for i in 0..c.walls.len() {
+        let e = c.walls[i]
+        for tx in std.num.max(0i32, std.num.min(e.x1, e.x2) - FAST) / TILE..=std.num.min(c.w - 1, std.num.max(e.x1, e.x2) + FAST) / TILE {
+            for ty in std.num.max(0i32, std.num.min(e.y1, e.y2) - FAST) / TILE..=std.num.min(c.h - 1, std.num.max(e.y1, e.y2) + FAST) / TILE {
+                c.close_walls[(tx * c.tiles_down + ty).to_u64()].push(i.to_u32())
+            }
+        }
+        c.all_walls.push(i.to_u32())
+    }
+}
+
+/// The walls that a move from this cell can meet.
+fn Course.walls_near(c: Course, x: i32, y: i32, dx: i32, dy: i32) -> [u32] {
+    if x < 0 || y < 0 || x >= c.w || y >= c.h || dx.abs() > FAST || dy.abs() > FAST { return c.all_walls }
+    c.close_walls[(x / TILE * c.tiles_down + y / TILE).to_u64()]
+}
+
+/// Finds the unit squares no part of the outline comes near to. Two such squares side by side have one verdict.
+fn judge_squares(mut c: Course) {
+    c.squares = Vec.filled((c.w * c.h).to_u64(), 0u8)
+    for e in c.outline {
+        let top = std.num.min(e.a.y, e.b.y) - 0.02
+        let bottom = std.num.max(e.a.y, e.b.y) + 0.02
+        for y in std.num.max(0i32, top.floor().to_i32())..=std.num.min(c.h - 1, bottom.floor().to_i32()) {
+            // The piece of the edge in this row of squares, and a little more.
+            let p = level(e, y.to_f64() - 0.02)
+            let q = level(e, y.to_f64() + 1.02)
+            let left = (std.num.min(p, q) - 0.02).floor().to_i32()
+            let right = (std.num.max(p, q) + 0.02).floor().to_i32()
+            for x in std.num.max(0i32, left)..=std.num.min(c.w - 1, right) { c.squares[(x * c.h + y).to_u64()] = ASK }
+        }
+    }
+    for x in 0..c.w {
+        let last = ASK
+        for y in 0..c.h {
+            let at = (x * c.h + y).to_u64()
+            if c.squares[at] == ASK { last = ASK } else {
+                if last == ASK { last = c.asked(x.to_f64() + 0.5, y.to_f64() + 0.5) }
+                c.squares[at] = last
+            }
+        }
+    }
+}
+
+/// Where the edge is at this height, or its nearer end; its far end if it is level.
+fn level(e: Line, y: f64) -> f64 {
+    if e.a.y == e.b.y { return if y < e.a.y { e.a.x } else { e.b.x } }
+    e.a.x + std.num.clamp((y - e.a.y) / (e.b.y - e.a.y), 0.0, 1.0) * (e.b.x - e.a.x)
+}
+
+fn judge_cells(mut c: Course) {
+    for x in 0..c.w { for y in 0..c.h {
+        let here = c.corridor(x.to_f64(), y.to_f64())
+        c.ground.push(here)
+        c.inside.push(here != 0 || c.on_the_grid(x.to_f64(), y.to_f64()))
+    } }
+}
+
+/// The square of the distance from a point to an edge.
+fn off(e: Line, x: f64, y: f64) -> f64 {
+    let dx = e.b.x - e.a.x
+    let dy = e.b.y - e.a.y
+    let t = std.num.clamp(((x - e.a.x) * dx + (y - e.a.y) * dy) / (dx * dx + dy * dy), 0.0, 1.0)
+    let px = e.a.x + t * dx - x
+    let py = e.a.y + t * dy - y
+    px * px + py * py
+}
+
+/// Does a ray from the point to the right pass this edge?
+fn passes(e: Line, x: f64, y: f64) -> bool {
+    e.a.y > y != e.b.y > y && x < e.a.x + (y - e.a.y) * (e.b.x - e.a.x) / (e.b.y - e.a.y)
+}
+
+/// 2 inside the corridor's outline, 1 on it, 0 outside.
+fn Course.corridor(c: Course, x: f64, y: f64) -> u8 {
+    if x >= 0.0 && y >= 0.0 {
+        // A corner belongs to four squares: any of them will do.
+        let i = x.to_i32()
+        let j = y.to_i32()
+        if i < c.w && j < c.h {
+            let at = (i * c.h + j).to_u64()
+            if c.squares[at] != ASK { return c.squares[at] }
+            if x == i.to_f64() && i > 0 && c.squares[at - c.h.to_u64()] != ASK { return c.squares[at - c.h.to_u64()] }
+            if y == j.to_f64() && j > 0 && c.squares[at - 1] != ASK { return c.squares[at - 1] }
+        }
+    }
+    c.asked(x, y)
+}
+
+/// The same from the outline's edges in the point's row.
+fn Course.asked(c: Course, x: f64, y: f64) -> u8 {
+    let row = y.floor().to_i32() - c.first_row
+    if row < 0 || row >= c.rows.len().to_i32() { return 0 }
+    let turns: i32 = 0
+    let on = false
+    for i in c.rows[row.to_u64()] {
+        let e = c.outline[i.to_u64()]
+        // Most edges lie clearly to the left or to the right.
+        if x > std.num.max(e.a.x, e.b.x) + 0.01 { continue }
+        let clear = x < std.num.min(e.a.x, e.b.x) - 0.01
+        if if clear { e.a.y > y != e.b.y > y } else { passes(e, x, y) } { turns += if e.a.y < e.b.y { 1 } else { -1 } }
+        if !clear && off(e, x, y) <= NEAR { on = true }
+    }
+    // The two rings of a lap course are filled even-odd, the one ring of a road wherever it winds round.
+    if on { 1 } else if (if c.gates.is_empty() { turns != 0 } else { turns % 2 != 0 }) { 2 } else { 0 }
+}
+
+/// Is the point on the track or on the starting grid?
+pub fn Course.contains(c: Course, x: f64, y: f64) -> bool { c.corridor(x, y) != 0 || c.on_the_grid(x, y) }
+
+/// Is the point on the starting grid or on its edge?
+fn Course.on_the_grid(c: Course, x: f64, y: f64) -> bool {
+    if x < c.grid_box[0] || x > c.grid_box[1] || y < c.grid_box[2] || y > c.grid_box[3] { return false }
+    let odd = false
+    for e in c.grid {
+        if passes(e, x, y) { odd = !odd }
+        if off(e, x, y) <= NEAR { return true }
+    }
+    odd
+}
+
+pub fn Course.is_inside(c: Course, x: i32, y: i32) -> bool {
+    x >= 0 && y >= 0 && x < c.w && y < c.h && c.inside[(x * c.h + y).to_u64()]
+}
+
+/// Java's probes along a move: about two for each cell of its length, its start not among them.
+pub fn Course.probes(c: Course, x: i32, y: i32, dx: i32, dy: i32) -> bool {
+    let n = std.num.max(2, (hypot(dx.to_f64(), dy.to_f64()) * 2.0).ceil().to_i32())
+    let sx = dx.to_f64() / n.to_f64()
+    let sy = dy.to_f64() / n.to_f64()
+    for j in 1..n {
+        if !c.contains(x.to_f64() + j.to_f64() * sx, y.to_f64() + j.to_f64() * sy) { return false }
+    }
+    c.is_inside(x + dx, y + dy)
+}
+
+/// The cells of a column that a move may land on, as bits: bit y + 12 of its words.
+struct Columns { words: u64, bits: Vec<u64> }
+
+@overflow(wrap)
+fn Columns.of(c: Course) -> Columns {
+    let words = (c.h.to_u64() + 24) / 64 + 2
+    let out = Columns { words: words, bits: Vec.filled(c.w.to_u64() * words, 0u64) }
+    for x in 0..c.w.to_u64() { for y in 0..c.h.to_u64() {
+        if c.inside[x * c.h.to_u64() + y] { out.bits[x * words + (y + 12) / 64] |= 1u64 << (y + 12) % 64 }
+    } }
+    out
+}
+
+/// The cells of column x from y - 12 to y + 12.
+@overflow(wrap)
+fn Columns.row(s: Columns, x: u64, y: u64) -> u32 {
+    let at = x * s.words + y / 64
+    let low = s.bits[at] >> y % 64
+    let high = if y % 64 == 0 { 0 } else { s.bits[at + 1] << 64 - y % 64 }
+    (low | high).to_u32() & ROW
+}
+
+/// The legal moves from a cell: bit vy + 12 of `rows[vx + 12]`.
+///
+/// Java probes every move and asks whether it crosses a wall. Here the walls are asked first. A move that is left and
+/// touches no other edge of the outline either meets the outline nowhere between its ends, so it lies inside the corridor
+/// from end to end or nowhere. The few other moves are probed as Java does.
+fn Course.moves_from(c: Course, land: Columns, x: i32, y: i32, mut rows: [u32; 25]) {
+    for i in 0..25u64 {
+        let nx = x + i.to_i32() - FAST
+        rows[i] = if nx >= 0 && nx < c.w { land.row(nx.to_u64(), y.to_u64()) } else { 0 }
+    }
+    let near = c.walls_near(x, y, 0, 0)
+    for k in near { shade(c.walls[k.to_u64()], x, y, false, mut rows) }
+    let sure: [u32; 25] = [0; 25]
+    let start = c.ground[(x * c.h + y).to_u64()]
+    if start != 0 {
+        for i in 0..25u64 { sure[i] = rows[i] }
+        for edge in c.closers { shade(edge, x, y, true, mut sure) }
+        if start == 1 { c.keep_inside(near, x, y, mut sure) }
+    }
+    for i in 0..25u64 {
+        let open = rows[i] & ~sure[i]
+        while open != 0 {
+            let bit = open.trailing_zeros()
+            open &= open - 1
+            if !c.probes(x, y, i.to_i32() - FAST, bit.to_i32() - FAST) { rows[i] &= ~(1u32 << bit) }
+        }
+    }
+}
+
+/// The moves from a cell on the outline that meet no part of it after their start: those that surely run inside the corridor
+/// stay. The walls at the cell part the moves into two sectors, and all of a sector's moves run on the same side, so one of
+/// them is asked, in its middle.
+@overflow(wrap)
+fn Course.keep_inside(c: Course, near: [u32], x: i32, y: i32, mut sure: [u32; 25]) {
+    let ray_x: [i32; 2] = [0; 2]
+    let ray_y: [i32; 2] = [0; 2]
+    let rays: u64 = 0
+    for k in near {
+        let e = c.walls[k.to_u64()]
+        let ax = e.x1 - x
+        let ay = e.y1 - y
+        let bx = e.x2 - x
+        let by = e.y2 - y
+        if ax * by != ay * bx || ax * bx + ay * by > 0 { continue }
+        for end in [(ax, ay), (bx, by)] {
+            if end.0 == 0 && end.1 == 0 { continue }
+            if rays < 2 {
+                ray_x[rays] = end.0
+                ray_y[rays] = end.1
+            }
+            rays += 1
+        }
+    }
+    let turn = ray_x[0] * ray_y[1] - ray_y[0] * ray_x[1]
+    // Two walls that leave the cell in one direction, or a crossing of walls: every move is asked for itself.
+    let sectors = rays == 0 || rays == 2 && (turn != 0 || ray_x[0] * ray_x[1] + ray_y[0] * ray_y[1] < 0)
+    let known: [u8; 2] = [ASK; 2]
+    for i in 0..25u64 {
+        let left = sure[i]
+        let dx = i.to_i32() - FAST
+        while left != 0 {
+            let bit = left.trailing_zeros()
+            left &= left - 1
+            let dy = bit.to_i32() - FAST
+            let after_first = ray_x[0] * dy - ray_y[0] * dx > 0
+            let before_second = dx * ray_y[1] - dy * ray_x[1] > 0
+            let one = if turn > 0 { after_first && before_second } else if turn < 0 { after_first || before_second } else { after_first }
+            let s: u64 = if rays == 2 && one { 1 } else { 0 }
+            let here = known[s]
+            if here == ASK {
+                here = c.corridor(x.to_f64() + dx.to_f64() / 2.0, y.to_f64() + dy.to_f64() / 2.0)
+                // On the outline within its tolerance: that says nothing about the others.
+                if sectors && here != 1 { known[s] = here }
+            }
+            if here != 2 { sure[i] &= ~(1u32 << bit) }
+        }
+    }
+}
+
+/// Takes out the moves from (x, y) that meet the wall strictly between their ends, or anywhere on them with `ends`. Seen from
+/// the cell the wall throws a shadow: what lies between the rays to its two ends and beyond it, for each dx one run of dy.
+@overflow(wrap)
+fn shade(wall: Wall, x: i32, y: i32, ends: bool, mut rows: [u32; 25]) {
+    let ax = wall.x1 - x
+    let ay = wall.y1 - y
+    let bx = wall.x2 - x
+    let by = wall.y2 - y
+    let left = std.num.min(ax, bx)
+    let right = std.num.max(ax, bx)
+    if left > FAST || right < -FAST || std.num.min(ay, by) > FAST || std.num.max(ay, by) < -FAST { return }
+    let along = ax * by - ay * bx
+    if along == 0 {
+        if ends && ax * bx + ay * by <= 0 { rows = [0; 25] } else { shade_along(ax, ay, bx - ax, by - ay, ends, mut rows) }
+        return
+    }
+    if along < 0 {
+        // From the other end the shadow turns the other way.
+        std.mem.swap(mut ax, mut bx)
+        std.mem.swap(mut ay, mut by)
+        along = -along
+    }
+    let from = if left > 0 { left } else { -FAST }
+    let to = if right < 0 { right } else { FAST }
+    let beyond = if ends { along } else { along + 1 }
+    for dx in from..=to {
+        if rows[(dx + FAST).to_u64()] == 0 { continue }
+        let run = Run { low: -FAST, high: FAST }
+        run.cut(ax, ay * dx)
+        run.cut(-bx, -by * dx)
+        run.cut(ax - bx, beyond - (by - ay) * dx)
+        if run.low <= run.high { rows[(dx + FAST).to_u64()] &= ~((2u32 << (run.high - run.low).to_u32()) - 1 << (run.low + FAST).to_u32()) }
+    }
+}
+
+@derive(Copy)
+struct Run { low: i32, high: i32 }
+
+/// Keeps of the run the numbers v with k * v >= least.
+@overflow(wrap)
+fn Run.cut(mut r: Run, k: i32, least: i32) {
+    if k > 0 {
+        r.low = std.num.max(r.low, if least > 0 { (least + k - 1) / k } else { -(-least / k) })
+    } else if k < 0 {
+        r.high = std.num.min(r.high, if least > 0 { -((least - k - 1) / -k) } else { least / k })
+    } else if least > 0 { r.high = r.low - 1 }
+}
+
+/// The same for a cell on the wall's own line, the wall going from (ax, ay) by (ex, ey): only moves along it meet it, and
+/// without `ends` only over some length.
+@overflow(wrap)
+fn shade_along(ax: i32, ay: i32, ex: i32, ey: i32, ends: bool, mut rows: [u32; 25]) {
+    let a = ex.abs()
+    let b = ey.abs()
+    while b != 0 {
+        let rest = a % b
+        a = b
+        b = rest
+    }
+    if a == 0 { return }
+    // In steps between the grid points of the line: where the wall begins, and that it is `a` steps long.
+    let ux = ex / a
+    let uy = ey / a
+    let start = if ux != 0 { ax / ux } else { ay / uy }
+    for k in -FAST..=FAST {
+        if k == 0 || (k * ux).abs() > FAST || (k * uy).abs() > FAST { continue }
+        let from = std.num.max(std.num.min(0i32, k), start)
+        let to = std.num.min(std.num.max(0i32, k), start + a)
+        if from < to || ends && from == to { rows[(k * ux + FAST).to_u64()] &= ~(1u32 << (k * uy + FAST).to_u32()) }
+    }
+}
+
+/// java.awt.geom.Line2D.relativeCCW.
+fn turn(a: Point, b: Point, p: Point) -> i32 {
+    let x2 = b.x - a.x
+    let y2 = b.y - a.y
+    let px = p.x - a.x
+    let py = p.y - a.y
+    let ccw = px * y2 - py * x2
+    if ccw == 0.0 {
+        ccw = px * x2 + py * y2
+        if ccw > 0.0 {
+            px -= x2
+            py -= y2
+            ccw = px * x2 + py * y2
+            if ccw < 0.0 { ccw = 0.0 }
+        }
+    }
+    if ccw < 0.0 { -1 } else if ccw > 0.0 { 1 } else { 0 }
+}
+
+/// java.awt.geom.Line2D.linesIntersect.
+pub fn meet(l: Line, p: Point, q: Point) -> bool {
+    turn(l.a, l.b, p) * turn(l.a, l.b, q) <= 0 && turn(p, q, l.a) * turn(p, q, l.b) <= 0
+}
+
+/// Does the move cross the finish line forward, legally up to the line?
+pub fn Course.finishes(c: Course, x: i32, y: i32, dx: i32, dy: i32) -> bool {
+    if dx.to_f64() * c.forward.x + dy.to_f64() * c.forward.y <= 0.0 { return false }
+    let from = point(x, y)
+    let to = point(x + dx, y + dy)
+    if !meet(c.line, from, to) { return false }
+    let rx = c.line.b.x - c.line.a.x
+    let ry = c.line.b.y - c.line.a.y
+    let sx = dx.to_f64()
+    let sy = dy.to_f64()
+    let size = rx * sy - ry * sx
+    let until = 1.0
+    if size != 0.0 {
+        let at = ((from.x - c.line.a.x) * ry - (from.y - c.line.a.y) * rx) / size
+        if at >= 0.0 && at <= 1.0 { until = at }
+    }
+    if until >= 1.0 { return c.allows(x, y, x + dx, y + dy) }
+    for k in c.walls_near(x, y, dx, dy) { if hit_before(c.walls[k.to_u64()], from, sx, sy, until) { return false } }
+    if !c.contains(from.x, from.y) { return false }
+    let n = std.num.max(2, (exact_hypot(from.x + until * sx - from.x, from.y + until * sy - from.y) * 2.0).ceil().to_i32())
+    for j in 1..n {
+        let part = j.to_f64() / n.to_f64()
+        if !c.contains(from.x + part * until * sx, from.y + part * until * sy) { return false }
+    }
+    true
+}
+
+/// TrackGeometry.hitBefore: does the move meet the wall after its start and before `until`?
+fn hit_before(wall: Wall, from: Point, dx: f64, dy: f64, until: f64) -> bool {
+    let long = dx * dx + dy * dy
+    if long == 0.0 || until <= 0.0 { return false }
+    let bx = (wall.x2 - wall.x1).to_f64()
+    let by = (wall.y2 - wall.y1).to_f64()
+    let qx = wall.x1.to_f64() - from.x
+    let qy = wall.y1.to_f64() - from.y
+    let size = dx * by - dy * bx
+    if size != 0.0 {
+        let t = (qx * by - qy * bx) / size
+        let u = (qx * dy - qy * dx) / size
+        return t > 0.0 && t < until && u >= 0.0 && u <= 1.0
+    }
+    if qx * dy - qy * dx != 0.0 { return false }
+    let a = (qx * dx + qy * dy) / long
+    let b = ((wall.x2.to_f64() - from.x) * dx + (wall.y2.to_f64() - from.y) * dy) / long
+    std.num.max(0.0f64, std.num.min(a, b)) < std.num.min(until, std.num.max(a, b))
+}

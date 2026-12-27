@@ -2,7 +2,7 @@
   "id": "/TheoreticalRacing/",
   "name": "Theoretical Racing",
   "short_name": "Racing",
-  "description": "The original vector racing game, tracks and Java opponents.",
+  "description": "The original vector racing game, its tracks and its AI opponents.",
   "lang": "en",
   "start_url": "./",
   "scope": "./",

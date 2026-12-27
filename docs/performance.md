@@ -29,7 +29,8 @@ courses, and the maps of five courses against hashes from the engine before.
 All maps of all 84 courses take 20 s on the bench box, one after another in one
 JVM, and their exact race maps at three laps another 20 s; the old engine needed
 335 s cold for the maps of 80 of them. That is no more than loading them from a
-file took, so no file is kept, neither on the desktop nor in the browser.
+file took, so no file is kept. (The web page has an engine of its own, `blood/`,
+with the same maps.)
 
 ## Checkpoint map construction
 
@@ -55,7 +56,7 @@ in a grow-only array until the search ends. FIFO order is unchanged.
 The historical 1.5-GiB retained-distance eligibility is preserved, and measured
 as before round 359, as if the map held every board cell: the Nordschleife has none
 at three laps, though it would take 77 MB now. The heap is asked for what the map
-really takes, so below 2 GB (the browser has 1) more courses get one than before,
+really takes, so below 2 GB more courses get one than before,
 and race there as they do on the desktop. Construction
 also gets a separate bounded FIFO allowance, while a deterministic reserve based
 on the configured maximum heap protects the rest of the game. GC timing is never
@@ -85,9 +86,8 @@ Subsequent action replies carry a revisioned delta:
 * Undo or any non-prefix history change sends a replacement history;
 * a base-revision mismatch fails closed so the caller can request a full state.
 
-`Engine` reconstructs a complete immutable state for the existing UI, so this is
-only a Java-to-JavaScript transport optimization. It does not move game logic
-into JavaScript.
+`Engine` (`web/engine.js`) puts a complete immutable state together for the page,
+so this is only about transport. It does not move game logic into JavaScript.
 
 ## Bounded measurements
 
@@ -97,8 +97,8 @@ runtime from 11.44 s to 3.99 s on Circle and from 14.80 s to 10.31 s on Lobe2.
 The complete logs were byte-identical in all four paired races. These are local
 native measurements, not mobile-browser timing claims.
 
-For a 978-move three-lap Circle browser-adapter race, serialized action replies
-fell from 11,639,574 bytes to 464,089 bytes (96.0% less), while the Java game log
+For a 978-move three-lap Circle race on the page, serialized action replies
+fell from 11,639,574 bytes to 464,089 bytes (96.0% less), while the game log
 remained byte-identical. This measures transport payload, not wall-clock speed.
 
 The earlier queue profile on the same Circle geometry processed about 3.53M

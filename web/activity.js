@@ -1,22 +1,21 @@
-/** Stable activity slot with separate dependency-stage and current-work progress. */
 /** Live regions re-announce on every write, even of the same words: write only
  *  a change (review, 2026-09-29). */
 export function setText(element, text) {
   if (element.textContent !== text) element.textContent = text;
 }
-const PREPARATION_STAGES = [
-  ['Runtime', 'Load and start Java in the background worker'],
-  ['Geometry', 'Validate the corridor, start zone and finish/checkpoint geometry'],
-  ['Distances', 'One distance map for the whole field'],
-  ['Road moves', 'List every legal move from every road cell'],
-  ['Finish routes', 'Exact finish reachability over positions and velocities'],
-  ['Driving maps', 'Safe successors, manoeuvring and braking maps'],
-  ['Lap routes', 'Checkpoint routes, repeated until their cycle converges'],
-  ['Lap safety', 'Checkpoint safety, repeated until its cycle converges'],
-  ['Lap driving', 'Driving maps for the different coherent multi-lap state set'],
-  ['Exact race map', 'Shared exact full-race solo potential the AIs race on; computed AI placement waits for it'],
-  ['Starting alternatives', 'Analyse every starting cell and first move once; each AI then filters current occupancy in player order'],
+// What the engine works out before a race, in the order of its reports (blood/field.blood). For people alone the first three will
+// do; only a course with laps has the fifth.
+const STAGES = [
+  ['Engine', 'Load the race engine'],
+  ['Course', 'Check the borders, the starting grid, the finish and the checkpoints'],
+  ['Ways round', 'Every legal move from every cell of the road, and how far it is from there to the finish'],
+  ['Road ahead', 'Where an AI car can still brake and keeps a way out'],
+  ['Whole race', 'The fewest moves to the end of the race from everywhere: what the AI cars race by'],
+  ['Starting cells', 'What every starting cell and every first move from it is worth'],
 ];
+/** Most courses are ready before anyone could read a list of stages: only longer work shows one. */
+const LIST_AFTER_MS = 400;
+/** The slot that says what the engine is doing. It keeps its place and its size during the whole race. */
 export class Activity {
   constructor(root) {
     this.root = root;
@@ -31,20 +30,19 @@ export class Activity {
     this.stageBar = root.querySelector('[data-preparation-progress]');
     this.stageSummary = root.querySelector('[data-preparation-summary]');
     this.stageList = root.querySelector('[data-preparation-stages]');
-    this.key = ''; this.stage = 0; this.stages = 6;
+    this.key = ''; this.stage = 0; this.stages = STAGES.length; this.reveal = 0;
   }
-  setPreparation(visible, progress = null, ready = false) {
-    this.preparation.hidden = !visible;
-    if (!visible) return;
-    if ([6, 7, 9, 10, 11].includes(progress?.stages)) this.stages = progress.stages;
-    if (Number.isInteger(progress?.stage)) this.stage = Math.max(this.stage, Math.min(this.stages, progress.stage));
-    if (ready || progress?.complete) this.stage = this.stages;
+  /** `progress`: the engine's last report on the maps. Once shown, the list stays until the race begins. */
+  setPreparation(visible, progress = null) {
+    if (!visible || !progress) { clearTimeout(this.reveal); this.reveal = 0; this.preparation.hidden = true; return; }
+    if (progress.stages <= STAGES.length) this.stages = progress.stages;
+    if (Number.isInteger(progress.stage)) this.stage = Math.max(this.stage, Math.min(this.stages, progress.stage));
+    if (progress.complete) this.stage = this.stages;
+    const ready = this.stage === this.stages, plan = this.stages === STAGES.length - 1 ? STAGES.filter((_, i) => i !== 4) : STAGES.slice(0, this.stages);
     this.stageBar.max = this.stages;
     this.stageBar.value = this.stage;
-    this.stageBar.setAttribute('aria-label', `Preparation: ${this.stage} of ${this.stages} stages satisfied; not a time estimate`);
-    setText(this.stageSummary, this.stage === this.stages ? 'All preparation stages ready' : `${this.stage} / ${this.stages} stages complete`);
-    const plan = this.stages === 7 ? [...PREPARATION_STAGES.slice(0, 6), PREPARATION_STAGES[10]]
-      : PREPARATION_STAGES.slice(0, this.stages);
+    this.stageBar.setAttribute('aria-label', `Preparation: ${this.stage} of ${this.stages} stages done; not a time estimate`);
+    setText(this.stageSummary, ready ? 'All preparation stages ready' : `${this.stage} / ${this.stages} stages complete`);
     if (this.stageList.children.length !== this.stages) {
       this.stageList.replaceChildren(...plan.map(([name, description]) => {
         const item = document.createElement('li'); item.textContent = name; item.title = description; return item;
@@ -55,8 +53,10 @@ export class Activity {
       item.dataset.state = status;
       item.setAttribute('aria-label', `${plan[i][0]}: ${status}`);
     }
+    if (ready) clearTimeout(this.reveal);
+    else if (!this.reveal) this.reveal = setTimeout(() => { this.preparation.hidden = false; }, LIST_AFTER_MS);
   }
-  show(key, label, progress = null) {
+  show(key, label, detail) {
     if (this.key !== key || !this.active) {
       this.key = key;
       this.started = performance.now();
@@ -68,20 +68,11 @@ export class Activity {
     this.root.dataset.active = 'true';
     setText(this.label, label);
     this.label.title = label;
-    const phase = (progress?.phase || 'Working in the background; the track view stays responsive.') +
-      (Number.isInteger(progress?.pass) ? ` · pass ${progress.pass}` : '');
-    const done = Number(progress?.done), total = Number(progress?.total);
-    const measured = Number.isFinite(done) && Number.isFinite(total) && total > 0 && done >= 0;
-    if (measured) {
-      const value = Math.min(1, done / total);
-      this.bar.value = value;
-      this.detail.textContent = `${phase} · ${Math.floor(value * 100)}% of this ${progress.unit === 'resources' ? 'download' : 'scan'}`;
-    } else {
-      this.bar.removeAttribute('value');
-      this.detail.textContent = phase + (done > 0 ? ` · ${Math.floor(done).toLocaleString()} ${progress?.unit || 'states explored'}` : '');
-    }
-    this.detail.title = this.detail.textContent;
-    this.bar.setAttribute('aria-label', phase);
+    // How much work is left is not known: the bar says only that something is going on.
+    this.bar.removeAttribute('value');
+    this.bar.setAttribute('aria-label', detail);
+    setText(this.detail, detail);
+    this.detail.title = detail;
     this.clock();
   }
   /** Keep the slot and controls mounted between operations: no display toggling. */
@@ -89,7 +80,7 @@ export class Activity {
     this.active = false; this.key = ''; clearInterval(this.timer);
     this.root.hidden = false; this.root.dataset.active = 'false';
     setText(this.label, label); this.label.title = label;
-    this.detail.textContent = detail; this.detail.title = detail;
+    setText(this.detail, detail); this.detail.title = detail;
     this.elapsed.textContent = ''; this.elapsed.removeAttribute('title');
     this.bar.value = 1; this.bar.setAttribute('aria-label', 'No calculation pending');
     this.slow.hidden = true;
@@ -104,13 +95,14 @@ export class Activity {
   }
   clock() {
     const seconds = Math.floor((performance.now() - this.started) / 1000);
-    this.elapsed.textContent = seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+    setText(this.elapsed, seconds < 1 ? '' : seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`);
     this.elapsed.title = `${seconds} seconds elapsed`;
     this.slow.hidden = seconds < 15 || this.stalled;
   }
   hide() {
     this.active = false; this.setStalled(false);
-    this.key = ''; this.stage = 0; this.stages = 6;
+    this.key = ''; this.stage = 0; this.stages = STAGES.length;
+    this.setPreparation(false);
     clearInterval(this.timer);
     this.root.hidden = true;
   }

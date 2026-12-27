@@ -1,0 +1,498 @@
+/// A race as a page plays it (RaceGame's public methods in Java): a course is given or drawn, the cars take their places on the
+/// grid, persons and AI cars move in turn, persons take moves back. One call changes the state, and what it has to say stands
+/// in `status` and `messages`.
+namespace race.session
+
+pub enum Phase { Start, Drawing, Placing, Racing, Finished }
+
+pub struct Driver {
+    pub name: str
+    pub kind: str
+    pub color: str
+    /// Not an AI car: it chooses its moves itself.
+    pub person: bool
+    /// How its race ended: CRASH, FINISH, TIMEOUT, or nothing for the one that is left over.
+    pub outcome: str
+    /// Every cell it has stood on, and from which one on its way is drawn.
+    pub history: Vec<(i32, i32)>
+    pub trace: Trace
+}
+
+/// The way of a car is drawn from the gate before the last one it passed.
+@derive(Copy)
+pub struct Trace { pub start: u64, marks: [u64; 3] }
+
+/// What a move changes, as it was before: the car that moves, with its trace and the length of its history, and the counts.
+@derive(Copy)
+struct Moment { mover: u64, car: race.Car, trace: Trace, points: u64, home: u64, out: u64, turns: i32, log: u64, on_grid: bool }
+
+pub struct Session {
+    pub phase: Phase
+    pub plan: race.Plan
+    /// While drawing: the border at work, 0 the left and 1 the right one.
+    pub side: u64
+    /// The finished course; none before.
+    pub field: Vec<Field>
+    pub laps: u64
+    pub drivers: Vec<Driver>
+    /// The cars. While they take their places, those that have one.
+    pub race: race.Race
+    /// Moves made, by all cars together.
+    pub turns: i32
+    pub log: std.bytes.Bytes
+    pub status: str
+    /// Would OK and Undo do anything now?
+    pub ok: bool
+    pub undo: bool
+    /// What the last call has to say; whoever shows it takes it.
+    pub messages: Vec<str>
+    /// Why an AI car finds no start. A person that takes its placement back can help.
+    pub stuck: Option<str>
+    /// Is a car still on the starting grid?
+    pub on_grid: bool
+    /// The acceleration a person looks at, and the cells it leads to.
+    pub looked_at: Option<u64>
+    pub path: Vec<(i32, i32)>
+    computed: bool
+    seed: Option<i64>
+    past: Vec<Moment>
+    mind: race.ai.Ai
+}
+
+const COLORS: [str; 9] = ["#0000ff", "#ff0000", "#00ff00", "#ffff00", "#00ffff", "#ffc800", "#808080", "#ff00ff", "#000000"]
+const MOST_CARS: i32 = 9
+const NO_PLACE: i32 = -100000
+
+/// A race with these settings on a given course; without one, or if its borders meet, the course is drawn first.
+pub fn Session.of(p: race.properties.Properties, given: Option<race.Plan>, seed: Option<i64>) -> Session {
+    let cars = p.number("nPlayers", 2, 1, MOST_CARS).to_u64()
+    let mode = std.text.ascii_lower_str((p.get("aiStartPlacement") ?? "informed").trim())
+    let s = Session {
+        phase: .Start, plan: race.Plan { cols: p.number("gameX", 86, 2, 500), rows: p.number("gameY", 48, 2, 500), left: [], right: [], closable: false, drawn: true },
+        side: 0, field: [], laps: p.number("laps", 1, 1, 99).to_u64(), drivers: [driver_of(p, i) for i in 0..cars],
+        race: race.Race { laps: 1, cars: [], mover: 0, home: 0, out: 0 }, turns: 0, log: std.bytes.Bytes.new(), status: "Click OK to start.", ok: true, undo: false,
+        messages: [], stuck: .None, on_grid: false, looked_at: .None, path: [], computed: mode != "legacy", seed: seed, past: [], mind: race.ai.Ai.new()
+    }
+    for i in 0..cars { s.mind.person[i] = s.drivers[i].person }
+    let .Some(plan) = given else { return s }
+    s.plan.cols = plan.cols
+    s.plan.rows = plan.rows
+    if race.drawing.ring_meets_itself(plan) { return s }
+    s.plan = plan.clone()
+    s.lay_out()
+    s
+}
+
+fn driver_of(p: race.properties.Properties, i: u64) -> Driver {
+    let asked = std.text.ascii_upper_str((p.get("player${i + 1}Kind") ?? "").trim())
+    let person = asked != "AI1" && asked != "AI2"
+    Driver {
+        name: p.get("player${i + 1}Name") ?? "Player ${i + 1}", kind: if person { "HUMAN" } else { asked },
+        color: color_of(p.get("player${i + 1}Color") ?? "") ?? COLORS[i].clone(), person: person, outcome: "", history: [],
+        trace: Trace { start: 0, marks: [0; 3] }
+    }
+}
+
+/// "255 200 0" as "#ffc800".
+fn color_of(text: str) -> Option<str> {
+    let out = std.text.Builder.from_str("#")
+    let parts: u64 = 0
+    for word in text.replace("\t", " ").split(" ") {
+        if word.trim().is_empty() || parts == 3 { continue }
+        let n = race.properties.whole(word.trim()) ?? -1
+        if n < 0 || n > 255 { return .None }
+        out.push_hex(n.to_u64(), 2, .Lower)
+        parts += 1
+    }
+    if parts == 3 { .Some(out.finish()) } else { .None }
+}
+
+/// Is the car whose turn it is a person's? Before the race that is the one to be placed.
+fn Session.awaits_person(s: Session) -> bool {
+    match s.phase {
+        .Placing => s.race.cars.len() < s.drivers.len() && s.drivers[s.race.cars.len()].person,
+        .Racing => s.drivers[s.race.mover].person,
+        _ => false,
+    }
+}
+
+fn Session.awaits_mind(s: Session) -> bool {
+    match s.phase {
+        .Placing => s.race.cars.len() < s.drivers.len() && !s.drivers[s.race.cars.len()].person && s.stuck.is_none(),
+        .Racing => !s.drivers[s.race.mover].person,
+        _ => false,
+    }
+}
+
+/// Is everything there that the next AI car needs?
+pub fn Session.ready(s: Session) -> bool { s.field.is_empty() || s.field[0].ready() }
+
+fn Session.say(mut s: Session, text: str) { s.messages.push(text.clone()) }
+
+// ------------------------------------------------------------------------------------------------------ drawing and placing
+
+/// A click on a grid point: the next point of a border, or a person's starting cell.
+pub fn Session.click(mut s: Session, x: i32, y: i32) {
+    match s.phase {
+        .Drawing => s.add_point(x, y),
+        .Placing => s.place_person(x, y),
+        _ => (),
+    }
+}
+
+fn Session.add_point(mut s: Session, x: i32, y: i32) {
+    let meets = if s.side == 0 {
+        s.plan.left.push((x, y))
+        race.drawing.last_piece_meets(s.plan.left, s.plan.right)
+    } else {
+        s.plan.right.push((x, y))
+        race.drawing.last_piece_meets(s.plan.right, s.plan.left)
+    }
+    if meets {
+        s.say("Tracks intersect.")
+        s.drop_point()
+    }
+}
+
+fn Session.drop_point(mut s: Session) {
+    let _ = if s.side == 0 { s.plan.left.try_pop() } else { s.plan.right.try_pop() }
+}
+
+fn Session.place_person(mut s: Session, x: i32, y: i32) {
+    if s.race.cars.len() == s.drivers.len() {
+        s.say("No players left to place.")
+        return
+    }
+    if !s.awaits_person() { return }
+    if !s.field[0].course.on_grid(x, y) {
+        s.say("Player is not in the start zone.")
+        return
+    }
+    if race.ai.holds(s.race.cars, x, y) {
+        s.say("Player crashes with other player.")
+        return
+    }
+    s.race.cars.push(race.ai.waiting_at((x, y)))
+    s.place_minds()
+}
+
+/// OK: go on to the next border, close the course, start the race.
+pub fn Session.confirm(mut s: Session) {
+    match s.phase {
+        .Start => {
+            s.phase = .Drawing
+            s.undo = true
+            s.status = "Draw left track border."
+        },
+        .Drawing => if s.side == 0 { s.finish_left() } else { s.finish_right() },
+        .Placing => if s.race.cars.len() == s.drivers.len() { s.start() },
+        _ => (),
+    }
+}
+
+fn Session.finish_left(mut s: Session) {
+    let refusal: Option<str> = if s.plan.left.len() < 2 { .Some("Track too short.") } else { race.drawing.coarse_loop(s.plan.left) }
+    if refusal is .Some(why) {
+        s.say(why)
+        return
+    }
+    s.side = 1
+    s.status = "Draw right track border."
+}
+
+fn Session.finish_right(mut s: Session) {
+    if s.refuses_course() is .Some(why) {
+        s.say(why)
+        return
+    }
+    s.lay_out()
+}
+
+/// Why the two borders are no course.
+fn Session.refuses_course(s: Session) -> Option<str> {
+    if s.plan.right.len() < 2 { return .Some("Track too short.") }
+    if race.drawing.open_loop(s.plan.left, s.plan.right) is .Some(why) { return .Some(why.clone()) }
+    if !race.drawing.are_borders(s.plan.left, s.plan.right) { return .Some("Start and finish lines must have non-zero width, and border points must be distinct.") }
+    if race.drawing.ring_meets_itself(s.plan) { return .Some("Track/start line/finish line intersect.") }
+    .None
+}
+
+/// The borders are finished: they become the course, and the cars take their places.
+fn Session.lay_out(mut s: Session) {
+    s.field = [Field.of(s.plan, s.laps, s.has_mind(), s.computed)]
+    s.laps = s.field[0].laps
+    s.phase = .Placing
+    s.side = 0
+    s.on_grid = true
+    s.place_minds()
+}
+
+fn Session.has_mind(s: Session) -> bool {
+    for d in s.drivers { if !d.person { return true } }
+    false
+}
+
+/// The AI cars that are next take their cells. Computed starts wait for the maps.
+fn Session.place_minds(mut s: Session) {
+    while s.awaits_mind() && (!s.computed || s.ready()) {
+        let f = s.field[0]
+        let last = s.race.cars.len() + 1 == s.drivers.len()
+        let cell = if s.computed { race.ai.chosen_cell(f.cells, s.race.cars, s.seed, last) } else { race.ai.drawn_cell(race.ai.grid_cells(f.course), s.race.cars, s.seed) }
+        if cell is .Some(at) { s.race.cars.push(race.ai.waiting_at(at)) } else {
+            let why = "${s.drivers[s.race.cars.len()].name} (AI) couldn't find a start position."
+            s.say(why)
+            s.stuck = .Some(why)
+        }
+    }
+    s.show_placing()
+}
+
+/// RaceGame.updatePlaceStatus.
+fn Session.show_placing(mut s: Session) {
+    let placed = s.race.cars.len()
+    s.undo = false
+    for i in 0..placed { if s.drivers[i].person { s.undo = true } }
+    s.ok = placed == s.drivers.len()
+    s.status = if s.stuck is .Some(why) { why.clone() } else if s.ok { "Click OK to confirm." } else if s.drivers[placed].person { "Place player ${s.drivers[placed].name}" } else { "${s.drivers[placed].name} (AI): waiting for complete maps before choosing a start." }
+}
+
+// ------------------------------------------------------------------------------------------------------------------ the race
+
+fn Session.start(mut s: Session) {
+    let cars = std.mem.take(mut s.race.cars)
+    for i in 0..cars.len() { s.drivers[i].history.push((cars[i].x, cars[i].y)) }
+    s.race = race.Race.of(s.field[0].course, s.laps, move cars)
+    s.phase = .Racing
+    s.ok = false
+    s.show_turn()
+    s.begin_log()
+}
+
+/// RaceGame.showTurnStart.
+fn Session.show_turn(mut s: Session) {
+    let mover = s.race.mover
+    s.status = "${s.drivers[mover].name}'s turn..."
+    s.looked_at = .None
+    s.path.clear()
+    s.undo = false
+    if s.drivers[mover].person { for m in s.past { if s.drivers[m.mover].person { s.undo = true } } }
+}
+
+/// The referee's verdict on an acceleration of the car whose turn it is.
+pub fn Session.verdict(s: Session, d: u64) -> race.Verdict {
+    let c = s.field[0].course
+    let q = s.race.cars[s.race.mover]
+    let nx = q.x + q.vx + race.ai.DX[d]
+    let ny = q.y + q.vy + race.ai.DY[d]
+    c.judge(s.race.laps, q.lap, q.gate, !q.left_grid && c.on_grid(q.x, q.y), q.x, q.y, nx, ny, s.held(nx, ny))
+}
+
+/// Does a car that is still racing stand here, other than the one whose turn it is?
+fn Session.held(s: Session, x: i32, y: i32) -> bool {
+    for i in 0..s.race.cars.len() {
+        let q = s.race.cars[i]
+        if i != s.race.mover && q.place == 0 && q.x == x && q.y == y { return true }
+    }
+    false
+}
+
+/// A person looks at an acceleration: the cells it passes until it stands, braking all the way.
+pub fn Session.look_at(mut s: Session, d: u64) {
+    if s.looked_at == .Some(d) { return }
+    s.looked_at = .Some(d)
+    s.path.clear()
+    let q = s.race.cars[s.race.mover]
+    let vx = q.vx + race.ai.DX[d]
+    let vy = q.vy + race.ai.DY[d]
+    while vx != 0 || vy != 0 {
+        q.x += vx
+        q.y += vy
+        s.path.push((q.x, q.y))
+        vx -= race.drawing.sign(vx)
+        vy -= race.drawing.sign(vy)
+    }
+}
+
+/// A person moves. A move into a crash is made only if `agreed`.
+pub fn Session.move_person(mut s: Session, d: u64, agreed: bool) {
+    s.look_at(d)
+    if !s.past_limit() && !agreed && !s.verdict(d).legal { return }
+    s.commit(d)
+}
+
+/// The next AI car takes its place or makes its move, if its maps are there; nothing where a person is asked.
+pub fn Session.tick(mut s: Session) {
+    if !s.ready() || !s.awaits_mind() { return }
+    if s.phase is .Placing {
+        s.place_minds()
+        return
+    }
+    let c = s.field[0].course
+    let b = race.drive.board_of(s.race, s.turns, !c.gates.is_empty())
+    let d = s.mind.real_move(s.field[0].world(race.drive.counts_grid(s.race, c)), b, s.race.mover)
+    s.commit(d)
+}
+
+/// The race ends for all when it has taken this long (RaceGame.raceTurnLimitReached); without laps there is no limit.
+pub fn Session.past_limit(s: Session) -> bool { !s.field.is_empty() && !s.field[0].course.gates.is_empty() && s.turns.to_u64() > s.laps * 750 * s.drivers.len() }
+
+/// RaceGame.commitMove: the move of the car whose turn it is, and all that follows from it.
+fn Session.commit(mut s: Session, d: u64) {
+    if s.past_limit() {
+        s.retire_all()
+        return
+    }
+    let i = s.race.mover
+    let q = s.race.cars[i]
+    s.past.push(Moment {
+        mover: i, car: q, trace: s.drivers[i].trace, points: s.drivers[i].history.len(), home: s.race.home, out: s.race.out, turns: s.turns,
+        log: s.log.len(), on_grid: s.on_grid
+    })
+    let v = s.verdict(d)
+    if v.first { s.drivers[i].pass(1) }
+    if v.second { s.drivers[i].pass(2) }
+    let o = s.race.move_by(s.field[0].course, race.ai.DX[d], race.ai.DY[d])
+    let vx = q.vx + race.ai.DX[d]
+    let vy = q.vy + race.ai.DY[d]
+    let to = race.Car { x: q.x + vx, y: q.y + vy, vx: vx, vy: vy, ..q }
+    s.log_move(i, d, q, to, race.replay.told(o, s.race.laps))
+    s.drivers[i].history.push((to.x, to.y))
+    match o {
+        race.Outcome.Moved { .. } => (),
+        race.Outcome.Lap { .. } => s.drivers[i].pass(0),
+        race.Outcome.Finished { place } => {
+            if !s.field[0].course.gates.is_empty() { s.race.cars[i].gate = 0 }
+            s.drivers[i].outcome = "FINISH"
+            s.say("${s.drivers[i].name} finishes on place $place.")
+        },
+        race.Outcome.Crashed { .. } => {
+            s.drivers[i].outcome = "CRASH"
+            s.say("${s.drivers[i].name} crashes.")
+        },
+    }
+    if s.race.over() {
+        s.finish()
+        return
+    }
+    s.on_grid = s.on_grid && s.stands_on_grid()
+    s.show_turn()
+}
+
+/// The car has passed gate g: its way is drawn from the gate before.
+fn Driver.pass(mut d: Driver, g: u64) {
+    d.trace.start = d.trace.marks[(g + 2) % 3]
+    d.trace.marks[g] = d.history.len() - 1
+}
+
+fn Session.stands_on_grid(s: Session) -> bool {
+    for q in s.race.cars { if q.place == 0 && s.field[0].course.on_grid(q.x, q.y) { return true } }
+    false
+}
+
+/// The race took too long: the cars still in it are placed by what they have done -- fewer gate events owed, then fewer turns to
+/// the next gate, then the earlier move (RaceGame.retireAtTurnLimit). The last ones retire first.
+fn Session.retire_all(mut s: Session) {
+    let n = s.race.cars.len()
+    if s.ready() { s.field[0].measure_gates() }
+    let standing: Vec<(i32, i32, u64, u64)> = []
+    for k in 0..n {
+        let i = (s.race.mover + k) % n
+        let q = s.race.cars[i]
+        if q.place != 0 { continue }
+        standing.push((race.ai.to_line(q.gate.to_i32()) + 3 * (s.laps - q.lap - 1).to_i32(), s.field[0].turns_to_gate(q), k, i))
+    }
+    standing.sort()
+    s.say("Race turn limit: the cars still racing are classified by progress (${std.text.join([s.drivers[t.3].name.clone() for t in standing], ", ")}).")
+    while standing.len() > (if n == 1 { 0u64 } else { 1 }) {
+        let .Some(t) = standing.try_pop() else { break }
+        let q = s.race.cars[t.3]
+        let place = n - s.race.out
+        s.log_move(t.3, 4, q, q, "TIMEOUT place=$place")
+        s.drivers[t.3].history.push((q.x, q.y))
+        s.drivers[t.3].outcome = "TIMEOUT"
+        s.race.cars[t.3].place = place
+        s.race.out += 1
+    }
+    for i in 0..n { if s.race.cars[i].place == 0 { s.race.cars[i].place = s.race.home + 1 } }
+    s.finish()
+}
+
+/// RaceGame.checkFinished: the race is over, every car has its place.
+fn Session.finish(mut s: Session) {
+    s.phase = .Finished
+    s.path.clear()
+    s.undo = false
+    s.status = "The game has finished"
+    let told = "The game has finished.\n".clone()
+    s.log.push_str("# results\n")
+    for place in 1..=s.drivers.len() { for i in 0..s.drivers.len() {
+        if s.race.cars[i].place != place { continue }
+        s.log.push_str("$place. ${s.drivers[i].name}\n")
+        told.push("\n$place.   ${s.drivers[i].name}")
+    } }
+    s.say(told)
+}
+
+// ---------------------------------------------------------------------------------------------------------------- taking back
+
+/// Undo: the last border point, the last person's placement with all that followed, or the last person's move with the answers.
+pub fn Session.take_back(mut s: Session) {
+    match s.phase {
+        .Drawing => s.drop_point(),
+        .Placing => s.take_back_place(),
+        .Racing => s.take_back_move(),
+        _ => (),
+    }
+}
+
+fn Session.take_back_place(mut s: Session) {
+    let n = s.race.cars.len()
+    while n > 0 && !s.drivers[n - 1].person { n -= 1 }
+    if n == 0 { return }
+    s.race.cars.truncate(n - 1)
+    s.stuck = .None
+    s.show_placing()
+}
+
+fn Session.take_back_move(mut s: Session) {
+    loop {
+        let .Some(m) = s.past.try_pop() else { return }
+        s.race.mover = m.mover
+        s.race.cars[m.mover] = m.car
+        s.race.home = m.home
+        s.race.out = m.out
+        s.drivers[m.mover].trace = m.trace
+        s.drivers[m.mover].history.truncate(m.points)
+        s.drivers[m.mover].outcome = ""
+        s.turns = m.turns
+        s.log.truncate(m.log)
+        s.on_grid = m.on_grid
+        if s.drivers[m.mover].person { break }
+    }
+    s.show_turn()
+}
+
+// ------------------------------------------------------------------------------------------------------------------ the record
+
+/// RaceGame.initGameLog.
+fn Session.begin_log(mut s: Session) {
+    let f = s.field[0]
+    s.log.push_str("# Theoretical Racing 0.3.0 — game log\n")
+    if s.computed {
+        let by_checkpoint = f.minds && f.ground[0].lapped && !f.ground[0].exact
+        s.log.push_str(if by_checkpoint { "# start-placement informed (first-checkpoint map: the exact full-race map is over budget)\n" } else { "# start-placement informed\n" })
+    }
+    s.log.push_str("# Grid ${s.plan.cols}x${s.plan.rows}\n# checkpoints ${if f.course.gates.is_empty() { "disabled" } else { "enabled" }}\n")
+    if s.laps > 1 { s.log.push_str("# laps ${s.laps}\n") }
+    s.log.push_str("trackLeft=${points(s.plan.left)}\ntrackRight=${points(s.plan.right)}\n")
+    for i in 0..s.drivers.len() { s.log.push_str("player${i + 1} name=${s.drivers[i].name} kind=${s.drivers[i].kind} start=${s.race.cars[i].x},${s.race.cars[i].y}\n") }
+    s.log.push_str("# turns: turn player kind dir vBefore→vAfter pos→newPos outcome\n")
+}
+
+fn points(side: Vec<(i32, i32)>) -> str { std.text.join(["${p.0},${p.1}" for p in side], ";") }
+
+/// One line for a move from one state to the next.
+fn Session.log_move(mut s: Session, i: u64, d: u64, q: race.Car, to: race.Car, outcome: str) {
+    s.turns += 1
+    s.log.push_str("${s.turns} p${i + 1} ${s.drivers[i].kind} ${race.drive.NAMES[d]} v(${q.vx},${q.vy})→(${to.vx},${to.vy}) (${q.x},${q.y})→(${to.x},${to.y}) $outcome\n")
+}

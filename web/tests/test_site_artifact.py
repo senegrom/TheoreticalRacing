@@ -14,6 +14,7 @@ from deployment_guard import is_current
 
 SHA = 'a' * 40
 REPO = 'senegrom/TheoreticalRacing'
+VERSION = 1798300000
 
 
 class ArtifactTests(unittest.TestCase):
@@ -22,7 +23,7 @@ class ArtifactTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.site = Path(self.temp.name) / 'staged'
         shutil.copytree(WEB / 'dist', self.site)
-        artifact.seal(self.site, SHA, REPO)
+        artifact.seal(self.site, SHA, REPO, VERSION)
 
     def test_complete_artifact_and_identity(self):
         self.assertEqual(artifact.verify(self.site, SHA, REPO)['source'], SHA)
@@ -45,16 +46,34 @@ class ArtifactTests(unittest.TestCase):
             artifact.verify(self.site, SHA, REPO)
 
     def test_missing_icon_even_if_manifest_was_resealed(self):
-        (self.site / 'icons/racing-tab-16-v3.png').unlink()
-        artifact.seal(self.site, SHA, REPO)
-        with self.assertRaisesRegex(ValueError, 'track/icon'):
+        (self.site / 'apple-touch-icon.png').unlink()
+        artifact.seal(self.site, SHA, REPO, VERSION)
+        with self.assertRaisesRegex(ValueError, 'inconsistent icon'):
             artifact.verify(self.site, SHA, REPO)
 
     def test_manifest_cannot_omit_mandatory_asset(self):
-        (self.site / 'racing.jar').unlink()
-        artifact.seal(self.site, SHA, REPO)
+        (self.site / 'BLOOD-LICENSES.txt').unlink()
+        artifact.seal(self.site, SHA, REPO, VERSION)
         with self.assertRaisesRegex(ValueError, 'incomplete'):
             artifact.verify(self.site, SHA, REPO)
+
+    def test_service_worker_keeps_exactly_this_version(self):
+        worker = self.site / 'sw.js'
+        for old, new in [('"index.html": "', '"index.html": "0'), ('"manifest.webmanifest": ', '"another.webmanifest": '), (f'VERSION = {VERSION}', 'VERSION = 1')]:
+            text = worker.read_text()
+            worker.write_text(text.replace(old, new))
+            manifest = json.loads((self.site / artifact.MANIFEST).read_text())
+            manifest['files']['sw.js'] = artifact.digest(worker)
+            artifact.write_json(self.site / artifact.MANIFEST, manifest)
+            with self.assertRaisesRegex(ValueError, 'service worker'):
+                artifact.verify(self.site, SHA, REPO)
+            worker.write_text(text)
+        artifact.seal(self.site, SHA, REPO, VERSION)
+        artifact.verify(self.site, SHA, REPO)
+
+    def test_page_and_service_worker_say_the_same_version(self):
+        self.assertIn(f'<meta name="version" content="{VERSION}">', (self.site / 'index.html').read_text())
+        self.assertIn(f'const VERSION = {VERSION}, FILES = {{"', (self.site / 'sw.js').read_text())
 
     def test_symlinks_are_rejected(self):
         (self.site / 'alias').symlink_to('index.html')
@@ -102,7 +121,7 @@ class ArtifactTests(unittest.TestCase):
         self.assertIn('href="./source.tar.gz"', page)
         self.assertIn(f'https://github.com/{REPO}/tree/master', page)
         other = 'b' * 40
-        artifact.seal(self.site, other, REPO)
+        artifact.seal(self.site, other, REPO, VERSION)
         page = (self.site / 'index.html').read_text()
         self.assertIn(f'https://github.com/{REPO}/tree/{other}', page)
         self.assertNotIn(f'https://github.com/{REPO}/tree/{SHA}', page)
@@ -126,10 +145,10 @@ class ArtifactTests(unittest.TestCase):
             with self.subTest(template=changed[-100:]):
                 page.write_text(changed)
                 with self.assertRaisesRegex(ValueError, 'exactly one'):
-                    artifact.seal(self.site, SHA, REPO)
+                    artifact.seal(self.site, SHA, REPO, VERSION)
 
     def test_unversioned_local_build_does_not_invent_a_revision(self):
-        artifact.seal(self.site, None, REPO)
+        artifact.seal(self.site, None, REPO, 0)
         page = (self.site / 'index.html').read_text()
         self.assertEqual(artifact.REVISION_LINK.findall(page),
                          ['<a id="build-revision" hidden target="_blank" rel="noopener"></a>'])

@@ -263,7 +263,7 @@ final class StartPlacement {
      *  of the seed, the car's number and the pool's size that reads no shared stream:
      *  Undo draws again and, after the same placements, gets the same cell, and benchmark
      *  RNG is never perturbed.
-     *  Integer arithmetic only, so every JVM, the browser's among them, draws alike. On
+     *  Integer arithmetic only, so every JVM and the page's engine (blood/) draw alike. On
      *  computed starts it replaces new Random(seed ^ (long) number << 32).nextInt(size),
      *  whose first output keeps the top bits of one LCG step: for the small seeds every
      *  screen races, a pool of 2, 4, 8 or 16 cells gave each car the same position in it

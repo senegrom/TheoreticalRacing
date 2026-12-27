@@ -1,0 +1,112 @@
+/// drive COURSE.track LOG ...   takes every decision of finished races again and holds it against the move Java's AI made.
+/// The race itself goes on by the log, so every decision is asked in the position Java had; persons (kind=HUMAN) are not
+/// asked. A log name of the form N:LOG asks only the first N decisions.
+namespace race.drive
+
+pub fn board_of(r: race.Race, turns: i32, loops: bool) -> race.ai.Board {
+    let b = race.ai.Board.empty(r.cars.len(), turns)
+    for i in 0..r.cars.len() {
+        let q = r.cars[i]
+        b.x[i] = q.x
+        b.y[i] = q.y
+        b.vx[i] = q.vx
+        b.vy[i] = q.vy
+        b.lap[i] = q.lap.to_i32()
+        b.gate[i] = if loops { q.gate.to_i32() } else { 0 }
+        b.live[i] = q.place == 0
+    }
+    b
+}
+
+/// Does the car whose turn it is take the starting grid for road, for itself and for every other car? Until it has passed its
+/// first checkpoint; on a course without checkpoints until it has left the grid.
+pub fn counts_grid(r: race.Race, c: race.Course) -> bool {
+    let q = r.cars[r.mover]
+    if c.gates.is_empty() { !q.left_grid && c.on_grid(q.x, q.y) } else { q.lap == 0 && q.gate == 1 }
+}
+
+const NAMES: [str; 9] = ["NW", "N", "NE", "W", "NONE", "E", "SW", "S", "SE"]
+
+struct Tally { asked: u64, wrong: u64, first: str }
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    let args = std.os.args()
+    if args.len() < 2 { return 2 }
+    let text = try { std.sys.Fs.read_text(args[0])? } catch { std.sys.IoError { .. } => return 3, std.Malformed { .. } => return 3 }
+    let c = try { race.Course.read(text)? } catch { race.Unreadable { .. } => return 4 }
+    let m = race.Maps.of(c)
+    let loops = !c.gates.is_empty()
+    // For as many laps as the last log had.
+    let grounds: Vec<race.ai.Ground> = []
+    let race_maps: Vec<race.RaceMap> = []
+    let a = race.ai.Ai.new()
+    let all = Tally { asked: 0, wrong: 0, first: "" }
+    for i in 1..args.len() {
+        let parts = args[i].split(":")
+        let limit: u64 = if parts.len() > 1 { std.num.parse_u64(parts[0]) ?? 0 } else { std.u64.MAX }
+        let log = try { std.sys.Fs.read_text(parts[parts.len() - 1])? } catch { std.sys.IoError { .. } => return 3, std.Malformed { .. } => return 3 }
+        let cars: Vec<race.Car> = []
+        let laps: u64 = 1
+        let r = race.Race.of(c, 1, move [])
+        let phase: u64 = 0
+        let turns: i32 = 0
+        let t0 = std.sys.Clock.now()
+        let one = Tally { asked: 0, wrong: 0, first: "" }
+        for line in log.split("\n") {
+            if line.starts_with("# laps ") { laps = race.replay.numbers(line)[0].to_u64() }
+            if phase == 0 && line.starts_with("player") {
+                a.person[cars.len()] = line.contains(" kind=HUMAN start=")
+                let at = race.replay.numbers(line.split(" start=")[1])
+                let scattered = at.len() > 3
+                cars.push(race.Car {
+                    x: at[0], y: at[1], vx: if scattered { at[2] } else { 0 }, vy: if scattered { at[3] } else { 0 }, lap: 0,
+                    gate: if scattered { at[4].to_u64() } else { 1 }, left_grid: false, place: 0
+                })
+            }
+            if line.starts_with("# turns:") {
+                phase = 1
+                r = race.Race.of(c, laps, move cars.clone())
+                if grounds.is_empty() || grounds[0].laps.to_u64() != laps {
+                    let ground = race.ai.Ground.of(c, m, laps)
+                    if !ground.exact && m.gates.is_empty() { m.measure_gates(c) }
+                    race_maps = [if ground.exact { race.RaceMap.of(m, c, laps) } else { race.RaceMap.none() }]
+                    grounds = [ground]
+                    let persons = a.person
+                    let decisions = a.decisions
+                    let asked = a.asked
+                    a = race.ai.Ai.new()
+                    a.person = persons
+                    a.decisions = decisions
+                    a.asked = asked
+                }
+                continue
+            }
+            if line.starts_with("# results") || line.contains(" TIMEOUT ") { break }
+            if phase != 1 || line.is_empty() || one.asked >= limit { continue }
+            let words = line.split(" ")
+            // The probe of the sessions sets the count of moves now and then, so the log says it.
+            turns = race.replay.numbers(words[0])[0] - 1
+            let at = race.replay.numbers("${words[4]} ${words[5]}")
+            let k = r.mover
+            if a.person[k] {
+                let _ = r.move_by(c, at[2] - at[0], at[3] - at[1])
+                continue
+            }
+            let b = board_of(r, turns, loops)
+            let d = a.real_move(race.ai.World.of(c, m, race_maps[0], grounds[0], counts_grid(r, c)), b, k)
+            let ax = at[2] - at[0]
+            let ay = at[3] - at[1]
+            one.asked += 1
+            if race.ai.DX[d] != ax || race.ai.DY[d] != ay {
+                one.wrong += 1
+                if one.wrong <= 3 { one.first.push(" | here ${NAMES[d]}: $line") }
+            }
+            let _ = r.move_by(c, ax, ay)
+        }
+        all.asked += one.asked
+        all.wrong += one.wrong
+        let _ = try std.sys.Stdio.write_out(std.bytes.of_str("${parts[parts.len() - 1]} asked ${one.asked} wrong ${one.wrong} ms ${(std.sys.Clock.now() - t0) / 1000000}${one.first}\n"))
+    }
+    let _ = try std.sys.Stdio.write_out(std.bytes.of_str("ALL asked ${all.asked} wrong ${all.wrong} inner decisions ${a.decisions} of ${a.asked}\n"))
+    if all.wrong == 0 { 0 } else { 1 }
+}

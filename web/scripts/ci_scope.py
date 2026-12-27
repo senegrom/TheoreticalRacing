@@ -7,7 +7,7 @@ import subprocess
 
 
 def browser_path(path):
-    return (path.startswith(('web/', 'src/', 'tests/', 'tracks/'))
+    return (path.startswith(('blood/', 'web/', 'src/', 'tests/', 'tracks/'))
             or ('/' not in path and path.endswith('.sh'))
             or path in {'.gitattributes', '.gitignore', '.github/dependabot.yml',
                         'LICENSE', '.github/workflows/browser.yml',

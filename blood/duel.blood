@@ -1,0 +1,209 @@
+/// Exact tactics for the last two live cars (RaceAiDuelSearch in Java), proofs and not predictions: the mover finishes, it
+/// takes the rival's one landing, or it plays the first move of a proof that every reply of the rival loses within a few of
+/// its own moves. The rival may take any of its nine accelerations, those beyond the speed cap too: a person can.
+namespace race.ai
+
+@derive(Copy, Eq, Hash)
+pub struct Runner { pub x: i32, pub y: i32, pub vx: i32, pub vy: i32, pub lap: i32, pub gate: i32 }
+
+pub fn Board.runner(b: Board, i: u64) -> Runner { Runner { x: b.x[i], y: b.y[i], vx: b.vx[i], vy: b.vy[i], lap: b.lap[i], gate: b.gate[i] } }
+
+@overflow(wrap)
+pub fn Runner.after(r: Runner, d: u64, m: Ruling) -> Runner {
+    Runner { x: r.x + r.vx + DX[d], y: r.y + r.vy + DY[d], vx: r.vx + DX[d], vy: r.vy + DY[d], lap: m.lap, gate: m.gate }
+}
+
+/// The referee's answer to a runner's move with no car in the way.
+@overflow(wrap)
+pub fn World.free_ruling(w: World, r: Runner, d: u64) -> Ruling { w.ruling(r.lap, r.gate, r.x, r.y, r.vx + DX[d], r.vy + DY[d], false) }
+
+/// A runner's nine moves at once, bodies aside: the legal ones, and those of them that finish. `plain`: none of them passes
+/// a gate, so laps and next gate stay as they are.
+@derive(Copy)
+struct Row { legal: u32, finishes: u32, plain: bool }
+
+@overflow(wrap)
+fn World.row(w: World, r: Runner) -> Row {
+    let place = w.place(r.x, r.y)
+    if place != NOWHERE && w.inland(r.x + r.vx, r.y + r.vy) && r.vx.abs() < CAP && r.vy.abs() < CAP {
+        let open = window(w.open, place, r.vx, r.vy)
+        if w.plain(place) { return Row { legal: open, finishes: 0, plain: true } }
+        // On the last lap a crossing that is due is the finish, legal if the way up to the line is, or no move at all.
+        let due = if r.lap + 1 < w.g.laps { 0 } else { w.crossings_due(r, place) }
+        let ends = due & window(w.ends, place, r.vx, r.vy)
+        return Row { legal: open & ~due | ends, finishes: ends, plain: false }
+    }
+    let out = Row { legal: 0, finishes: 0, plain: false }
+    for d in 0..9u64 {
+        let m = w.free_ruling(r, d)
+        if m.legal { out.legal |= 1u32 << d.to_u32() }
+        if m.finishes { out.finishes |= 1u32 << d.to_u32() }
+    }
+    out
+}
+
+/// The moves of a runner near the gates, slower than the cap, that cross the line with nothing else owed on this lap.
+@overflow(wrap)
+fn World.crossings_due(w: World, r: Runner, place: u32) -> u32 {
+    let rows = w.m.gate_rows[w.m.near_gate[place.to_u64()].to_u64()]
+    let over = window_of(rows, 50, r.vx, r.vy)
+    if r.gate == 0 || !w.g.lapped { return over }
+    for d in 0..9u64 {
+        if over >> d.to_u32() & 1 == 1 && w.events(r.gate, r.x, r.y, r.x + r.vx + DX[d], r.y + r.vy + DY[d]) < 4 - r.gate { over &= ~(1u32 << d.to_u32()) }
+    }
+    over
+}
+
+/// The runner after a legal move of its row that is no finish.
+@overflow(wrap)
+fn World.next(w: World, r: Runner, row: Row, d: u64) -> Runner {
+    let to = Runner { x: r.x + r.vx + DX[d], y: r.y + r.vy + DY[d], vx: r.vx + DX[d], vy: r.vy + DY[d], ..r }
+    if !row.plain {
+        let after = gates_after(w.g.lapped, r.lap, r.gate, w.events(if w.g.lapped { r.gate } else { 0 }, r.x, r.y, to.x, to.y))
+        to.lap = after.0
+        to.gate = after.1
+    }
+    to
+}
+
+/// The move onto the other car's cell, as a bit.
+@overflow(wrap)
+fn Runner.onto(r: Runner, other: Runner) -> u32 {
+    let dx = (other.x - r.x - r.vx + 1).to_u32()
+    let dy = (other.y - r.y - r.vy + 1).to_u32()
+    if dx < 3 && dy < 3 { 1u32 << 3 * dy + dx } else { 0 }
+}
+
+/// A line that proves nothing.
+const UNPROVEN: i32 = std.i32.MAX
+
+/// The positions one search may visit. A search that runs out proves nothing, so the places that take from it decide what
+/// is found. `rows`: the moves of a rival at the speed cap or beyond, which no map holds and the referee has to be asked for.
+struct Budget { left: i32, spent: bool, rows: Map<Runner, Row> }
+
+fn Budget.take(mut b: Budget) -> bool {
+    b.left -= 1
+    if b.left >= 0 { return true }
+    b.spent = true
+    false
+}
+
+/// World.row for the rival, which comes back to the same states again and again.
+fn Budget.row(mut b: Budget, w: World, r: Runner) -> Row {
+    if r.vx.abs() < CAP && r.vy.abs() < CAP { return w.row(r) }
+    if b.rows.lookup(r) is .Some(known) { return known }
+    let row = w.row(r)
+    b.rows.insert(r, row)
+    row
+}
+
+/// The one live rival where exactly two cars race.
+fn Board.last_rival(b: Board, me: u64) -> Option<u64> {
+    if b.rivals(me) != 1 { return .None }
+    for i in 0..9u64 { if b.live[i] && i != me { return .Some(i) } }
+    .None
+}
+
+/// The referee retires a car whose move comes after the race's turn limit. Cars out of the race count for the limit.
+pub fn World.timed_out(w: World, turns: i32, n: u64) -> bool { w.g.lapped && turns > w.g.laps * 750 * n.to_i32() }
+
+/// The mover's proven win: with two cars live an immediate one, else the shortest proof of two of its own moves; a real
+/// decision looks three and four deep too.
+pub fn Ai.win_now(mut a: Ai, w: World, b: Board, me: u64, real: bool) -> Option<u64> {
+    let .Some(rival) = b.last_rival(me) else { return .None }
+    if w.timed_out(b.turns, b.n) { return .None }
+    a.win(w, b.runner(me), b.runner(rival), b.turns, b.n, if real { 4 } else { 2 })
+}
+
+/// Once the mover has played d, does the other live car, which moves next, hold a proven win? False where d is no legal,
+/// non-finishing move within the cap.
+@overflow(wrap)
+pub fn Ai.closed_after(mut a: Ai, w: World, b: Board, me: u64, d: u64) -> bool {
+    let .Some(rival) = b.last_rival(me) else { return false }
+    if w.timed_out(b.turns, b.n) { return false }
+    let mine = b.runner(me)
+    let theirs = b.runner(rival)
+    if too_fast(mine.vx + DX[d], mine.vy + DY[d]) { return false }
+    let row = w.row(mine)
+    let open = row.legal & ~row.finishes & ~mine.onto(theirs)
+    open >> d.to_u32() & 1 == 1 && a.win(w, theirs, w.next(mine, row, d), b.turns + 1, b.n, 4).is_some()
+}
+
+fn Ai.win(mut a: Ai, w: World, mine: Runner, theirs: Runner, turns: i32, n: u64, longest: i32) -> Option<u64> {
+    let own_row = w.row(mine)
+    let their_row = w.row(theirs)
+    // Within the cap only; the rival is not bound by it.
+    let reach = within(mine.vx, mine.vy)
+    if own_row.finishes & reach != 0 { return first(own_row.finishes & reach) }
+    // A finish cannot be blocked, and an already boxed car needs no tactic.
+    if their_row.legal != 0 && their_row.finishes == 0 && their_row.legal.popcount() == 1 {
+        let d = their_row.legal.trailing_zeros().to_u64()
+        let block = mine.onto(w.next(theirs, their_row, d)) & own_row.legal & reach & ~mine.onto(theirs)
+        if block != 0 { return first(block) }
+    }
+    if their_row.legal == 0 || a.no_win(w, mine, theirs, turns, n, longest) { return .None }
+    for own in 2..=longest {
+        if own < longest && a.no_win(w, mine, theirs, turns, n, own) { continue }
+        let found = w.win_within(mine, own_row, theirs, turns, n, own)
+        if found.is_some() { return found }
+    }
+    .None
+}
+
+/// The first move of a proven win within so many own moves: the smallest worst-case horizon, then the first.
+@overflow(wrap)
+fn World.win_within(w: World, mine: Runner, row: Row, theirs: Runner, turns: i32, n: u64, own: i32) -> Option<u64> {
+    let budget = Budget { left: 20_000, spent: false, rows: Map.new() }
+    let best: Option<u64> = .None
+    let least = UNPROVEN
+    let left = row.legal & within(mine.vx, mine.vy) & ~(mine.onto(theirs) & ~row.finishes)
+    while left != 0 {
+        let d = left.trailing_zeros().to_u64()
+        left &= left - 1
+        let horizon = w.after_our_move(w.next(mine, row, d), theirs, turns + 1, n, own - 1, mut budget)
+        if horizon < least {
+            best = .Some(d)
+            least = horizon
+            // The rival retires next: no non-finishing move can win sooner.
+            if horizon == 1 { break }
+        }
+    }
+    if budget.spent { .None } else { best }
+}
+
+/// The rival's node: one finishing reply or unproven way on refutes the setup; an illegal reply retires it and wins for us.
+@overflow(wrap)
+fn World.after_our_move(w: World, mine: Runner, rival: Runner, turns: i32, n: u64, own_left: i32, mut budget: Budget) -> i32 {
+    if !budget.take() { return UNPROVEN }
+    if w.timed_out(turns, n) { return 1 }
+    let row = budget.row(w, rival)
+    let left = row.legal & ~(rival.onto(mine) & ~row.finishes)
+    if own_left == 0 { return if left != 0 { UNPROVEN } else { 1 } }
+    let worst: i32 = 1
+    while left != 0 {
+        let d = left.trailing_zeros().to_u64()
+        left &= left - 1
+        if row.finishes >> d.to_u32() & 1 == 1 { return UNPROVEN }
+        let rest = w.our_move(mine, w.next(rival, row, d), turns + 1, n, own_left, mut budget)
+        if rest == UNPROVEN { return UNPROVEN }
+        worst = std.num.max(worst, 1 + rest)
+    }
+    worst
+}
+
+/// Our node: the shortest proven way on.
+@overflow(wrap)
+fn World.our_move(w: World, mine: Runner, rival: Runner, turns: i32, n: u64, own_left: i32, mut budget: Budget) -> i32 {
+    if !budget.take() || w.timed_out(turns, n) { return UNPROVEN }
+    let row = w.row(mine)
+    let left = row.legal & within(mine.vx, mine.vy) & ~(mine.onto(rival) & ~row.finishes)
+    let best = UNPROVEN
+    while left != 0 {
+        let d = left.trailing_zeros().to_u64()
+        left &= left - 1
+        if row.finishes >> d.to_u32() & 1 == 1 { return 1 }
+        let tail = w.after_our_move(w.next(mine, row, d), rival, turns + 1, n, own_left - 1, mut budget)
+        if tail != UNPROVEN { best = std.num.min(best, 1 + tail) }
+    }
+    best
+}

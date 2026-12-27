@@ -1,0 +1,81 @@
+/// What the maps, the road and the referee say about a course, one number for each kind of answer: the same walk over places,
+/// velocities and random moves as java/tr/logic/SessionProbe.java makes over Java's.
+namespace race.facts
+
+@overflow(wrap)
+fn mix(h: u64, v: i64) -> u64 {
+    let m = (h ^ v.to_u64()) * 0x9E37_79B9_7F4A_7C15
+    m ^ m >> 29
+}
+
+fn bit(b: bool) -> i64 { if b { 1 } else { 0 } }
+
+struct Facts { ground: u64, steps: u64, legal: u64, ends: u64, pocket: u64, turns: u64, sets: u64, gates: u64, robust: u64, home: u64, ahead: u64, judged: u64 }
+
+/// As names and numbers.
+pub fn of(p: race.Plan, laps: u64) -> Vec<(str, str)> {
+    let field = race.session.Field.of(p, laps, true, true)
+    while !field.ready() { field.work() }
+    field.measure_gates()
+    let w = field.world(true)
+    let f = Facts { ground: 0, steps: 0, legal: 0, ends: 0, pocket: 0, turns: 0, sets: 0, gates: 0, robust: 0, home: 0, ahead: 0, judged: 0 }
+    let cells: Vec<(i32, i32)> = []
+    for x in 0..w.c.w { for y in 0..w.c.h {
+        let place = w.place(x, y) != race.NOWHERE
+        f.ground = mix(f.ground, w.c.corridor(x.to_f64(), y.to_f64()).to_i64() * 4 + bit(w.c.on_grid(x, y)) * 2 + bit(place))
+        f.steps = mix(f.steps, w.steps(x, y).to_i64())
+        if !place { continue }
+        cells.push((x, y))
+        for vx in -12..=12i32 { f.row(w, x, y, vx) }
+    } }
+    f.random_moves(w, field.laps, cells)
+    [
+        ("ground", "${f.ground}"), ("steps", "${f.steps}"), ("legal", "${f.legal}"), ("ends", "${f.ends}"), ("pocket", "${f.pocket}"), ("turns", "${f.turns}"),
+        ("sets", "${f.sets}"), ("gates", "${f.gates}"), ("robust", "${f.robust}"), ("home", "${f.home}"), ("ahead", "${f.ahead}"), ("judged", "${f.judged}")
+    ]
+}
+
+/// The states of a cell with one vx.
+fn Facts.row(mut f: Facts, w: race.ai.World, x: i32, y: i32, vx: i32) {
+    let legal: i64 = 0
+    let ends: i64 = 0
+    let pocket: i64 = 0
+    for vy in -12..=12i32 {
+        let ok = w.legal(x, y, vx, vy)
+        legal = legal << 1 | bit(ok)
+        ends = ends << 1 | bit(w.over(x, y, vx, vy))
+        pocket = pocket << 1 | bit(ok && w.c.over_pocket(x, y, x + vx, y + vy, false))
+        f.turns = mix(f.turns, w.turns_to_finish(x, y, vx, vy).to_i64())
+        f.sets = mix(f.sets, bit(w.alive(x, y, vx, vy)) + bit(w.can_stop(x, y, vx, vy)) * 2 + bit(w.roomy(x, y, vx, vy)) * 4)
+        if w.g.lapped {
+            for k in 0..3i32 {
+                f.gates = mix(f.gates, w.turns_to_gate(k, x, y, vx, vy).to_i64())
+                f.robust = mix(f.robust, bit(w.robust(k, x, y, vx, vy)))
+            }
+        }
+        if w.g.exact { for k in 1..=3 * w.g.laps { f.home = mix(f.home, w.home(k, x, y, vx, vy).to_i64()) } }
+    }
+    f.legal = mix(f.legal, legal)
+    f.ends = mix(f.ends, ends)
+    f.pocket = mix(f.pocket, pocket)
+}
+
+@overflow(wrap)
+fn Facts.random_moves(mut f: Facts, w: race.ai.World, laps: u64, cells: Vec<(i32, i32)>) {
+    let s: u64 = 42
+    for i in 0..20000u64 {
+        let n: [i32; 8] = [0; 8]
+        for k in 0..8u64 {
+            s = s * 6364136223846793005 + 1442695040888963407
+            n[k] = (s >> 33).to_i32()
+        }
+        let a = cells[n[0].to_u64() % cells.len()]
+        let b = cells[n[1].to_u64() % cells.len()]
+        f.ahead = mix(f.ahead, if w.g.road.lap == 0 { 0 } else { w.g.road.ahead(a.0, a.1, b.0, b.1).to_i64() })
+        let top: i32 = if i % 5 == 0 { 40 } else { 12 }
+        let nx = a.0 + n[2] % (2 * top + 1) - top
+        let ny = a.1 + n[3] % (2 * top + 1) - top
+        let v = w.c.judge(laps, n[4].to_u64() % laps, if w.g.lapped { n[5].to_u64() % 3 } else { 1 }, n[6] % 2 == 0, a.0, a.1, nx, ny, n[7] % 8 == 0)
+        f.judged = mix(f.judged, bit(v.legal) + bit(v.finishes) * 2 + bit(v.laps || v.finishes) * 4 + bit(v.first) * 8 + bit(v.second) * 16 + 32 * v.gate.to_i64())
+    }
+}

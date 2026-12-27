@@ -1,0 +1,327 @@
+/// The exact race map (OptimalPotential in Java): the fewest moves in which a car alone on the course
+/// can still finish the race, for every state and every number of gate events it owes.
+namespace race
+
+pub struct RaceMap {
+    pub stages: u64
+    /// The list of numbers for each count of events owed, from one on, and what to add to its numbers: laps that differ only
+    /// by a constant share a list.
+    pub which: Vec<u32>
+    pub more: Vec<i32>
+    pub lists: Vec<Vec<u16>>
+}
+
+/// No touch: a touch lies between 0 and 1 of the move.
+const NEVER: f64 = -1.0
+
+/// Where on a move it first touches a gate at or after the fraction `after` (TrackGeometry.gateTouchAfter).
+fn touch(gate: Line, x: i32, y: i32, nx: i32, ny: i32, after: f64) -> f64 {
+    let dx = nx.to_f64() - x.to_f64()
+    let dy = ny.to_f64() - y.to_f64()
+    let gx = gate.b.x - gate.a.x
+    let gy = gate.b.y - gate.a.y
+    let qx = gate.a.x - x.to_f64()
+    let qy = gate.a.y - y.to_f64()
+    let cross = dx * gy - dy * gx
+    if cross != 0.0 {
+        let t = (qx * gy - qy * gx) / cross
+        let u = (qx * dy - qy * dx) / cross
+        return if t >= after && t <= 1.0 && u >= 0.0 && u <= 1.0 { t } else { NEVER }
+    }
+    if dx == 0.0 && dy == 0.0 { return if on_segment(gx, gy, 0.0 - qx, 0.0 - qy) { after } else { NEVER } }
+    if qx * dy - qy * dx != 0.0 { return NEVER }
+    let length = dx * dx + dy * dy
+    let first = (qx * dx + qy * dy) / length
+    let last = ((gate.b.x - x.to_f64()) * dx + (gate.b.y - y.to_f64()) * dy) / length
+    let low = std.num.min(first, last)
+    let at = if low > after { low } else { after }
+    if at <= 1.0 && at <= std.num.max(first, last) { at } else { NEVER }
+}
+
+/// Line2D.ptSegDistSq == 0, with the point and the end of the segment taken from its start.
+fn on_segment(gx: f64, gy: f64, px: f64, py: f64) -> bool {
+    let along = px * gx + py * gy
+    if along <= 0.0 { return px * px + py * py <= 0.0 }
+    let rx = gx - px
+    let ry = gy - py
+    let rest = rx * gx + ry * gy
+    let projected = if rest <= 0.0 { 0.0 } else { rest * rest / (gx * gx + gy * gy) }
+    rx * rx + ry * ry - projected <= 0.0
+}
+
+/// Does the move cross the finish line forwards?
+fn Course.crosses(c: Course, x: i32, y: i32, nx: i32, ny: i32) -> bool {
+    (nx - x).to_f64() * c.forward.x + (ny - y).to_f64() * c.forward.y > 0.0 && meet(c.line, point(x, y), point(nx, ny))
+}
+
+/// How many gate events a move collects when `pending` is the next gate (RaceGame.gateEventsOnMove).
+fn Course.events(c: Course, pending: u64, x: i32, y: i32, nx: i32, ny: i32) -> u64 {
+    let after: f64 = 0.0
+    let events: u64 = 0
+    if pending == 1 {
+        after = touch(c.gates[1], x, y, nx, ny, after)
+        if after == NEVER { return events }
+        events += 1
+    }
+    if pending != 0 {
+        after = touch(c.gates[2], x, y, nx, ny, after)
+        if after == NEVER { return events }
+        events += 1
+    }
+    if c.crosses(x, y, nx, ny) && (events == 0 || touch(c.line, x, y, nx, ny, after) != NEVER) { events += 1 }
+    events
+}
+
+/// Does the move touch the part of the starting grid that lies beside the corridor? A finishing move is
+/// asked only up to the line.
+fn Course.over_pocket(c: Course, x: i32, y: i32, nx: i32, ny: i32, finishing: bool) -> bool {
+    if std.num.max(x, nx).to_f64() < c.grid_box[0] || std.num.min(x, nx).to_f64() > c.grid_box[1] || std.num.max(y, ny).to_f64() < c.grid_box[2] || std.num.min(y, ny).to_f64() > c.grid_box[3] { return false }
+    let until: f64 = 1.0
+    let sx = (nx - x).to_f64()
+    let sy = (ny - y).to_f64()
+    if finishing {
+        let rx = c.line.b.x - c.line.a.x
+        let ry = c.line.b.y - c.line.a.y
+        let cross = rx * sy - ry * sx
+        if cross != 0.0 {
+            let at = ((x.to_f64() - c.line.a.x) * ry - (y.to_f64() - c.line.a.y) * rx) / cross
+            if at >= 0.0 && at <= 1.0 { until = at }
+        }
+    }
+    if c.in_pocket(x.to_f64(), y.to_f64()) || until >= 1.0 && c.in_pocket(nx.to_f64(), ny.to_f64()) { return true }
+    let n = std.num.max(2, (hypot(sx, sy) * 2.0).ceil().to_i32())
+    for j in 1..n {
+        let at = j.to_f64() / n.to_f64()
+        if at >= until { return false }
+        if c.in_pocket(x.to_f64() + at * sx, y.to_f64() + at * sy) { return true }
+    }
+    false
+}
+
+fn Course.in_pocket(c: Course, x: f64, y: f64) -> bool { c.on_the_grid(x, y) && c.corridor(x, y) == 0 }
+
+/// The pocket: rows of the legal moves that touch it, and of the finishing ones that touch it before the line. Empty where
+/// no move does.
+fn find_pocket(mut m: Maps, c: Course) {
+    let touched: Vec<u32> = Vec.filled(m.legal.len(), 0u32)
+    let ends: Vec<u32> = Vec.filled(m.legal.len(), 0u32)
+    let any = false
+    for place in 0..m.xs.len() {
+        let x = m.xs[place]
+        let y = m.ys[place]
+        if !within_reach(c.grid_box, x, y) { continue }
+        for i in 0..25u64 {
+            for finishing in [false, true] {
+                let left = if finishing { m.ends[place * 25 + i] } else { m.legal[place * 25 + i] }
+                while left != 0 {
+                    let bit = left.trailing_zeros()
+                    left &= left - 1
+                    if !c.over_pocket(x, y, x + i.to_i32() - FAST, y + bit.to_i32() - FAST, finishing) { continue }
+                    any = true
+                    if finishing { ends[place * 25 + i] |= 1u32 << bit } else { touched[place * 25 + i] |= 1u32 << bit }
+                }
+            }
+        }
+    }
+    if any {
+        m.pocket = touched
+        m.pocket_ends = ends
+    }
+}
+
+/// Can a move from this cell reach into the box?
+fn within_reach(b: [f64; 4], x: i32, y: i32) -> bool {
+    let far = FAST.to_f64()
+    x.to_f64() >= b[0] - far && x.to_f64() <= b[1] + far && y.to_f64() >= b[2] - far && y.to_f64() <= b[3] + far
+}
+
+/// Does the line go from one grid point to another? The checkpoints of a drawn course do not, nor does the finish line of a loop.
+fn whole(l: Line) -> bool { l.a.x == l.a.x.floor() && l.a.y == l.a.y.floor() && l.b.x == l.b.x.floor() && l.b.y == l.b.y.floor() }
+
+/// The rows of moves from a cell that touch a gate.
+fn touching(gate: Line, x: i32, y: i32) -> [u32; 25] {
+    if !whole(gate) { return asked_all(x, y) { nx, ny => touch(gate, x, y, nx, ny, 0.0) != NEVER } }
+    let rows: [u32; 25] = [ROW; 25]
+    shade(Wall { x1: gate.a.x.to_i32(), y1: gate.a.y.to_i32(), x2: gate.b.x.to_i32(), y2: gate.b.y.to_i32() }, x, y, true, mut rows)
+    for row in mut rows { row = ~row & ROW }
+    rows
+}
+
+/// Every move from a cell asked for itself.
+fn asked_all(x: i32, y: i32, met: (i32, i32) -> bool) -> [u32; 25] {
+    let rows: [u32; 25] = [0; 25]
+    for i in 0..25u64 { for j in 0..25u32 { if met(x + i.to_i32() - FAST, y + j.to_i32() - FAST) { rows[i] |= 1u32 << j } } }
+    rows
+}
+
+/// Finds for every place the moves, legal or not, that touch the first checkpoint, the second, and that cross the line
+/// forwards. Nearly all places have none; those with a legal move over the pocket get rows as well.
+fn find_gates(mut m: Maps, c: Course) {
+    let line = if c.gates.is_empty() { c.line } else { c.gates[0] }
+    let boxes = [box_of([line]), if c.gates.is_empty() { box_of([line]) } else { box_of([c.gates[1]]) }, if c.gates.is_empty() { box_of([line]) } else { box_of([c.gates[2]]) }]
+    for place in 0..m.xs.len() {
+        let x = m.xs[place]
+        let y = m.ys[place]
+        let rows: [u32; 75] = [0; 75]
+        let any: u32 = 0
+        if !c.gates.is_empty() {
+            for g in 1..=2u64 {
+                if !within_reach(boxes[g], x, y) && (whole(c.gates[g]) || !on_extension(c.gates[g], x, y)) { continue }
+                let met = touching(c.gates[g], x, y)
+                for i in 0..25u64 {
+                    rows[(g - 1) * 25 + i] = met[i]
+                    any |= met[i]
+                }
+            }
+            if !m.pocket.is_empty() { for i in 0..25u64 { any |= m.pocket[place * 25 + i] } }
+        }
+        let along = !whole(c.line) && on_extension(c.line, x, y)
+        if along || within_reach(boxes[0], x, y) {
+            // The line itself is a little shorter than its gate; on its extension rounding has a say.
+            let met = if along { [ROW; 25] } else { touching(line, x, y) }
+            for i in 0..25u64 {
+                while met[i] != 0 {
+                    let bit = met[i].trailing_zeros()
+                    met[i] &= met[i] - 1
+                    if c.crosses(x, y, x + i.to_i32() - FAST, y + bit.to_i32() - FAST) { rows[50 + i] |= 1u32 << bit }
+                }
+                any |= rows[50 + i]
+            }
+        }
+        m.near_gate.push(if any == 0 { NOWHERE } else { m.gate_rows.len().to_u32() })
+        if any != 0 { m.gate_rows.push(rows) }
+    }
+}
+
+/// How many gate events a move from a place collects when `next` is the next gate; without laps the line is the only gate.
+@overflow(wrap)
+pub fn Maps.events(m: Maps, c: Course, next: u64, place: u64, x: i32, y: i32, nx: i32, ny: i32) -> u64 {
+    let slot = m.near_gate[place]
+    if slot == NOWHERE { return 0 }
+    let row = (nx - x + FAST).to_u64()
+    let bit = (ny - y + FAST).to_u32()
+    let over = m.gate_rows[slot.to_u64()][50 + row] >> bit & 1 == 1
+    if next == 0 || c.gates.is_empty() { return if over { 1 } else { 0 } }
+    let second = m.gate_rows[slot.to_u64()][25 + row] >> bit & 1 == 1
+    if next == 2 {
+        if !second { return 0 }
+        if !over { return 1 }
+    } else {
+        if m.gate_rows[slot.to_u64()][row] >> bit & 1 == 0 { return 0 }
+        if !second { return 1 }
+    }
+    // More than one gate: their order on the move decides.
+    c.events(next, x, y, nx, ny)
+}
+
+/// No race map: for courses without laps, and for those over its budget.
+pub fn RaceMap.none() -> RaceMap { RaceMap { stages: 0, which: [], more: [], lists: [] } }
+
+/// Gate order within a lap: the first checkpoint, the second, the line.
+fn pending(owed: u64) -> u64 { (3 - (owed - 1) % 3) % 3 }
+
+/// The race of `laps` laps, from its last crossing of the line backwards: one flood for each count of events owed. Its
+/// seeds are the moves through the next gate, each with the number of the state it leads to and one more. The best way round
+/// repeats itself, from lap to lap or, where the best average lap is no whole number of moves, every few laps: a stage with
+/// the seeds of an earlier one, all later by one number, shares its list.
+pub fn RaceMap.of(m: Maps, c: Course, laps: u64) -> RaceMap {
+    let r = RaceMap { stages: 3 * laps, which: [], more: [], lists: [] }
+    // The stages with a list of their own, and their seeds.
+    let own: Vec<u64> = []
+    let known: Vec<Vec<Seed>> = []
+    for owed in 1..=r.stages {
+        let (seeds, into) = r.stage(m, c, owed)
+        let like = own.len()
+        let more: Option<i32> = .None
+        // Past the first checkpoint a car has left the grid for good, so only the first stage of a race may differ by it.
+        while like > 0 && more.is_none() && (m.pocket.is_empty() || owed < r.stages) {
+            like -= 1
+            if (owed - own[like]) % 3 == 0 { more = later_by(known[like], seeds) }
+        }
+        if more is .Some(by) {
+            r.which.push(like.to_u32())
+            r.more.push(r.more[own[like] - 1] + by)
+            continue
+        }
+        // Counted from the nearest gate move on, so that no number runs over, however many laps there are.
+        let before = less_than_all(seeds)
+        r.which.push(r.lists.len().to_u32())
+        r.more.push(before.to_i32())
+        r.lists.push(if owed == 1 && m.finish_is_the_last_stage(c) { m.turns.clone() } else { count_back(m, into, [Seed { number: s.number - before, from: s.from } for s in seeds]) })
+        own.push(owed)
+        known.push(seeds)
+    }
+    r
+}
+
+/// The moves through the next gate as seeds, and the states that the other moves lead into.
+@overflow(wrap)
+fn RaceMap.stage(r: RaceMap, m: Maps, c: Course, owed: u64) -> (Vec<Seed>, Vec<u32>) {
+    let seeds: Vec<Seed> = []
+    let into = m.into.clone()
+    let next = pending(owed)
+    let column = if next == 0 { 50u64 } else { (next - 1) * 25 }
+    for place in 0..m.xs.len() {
+        if m.near_gate[place] == NOWHERE { continue }
+        let x = m.xs[place]
+        let y = m.ys[place]
+        for vx in 0..25u64 {
+            let at = place * 25 + vx
+            let shut: u32 = if m.pocket.is_empty() || owed == r.stages { 0 } else { m.pocket[at] }
+            let through = m.legal[at] & m.gate_rows[m.near_gate[place].to_u64()][column + vx]
+            let left = through | shut
+            while left != 0 {
+                let vy = left.trailing_zeros()
+                left &= left - 1
+                let to = landing(m, place, vx, vy.to_u64()) / 25
+                into[to] &= ~(1u32 << vy)
+                if shut >> vy & 1 == 1 { continue }
+                let events = m.events(c, next, place, x, y, x + vx.to_i32() - FAST, y + vy.to_i32() - FAST)
+                if events >= owed { continue }
+                let rest = r.home(m, owed - events, to, vy)
+                if rest != 0 { seeds.push(Seed { number: rest + 1, from: (at * 25).to_u32() + vy }) }
+            }
+            if owed > 3 { continue }
+            left = m.last_moves(c, at) & ~(if m.pocket.is_empty() || owed == r.stages { 0 } else { m.pocket_ends[at] })
+            while left != 0 {
+                let vy = left.trailing_zeros()
+                left &= left - 1
+                if m.events(c, next, place, x, y, x + vx.to_i32() - FAST, y + vy.to_i32() - FAST) == owed { seeds.push(Seed { number: 1, from: (at * 25).to_u32() + vy }) }
+            }
+        }
+    }
+    (seeds, into)
+}
+
+/// Has the finish map counted the race's last stage? Not where there is a pocket, and not where a legal move over the line
+/// is no finish: there are such, whose way up to the line touches the end of a wall.
+fn Maps.finish_is_the_last_stage(m: Maps, c: Course) -> bool {
+    if !m.pocket.is_empty() { return false }
+    for place in 0..m.xs.len() {
+        if m.near_gate[place] == NOWHERE { continue }
+        for vx in 0..25u64 { if m.legal[place * 25 + vx] & m.gate_rows[m.near_gate[place].to_u64()][50 + vx] & ~m.last_moves(c, place * 25 + vx) != 0 { return false } }
+    }
+    true
+}
+
+/// One less than the least number of the seeds.
+fn less_than_all(seeds: Vec<Seed>) -> u32 {
+    if seeds.is_empty() { return 0 }
+    let least = seeds[0].number
+    for s in seeds { least = std.num.min(least, s.number) }
+    least - 1
+}
+
+/// Are these the same moves, all later by the same number?
+fn later_by(before: Vec<Seed>, now: Vec<Seed>) -> Option<i32> {
+    if before.is_empty() || before.len() != now.len() { return .None }
+    let more = now[0].number.to_i32() - before[0].number.to_i32()
+    for i in 0..now.len() { if now[i].from != before[i].from || now[i].number.to_i32() - before[i].number.to_i32() != more { return .None } }
+    .Some(more)
+}
+
+/// The moves to the finish of a car alone in this state that owes so many events; 0 where it cannot be reached.
+pub fn RaceMap.home(r: RaceMap, m: Maps, owed: u64, row: u64, bit: u32) -> u32 {
+    let n = m.number(r.lists[r.which[owed - 1].to_u64()], row, bit)
+    if n == 0 { 0 } else { (n.to_i32() + r.more[owed - 1]).to_u32() }
+}

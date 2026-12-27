@@ -1,0 +1,155 @@
+/// Which way is ahead on a lap course (RoadMap in Java). The steps home flood both ways from the finish line, so over the
+/// first half of a lap a cell further on is further from it. Here the lap is cut open at one gate and flooded one way from
+/// either side of it: every cell holds the steps driven since the cut and the steps still to drive to it. A step may go
+/// diagonally, so one of the two counts can be blind to the way along a straight; where a count is blind its cells lie
+/// along the road and are many, and there the other one is asked.
+namespace race.ai
+
+/// One of the two cells is not on the road.
+pub const UNKNOWN: i32 = std.i32.MIN
+
+pub struct Road {
+    /// The steps once round; 0 where no gate cuts the lap open.
+    pub lap: i32
+    h: i32
+    since: Vec<i32>
+    left: Vec<i32>
+    row_since: Vec<i32>
+    row_left: Vec<i32>
+}
+
+struct Strip { c: view race.Course, m: view race.Maps, on: view Vec<i32> }
+
+/// No road map.
+pub fn Road.none(c: race.Course) -> Road { Road { lap: 0, h: c.h, since: [], left: [], row_since: [], row_left: [] } }
+
+pub fn Road.of(c: race.Course, m: race.Maps, on: Vec<i32>) -> Road {
+    if c.gates.is_empty() { return Road.none(c) }
+    let s = Strip { c: c, m: m, on: on }
+    for cut in 1..=3u64 { for side_from in 0..2i32 {
+        // From the side a car comes from it meets the gates in order.
+        let before = if side_from == 0 { -1i32 } else { 1 }
+        let gate = c.gates[cut % 3]
+        let left = s.flood(gate, before)
+        let round = s.least(left, gate, 0 - before)
+        let next = s.least(left, c.gates[(cut + 1) % 3], 0)
+        let last = s.least(left, c.gates[(cut + 2) % 3], 0)
+        if round != NEVER && 0 < last && last < next && next < round { return Road.counted(s.flood(gate, 0 - before), left, round + 1, c.h) }
+    } }
+    Road.none(c)
+}
+
+fn Road.counted(move since: Vec<i32>, move left: Vec<i32>, lap: i32, h: i32) -> Road {
+    let row_since = Vec.filled(lap.to_u64(), 0i32)
+    let row_left = Vec.filled(lap.to_u64(), 0i32)
+    for i in 0..left.len() {
+        if left[i] == NEVER || since[i] == NEVER {
+            left[i] = NEVER
+            since[i] = NEVER
+            continue
+        }
+        // On the outside of a bend the whole lap is some steps longer than on the inside.
+        left[i] = std.num.min(left[i], lap - 1)
+        since[i] = std.num.min(since[i], lap - 1)
+        row_since[since[i].to_u64()] += 1
+        row_left[left[i].to_u64()] += 1
+    }
+    Road { lap: lap, h: h, since: since, left: left, row_since: row_since, row_left: row_left }
+}
+
+/// How many cells further on the road (rx, ry) lies than (x, y): negative behind, half a lap at most either way.
+@overflow(wrap)
+pub fn Road.ahead(r: Road, x: i32, y: i32, rx: i32, ry: i32) -> i32 {
+    let i = r.cell(x, y)
+    let j = r.cell(rx, ry)
+    if i >= r.left.len() || j >= r.left.len() || r.left[i] == NEVER || r.left[j] == NEVER { return UNKNOWN }
+    let driven = r.short_way(r.since[j] - r.since[i])
+    let saved = r.short_way(r.left[i] - r.left[j])
+    let by_since = r.since_sees(i)
+    if by_since == r.since_sees(j) { return if by_since { driven } else { saved } }
+    // A bend between them: each count sees a part of the way.
+    if driven.abs() >= saved.abs() { driven } else { saved }
+}
+
+@overflow(wrap)
+fn Road.cell(r: Road, x: i32, y: i32) -> u64 { if x < 0 || y < 0 || y >= r.h { std.u64.MAX } else { (x * r.h + y).to_u64() } }
+
+fn Road.since_sees(r: Road, i: u64) -> bool { r.row_since[r.since[i].to_u64()] <= r.row_left[r.left[i].to_u64()] }
+
+@overflow(wrap)
+fn Road.short_way(r: Road, steps: i32) -> i32 {
+    let cells = steps % r.lap
+    if cells < 0 { cells += r.lap }
+    if 2 * cells > r.lap { cells - r.lap } else { cells }
+}
+
+/// The side of the gate's line a cell lies on; a cell on the line counts to the second.
+fn side(g: race.Line, x: i32, y: i32) -> i32 {
+    if (g.b.x - g.a.x) * (y.to_f64() - g.a.y) - (g.b.y - g.a.y) * (x.to_f64() - g.a.x) < 0.0 { -1 } else { 1 }
+}
+
+fn across(g: race.Line, x: i32, y: i32, nx: i32, ny: i32) -> bool { side(g, x, y) != side(g, nx, ny) && race.meet(g, race.point(x, y), race.point(nx, ny)) }
+
+fn Strip.holds(s: Strip, x: i32, y: i32) -> bool { x >= 0 && y >= 0 && x < s.c.w && y < s.c.h && s.on[(x * s.c.h + y).to_u64()] != NEVER }
+
+/// Is the step to a neighbouring cell legal? A cell of the finish line counts as road wherever it lies: off the course it has no
+/// place, and no move starts there.
+@overflow(wrap)
+fn Strip.legal(s: Strip, x: i32, y: i32, nx: i32, ny: i32) -> bool {
+    let place = s.m.place_of[(x * s.c.h + y).to_u64()]
+    place != NOWHERE && s.m.legal[place.to_u64() * 25 + (nx - x + CAP).to_u64()] >> (ny - y + CAP).to_u32() & 1 == 1
+}
+
+/// Does the box around the gate and the cells beside it hold this one?
+fn beside(g: race.Line, x: i32, y: i32) -> bool {
+    x.to_f64() >= std.num.min(g.a.x, g.b.x) - 2.0 && x.to_f64() <= std.num.max(g.a.x, g.b.x) + 2.0 && y.to_f64() >= std.num.min(g.a.y, g.b.y) - 2.0 && y.to_f64() <= std.num.max(g.a.y, g.b.y) + 2.0
+}
+
+fn Strip.steps_across(s: Strip, g: race.Line, x: i32, y: i32) -> bool {
+    if !beside(g, x, y) || !s.holds(x, y) || race.off(g, x.to_f64(), y.to_f64()).sqrt() > 1.5 { return false }
+    for k in 0..9u64 {
+        let nx = x + DX[k]
+        let ny = y + DY[k]
+        if s.holds(nx, ny) && across(g, x, y, nx, ny) && s.legal(x, y, nx, ny) { return true }
+    }
+    false
+}
+
+/// For every cell the fewest legal steps between it and the cells on one side of the gate, none across it.
+fn Strip.flood(s: Strip, g: race.Line, of: i32) -> Vec<i32> {
+    let steps = Vec.filled(s.on.len(), NEVER)
+    let queue: Vec<u64> = []
+    for x in 0..s.c.w { for y in 0..s.c.h {
+        if beside(g, x, y) && side(g, x, y) == of && s.steps_across(g, x, y) {
+            steps[(x * s.c.h + y).to_u64()] = 0
+            queue.push((x * s.c.h + y).to_u64())
+        }
+    } }
+    let head: u64 = 0
+    while head < queue.len() {
+        let cell = queue[head]
+        let x = cell.to_i32() / s.c.h
+        let y = cell.to_i32() % s.c.h
+        head += 1
+        // On the extension of a gate whose ends are no grid points rounding has a say, however far away it is.
+        let close = beside(g, x, y) || race.on_extension(g, x, y)
+        for k in 0..9u64 {
+            let nx = x + DX[k]
+            let ny = y + DY[k]
+            if !s.holds(nx, ny) || steps[(nx * s.c.h + ny).to_u64()] != NEVER || close && across(g, x, y, nx, ny) || !s.legal(nx, ny, x, y) { continue }
+            steps[(nx * s.c.h + ny).to_u64()] = steps[cell] + 1
+            queue.push((nx * s.c.h + ny).to_u64())
+        }
+    }
+    steps
+}
+
+/// The least count of the cells with a legal step across the gate, on one side of it or (`of` 0) on both.
+fn Strip.least(s: Strip, steps: Vec<i32>, g: race.Line, of: i32) -> i32 {
+    let least = NEVER
+    for x in 0..s.c.w { for y in 0..s.c.h {
+        let n = steps[(x * s.c.h + y).to_u64()]
+        if n < least && (of == 0 || side(g, x, y) == of) && s.steps_across(g, x, y) { least = n }
+    } }
+    least
+}

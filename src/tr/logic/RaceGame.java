@@ -1671,8 +1671,7 @@ public final class RaceGame {
 		} catch (final RuntimeException | Error failure) {
 			// A desktop window sat in PLAY with the AI to move and nothing
 			// scheduled, controls off and no word (review, 2026-09-29). Headless
-			// runs exit through the uncaught-exception handler, and the browser's
-			// transport reports the exception, as before.
+			// runs exit through the uncaught-exception handler, as before.
 			if (gameFrame.getDialogParent() == null)
 				throw failure;
 			stopFailedRace(mover + " (AI) failed: " + failure);

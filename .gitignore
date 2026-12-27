@@ -30,5 +30,8 @@ __pycache__/
 /web/build/
 /web/dist/
 
+# The Blood compiler's own files
+/blood/.blood/
+
 # Publication is staged from a verified artifact, never committed
 /site/

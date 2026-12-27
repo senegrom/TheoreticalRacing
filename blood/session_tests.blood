@@ -1,0 +1,146 @@
+/// The page's rules in a few short sessions. played.blood holds longer ones against Java.
+namespace race.session
+
+fn begun(settings: str, seed: i64) -> Session fails { race.properties.Malformed } { Session.of(race.properties.Properties.read(settings)?, .None, .Some(seed)) }
+
+fn Session.draw(mut s: Session, points: [(i32, i32)]) { for p in points { s.click(p.0, p.1) } }
+
+fn Session.wait(mut s: Session) { while !s.ready() { s.field[0].work() } }
+
+test "session: a closed loop with too few points is refused at its border" {
+    let s = begun("nPlayers=1\nplayer1Kind=HUMAN\ngameX=40\ngameY=30\n", 1)?
+    s.confirm()
+    s.draw([(10, 5), (10, 5), (30, 5), (30, 25), (5, 25), (5, 7)])
+    assert s.plan.left.len() == 5 && s.messages == ["Tracks intersect."]
+    s.confirm()
+    assert s.side == 0 && s.messages[1] == "A closed loop needs at least 8 points on each border for its checkpoints (this border has 5)."
+    s.take_back()
+    s.take_back()
+    s.draw([(20, 25), (5, 25), (5, 15), (5, 10), (5, 7)])
+    s.confirm()
+    assert s.plan.left.len() == 8 && s.side == 1 && s.status == "Draw right track border."
+}
+
+test "session: a drawing's checkpoints lie by length, and its closing walls run along the corridor" {
+    let s = begun("nPlayers=1\nplayer1Kind=HUMAN\ngameX=45\ngameY=85\nlaps=3\n", 1)?
+    s.confirm()
+    s.draw([(5, 8), (5, 75), (35, 75), (35, 8), (35, 5), (20, 5), (15, 5), (11, 5), (8, 5)])
+    s.confirm()
+    s.draw([(15, 16), (15, 65), (25, 65), (25, 16), (25, 15), (22, 15), (19, 15), (17, 15), (16, 15)])
+    s.confirm()
+    let c = s.field[0].course
+    assert s.phase is .Placing && s.laps == 3 && c.gates.len() == 3
+    assert c.gates[1].a.x == 5.0 && (c.gates[1].a.y - 8.0 - 194.0 / 3.0).abs() < 0.000000001 && c.gates[1].b.x == 15.0 && c.gates[1].b.y == 65.0
+    assert c.gates[2].a.x == 35.0 && (c.gates[2].a.y - 75.0 + 2.0 * 194.0 / 3.0 - 97.0).abs() < 0.000000001 && c.gates[2].b.x == 25.0
+    assert [(w.x1, w.y1, w.x2, w.y2) for w in c.closers] == [(8, 5, 7, 5), (7, 5, 5, 5), (5, 5, 5, 7), (5, 7, 5, 8), (16, 15, 15, 15), (15, 15, 15, 16)]
+}
+
+test "session: a person makes room for an AI car that finds no start" {
+    let s = begun("nPlayers=2\nplayer1Kind=HUMAN\nplayer2Kind=AI2\ngameX=20\ngameY=20\n", 1)?
+    s.confirm()
+    s.draw([(7, 10), (6, 6)])
+    s.confirm()
+    s.draw([(6, 8), (5, 7)])
+    s.confirm()
+    s.click(6, 8)
+    assert s.status == "Player 2 (AI): waiting for complete maps before choosing a start."
+    s.wait()
+    s.tick()
+    assert s.stuck == .Some("Player 2 (AI) couldn't find a start position.") && s.undo && !s.ok
+    s.take_back()
+    assert s.stuck == .None && s.race.cars.is_empty()
+    s.click(7, 8)
+    assert s.race.cars.len() == 2 && s.race.cars[1].x == 6 && s.race.cars[1].y == 8 && s.ok
+    s.confirm()
+    assert s.phase is .Racing
+}
+
+test "session: no AI car takes a cell before the last map is there" {
+    // The person takes its place at once, or after one, two, three of the four steps: the finish map, the road, the race map, the cells' values.
+    for before in 0..4u64 {
+        let s = Session.of(race.properties.Properties.read("nPlayers=3\nplayer1Kind=HUMAN\nplayer2Kind=AI1\nplayer3Kind=AI2\nlaps=2\n")?, .Some(race.Plan.read(LOOP)?), .Some(1))
+        let grid = race.ai.grid_cells(s.field[0].course)
+        for _ in 0..before { s.field[0].work() }
+        for step in before..4 {
+            assert !s.ready() && s.field[0].cells.is_empty()
+            for at in grid { s.click(at.0, at.1) }
+            s.tick()
+            s.confirm()
+            assert s.phase is .Placing && s.race.cars.len() == 1 && s.status == "Player 2 (AI): waiting for complete maps before choosing a start."
+            s.field[0].work()
+        }
+        assert s.ready() && s.race.cars.len() == 1
+        s.tick()
+        assert s.race.cars.len() == 3 && s.ok
+    }
+}
+
+test "session: the starting cells are valued once for all AI cars, which place in their turn" {
+    let s = Session.of(race.properties.Properties.read("nPlayers=4\nplayer1Kind=AI1\nplayer2Kind=HUMAN\nplayer3Kind=AI2\nplayer4Kind=AI1\n")?, .Some(race.Plan.read(LOOP)?), .Some(1))
+    s.wait()
+    s.tick()
+    s.tick()
+    assert s.race.cars.len() == 1 && s.awaits_person()
+    // Another value for a cell shows whether the cars after it read the one table or make their own.
+    let free = [k for k in 0..s.field[0].cells.len() if s.field[0].cells[k].x != s.race.cars[0].x || s.field[0].cells[k].y != s.race.cars[0].y]
+    let (person, best) = (s.field[0].cells[free[0]], free[1])
+    s.field[0].cells[best].turns = 1
+    s.click(person.x, person.y)
+    assert s.race.cars.len() == 4 && s.race.cars[2].x == s.field[0].cells[best].x && s.race.cars[2].y == s.field[0].cells[best].y
+    let last = (s.race.cars[3].x, s.race.cars[3].y)
+    s.take_back()
+    assert s.race.cars.len() == 1 && s.awaits_person()
+    s.click(person.x, person.y)
+    assert s.race.cars.len() == 4 && (s.race.cars[3].x, s.race.cars[3].y) == last && s.field[0].cells[best].turns == 1
+}
+
+test "session: a crash needs consent, and undo takes the answers back with the move" {
+    let s = begun("nPlayers=2\nplayer1Kind=HUMAN\nplayer2Kind=AI1\naiStartPlacement=legacy\ngameX=60\ngameY=20\n", 7)?
+    s.confirm()
+    s.draw([(3, 4), (56, 4)])
+    s.confirm()
+    s.draw([(3, 14), (56, 14)])
+    s.confirm()
+    s.click(3, 4)
+    s.wait()
+    s.confirm()
+    let log = s.log.len()
+    s.move_person(1, false)
+    assert s.turns == 0 && s.looked_at == .Some(1) && s.path == [(3, 3)] && s.log.len() == log
+    s.move_person(8, false)
+    s.tick()
+    s.move_person(2, false)
+    s.tick()
+    s.tick()
+    assert s.turns == 4 && s.awaits_person() && s.race.cars[0].x == 6 && s.drivers[0].history == [(3, 4), (4, 5), (6, 5)]
+    s.take_back()
+    assert s.turns == 2 && s.awaits_person() && s.race.cars[0].x == 4 && s.drivers[1].history.len() == 2
+    s.take_back()
+    assert s.turns == 0 && s.log.len() == log && !s.undo
+    s.move_person(1, true)
+    assert s.phase is .Finished && s.drivers[0].outcome == "CRASH" && s.race.cars[0].place == 2 && s.race.cars[1].place == 1
+    assert std.text.from_utf8_lossy(s.log).ends_with("1 p1 HUMAN N v(0,0)→(0,-1) (3,4)→(3,3) CRASH place=2\n# results\n1. Player 2\n2. Player 1\n")
+}
+
+test "bridge: the state goes out whole once, then what has changed" {
+    let b = race.bridge.Bridge.new()
+    let ask = "[\"create\",\"\",\"nPlayers=1\\nplayer1Name=A\\\\ \\\"B\\\"\",\"\"]"
+    let whole = std.text.from_utf8_lossy(b.call(std.bytes.of_str(ask)))
+    assert whole.starts_with("{\"result\":{\"_snapshot\":\"full\",\"_revision\":1,\"phase\":\"START\"") && whole.contains("\"name\":\"A \\\"B\\\"\"")
+    let change = std.text.from_utf8_lossy(b.call(std.bytes.of_str("[\"ok\"]")))
+    assert change.starts_with("{\"result\":{\"_snapshot\":\"delta\",\"_base\":1,\"_revision\":2,\"set\":{\"phase\":\"DRAWTRACK\"") && !change.contains("\"players\"")
+    assert std.text.from_utf8_lossy(b.call(std.bytes.of_str("[\"click\",87,0]"))) == "{\"error\":\"Click is outside the grid\"}"
+    assert std.text.from_utf8_lossy(b.call(std.bytes.of_str("[\"preview\",4]"))) == "{\"error\":\"It is not a human turn\"}"
+}
+
+test "bridge: seeds as Java's Long.parseLong reads them" {
+    let whys = ["+5", "-7", "9223372036854775807", "", " ", "9223372036854775808", " 5", "5x", "+", "+-5"]
+    let told: Vec<str> = []
+    for seed in whys {
+        let b = race.bridge.Bridge.new()
+        let answer = std.text.from_utf8_lossy(b.call(std.bytes.of_str("[\"create\",\"\",\"\",\"$seed\"]")))
+        told.push(if answer.starts_with("{\"result\"") { "read" } else { answer })
+    }
+    for i in 0..5u64 { assert told[i] == "read" }
+    for i in 5..10u64 { assert told[i] == "{\"error\":\"For input string: \\\"${whys[i]}\\\"\"}" }
+}

@@ -8,10 +8,19 @@ concurrency:
   cancel-in-progress: true
 jobs:
   parity:
-    runs-on: ubuntu-latest
+    # Ubuntu 24.04, not ubuntu-latest: the page's engine is built with its clang
+    # and lld 18, and the checked-in module has to come out byte for byte. Later
+    # images have other versions of them (web/scripts/engine_module.py).
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
+    env:
+      BLOOD_CC: /usr/bin/clang-18
+      BLOOD_WASM_LD: /usr/bin/wasm-ld-18
     steps:
       - uses: actions/checkout@v7
+      # A change of one engine alone ends here, before anything is built.
+      - name: The desktop's engine and its port were changed together
+        run: python3 blood/engines.py check
       - name: Archive corresponding source
         run: git archive --format=tar.gz --output=/tmp/browser-source.tar.gz HEAD
       - uses: actions/upload-artifact@v7
@@ -25,20 +34,31 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
+      - name: Set up the Blood compiler, checked against its SHA-256
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 5 -o blood.tar.gz https://github.com/anomalyco/blood/releases/download/v0.0.21/blood-0.0.21-linux-x86_64.tar.gz
+          echo "d04da5052614a835d88a8b8f8e6a49d1a0351bdb8d20b0428f71d397247ab53c  blood.tar.gz" | sha256sum --check
+          mkdir blood
+          tar -xzf blood.tar.gz -C blood
+          echo "$PWD/blood" >> "$GITHUB_PATH"
+      - name: Build the engine from its sources and compare it with the checked-in module
+        run: python3 web/scripts/engine_module.py verify
+      - name: The engine's own tests
+        working-directory: blood
+        run: blood test --release
       - name: Install icon build dependencies
         run: python3 -m pip install -r web/requirements-icons.txt
-      - name: Build the same engine for browsers
+      - name: Build the site
         run: sh web/build.sh
-      - name: Complete native parity and existing goldens
+      - name: The same races, sessions and courses as on the desktop
         run: python3 web/tests/parity.py
-      - name: HTTP byte-range transport
-        run: python3 web/tests/server_test.py
-      - name: Publishing transport contracts
+      - name: The page's engine plays the recorded sessions; watchdogs
+        run: node --test web/tests/*.test.mjs
+      - name: Publishing contracts
         run: python3 -m unittest discover -s web/tests -p 'test_*.py'
-      - name: Non-destructive engine watchdog tests
-        run: node --test web/tests/engine.test.mjs
       - name: JavaScript syntax
-        run: for f in web/*.js; do node --check "$f"; done
+        run: for f in web/*.js web/tests/*.mjs; do node --check "$f"; done
       - uses: actions/upload-artifact@v7
         with:
           name: browser-webapp
@@ -49,7 +69,9 @@ jobs:
         if: always()
         with:
           name: browser-native-parity
-          path: web/build/parity/
+          path: |
+            web/build/parity/
+            !web/build/parity/reference/
           retention-days: 7
   browsers:
     # The browsers test the artifact parity built and Pages publishes -- not a
@@ -61,9 +83,7 @@ jobs:
     # 2026-11-18. Move both together: a Playwright that supports the new image,
     # then the image.
     runs-on: ubuntu-24.04
-    # Two whole AI races in the browser JVM, each allowed 30 minutes since round
-    # 303's aware forecasts (2026-10-11) and 60 since rounds 305/309 (2026-10-16).
-    timeout-minutes: 150
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -86,9 +106,12 @@ jobs:
       - name: UI interaction and layout regressions
         if: ${{ !cancelled() }}
         run: python3 web/tests/ui_e2e.py --browser ${{ matrix.browser }}
-      - name: Real browser JVM golden race and UI
+      - name: Golden races and UI in the real browser
         if: ${{ !cancelled() }}
         run: python3 web/tests/browser_e2e.py --browser ${{ matrix.browser }}
+      - name: Without a network, and from one version to the next
+        if: ${{ !cancelled() }}
+        run: python3 web/tests/offline_e2e.py --browser ${{ matrix.browser }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:

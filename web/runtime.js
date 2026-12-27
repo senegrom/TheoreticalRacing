@@ -1,70 +1,40 @@
-// Dedicated worker: never import this file as a document script.
-// The original Java algorithms, including their threads, live in this realm.
+import {load} from './race.js';
+// Dedicated worker: the race engine with one race. First {engine} in and {ready} out, then {id, method, args} in, {id, result} or
+// {id, error} out; {status}, {progress} and {fatal} on the way (engine.js).
 const send = message => self.postMessage({scope: 'theoretical-racing', ...message});
-// This build's engine identity and its jar, named after it: stamped into the
-// published copy by web/scripts/engine_identity.py. A page of one deploy thus
-// never loads another deploy's jar from a cache under the same URL (review,
-// 2026-09-29).
-const ENGINE_BUILD = '__ENGINE_BUILD__';
-const ENGINE_JAR = '__ENGINE_JAR__';
-const describe = async error => {
-  try { return String((await error?.getMessage?.()) ?? error?.message ?? error); }
-  catch { return 'The Java engine failed'; }
+const describe = (error, broken = 'The race engine failed or ran out of memory.') => error instanceof WebAssembly.RuntimeError ? broken : String(error?.message ?? error);
+const METHODS = new Set(['create', 'tick', 'click', 'ok', 'undo', 'preview', 'move', 'snapshot', 'log']);
+
+let engine = null, preparing = false;
+
+/** The maps of a course are worked out one step after the other, each announced, with room for messages in between. */
+const turn = new MessageChannel();
+function report({ready, progress}) {
+  send({progress: {...progress, kind: 'preparation'}});
+  preparing = !ready;
+  if (preparing) turn.port2.postMessage(0);
+}
+turn.port1.onmessage = () => {
+  // The maps take nearly all the memory of a race: an engine that breaks down here has most likely run out of it.
+  try { report(engine.call('prepare')); } catch (error) {
+    console.error(error);
+    send({fatal: describe(error, 'The maps of this course could not be worked out, most likely for want of memory. Choose a smaller course, or draw a narrower road.')});
+  }
 };
-self.addEventListener('unhandledrejection', event => {
-  event.preventDefault();
-  describe(event.reason).then(fatal => send({fatal}));
+
+function answer({id, method, args}) {
+  try {
+    if (!METHODS.has(method) || !Array.isArray(args)) throw new Error('Invalid engine request');
+    const result = engine.call(method, ...args);
+    send({id, result});
+    // A finished course needs its maps: a given one at once, a drawn one after its second border.
+    if (!preparing && (result.ready ?? result.set?.ready) === false) report(engine.call('readiness'));
+  } catch (error) { send({id, error: describe(error)}); }
+}
+
+send({status: 'Loading the race engine…'});
+self.addEventListener('message', ({data: message}) => {
+  if (message?.scope !== 'theoretical-racing') return;
+  if (message.engine) load(message.engine).then(loaded => { engine = loaded; send({ready: true}); }, error => send({fatal: describe(error)}));
+  else if (Number.isSafeInteger(message.id) && message.id > 0) answer(message);
 });
-(async () => {
-  if (ENGINE_BUILD.startsWith('__') || ENGINE_JAR.startsWith('__'))
-    throw new Error('This worker is an unbuilt source file. Build the site with web/build.sh.');
-  const jar = new URL('./' + ENGINE_JAR, self.location.href);
-  send({status: 'Checking the game download…'});
-  const probe = await fetch(jar, {headers: {Range: 'bytes=0-0'}});
-  await probe.body?.cancel();
-  // A page cached from an earlier deploy names a jar the site no longer has.
-  if (probe.status === 404) throw new Error('This page belongs to an earlier version of the site. Reload the page to race.');
-  if (probe.status !== 206) throw new Error('The web host must support HTTP byte-range requests. For local play, use python3 web/serve.py.');
-  send({status: 'Downloading the Java runtime…'});
-  importScripts('https://cjrtnc.leaningtech.com/4.3/loader.js');
-  send({status: 'Starting Java in a background worker…'});
-  await cheerpjInit({
-    version: 17, status: 'none',
-    overrideDocumentBase: new URL('./', self.location.href).href,
-    // Earlier versions kept their maps in IndexedDB; the bridge deletes them.
-    javaProperties: ['java.awt.headless=true', 'user.home=/files', 'tr.dropStoredMaps=true'],
-    preloadProgress: (done, total) => send({progress: {
-      phase: 'Loading runtime resources', done, total, unit: 'resources', kind: 'runtime'
-    }}),
-    natives: {
-      // Read-only telemetry. Never call back into a referee, change a score,
-      // interrupt a search or return a value used in game decisions.
-      Java_tr_browser_Progress_report: (_lib, phase, done, total, pass, stage, stages, complete) => {
-        send({progress: {phase, done, total, pass, stage, stages, complete, kind: 'preparation', unit: total > 0 ? 'scan' : 'states explored'}});
-      }
-    }
-  });
-  send({status: 'Loading the original racing engine…'});
-  const library = await cheerpjRunLibrary(`/app${jar.pathname}`);
-  const Bridge = await library.tr.logic.BrowserBridge;
-  const bridge = await new Bridge();
-  // The jar's own identity must match (a jar too old to report one does not):
-  // refuse before the first race, not midway through.
-  let built = null;
-  try { built = String(await bridge.build()); } catch { /* a jar without build() */ }
-  if (built !== ENGINE_BUILD)
-    throw new Error('This page and its game engine come from different versions of the site. Reload the page to race.');
-  const allowed = new Set(['create', 'tick', 'click', 'ok', 'undo', 'preview', 'move', 'snapshot', 'readiness', 'log']);
-  let queue = Promise.resolve();
-  self.addEventListener('message', ({data: message}) => {
-    if (!message || message.scope !== 'theoretical-racing' || !Number.isSafeInteger(message.id) || message.id <= 0) return;
-    queue = queue.then(async () => {
-      try {
-        if (!allowed.has(message.method) || !Array.isArray(message.args)) throw new Error('Invalid engine request');
-        const raw = await bridge[message.method](...message.args);
-        send({id: message.id, result: message.method === 'log' ? raw : JSON.parse(raw)});
-      } catch (error) { send({id: message.id, error: await describe(error)}); }
-    });
-  });
-  send({ready: true});
-})().catch(async error => send({fatal: await describe(error)}));

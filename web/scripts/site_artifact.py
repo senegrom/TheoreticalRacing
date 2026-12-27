@@ -7,17 +7,27 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
+import time
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = 'asset-manifest.json'
 REVISION_LINK = re.compile(r'<a id="build-revision"[^>]*>[^<]*</a>')
-REQUIRED = {
-    '.nojekyll', 'index.html', 'app.css', 'app.js', 'activity.js', 'board.js',
-    'engine.js', 'runtime.js', 'racing.jar', 'tracks.json',
-    'manifest.webmanifest', 'deployment.json', 'track-hashes.json',
-    'engine-sources.json', 'icon-hashes.json', 'LICENSE.txt', 'favicon.ico',
+VERSION = re.compile(r'<meta name="version" content="(\d+)">')
+KEPT = re.compile(r'(?m)^const VERSION = \d+, FILES = \{.*?\};')
+# The page and what it asks for in use: the service worker keeps it for use without a network.
+PAGE = {
+    'index.html', 'manifest.webmanifest', 'BLOOD-LICENSES.txt',
+    'icons/racing-192.png', 'icons/racing-favicon-v3.ico',
+    'icons/racing-tab-16-v3.png', 'icons/racing-tab-32-v3.png',
+}
+# What a system asks for once, when it installs the page.
+INSTALLED = {
+    'icons/racing-apple-152-v3.png', 'icons/racing-apple-167-v3.png',
     'icons/racing-apple-180-v3.png', 'icons/racing-app-192-v3.png',
     'icons/racing-app-512-v3.png', 'icons/racing-maskable-512-v3.png',
+}
+REQUIRED = PAGE | INSTALLED | {
+    '.nojekyll', 'sw.js', 'deployment.json', 'icon-hashes.json', 'LICENSE.txt', 'favicon.ico',
 }
 
 
@@ -60,16 +70,28 @@ def revision_link(source, repository):
             f'target="_blank" rel="noopener">Build {source[:7]}</a>')
 
 
-def seal(directory, source, repository):
+def kept(version, hashes):
+    """The service worker's line: which version it keeps, and which files with which hashes."""
+    page = {name: hashes[name] for name in sorted(PAGE & hashes.keys())}
+    return f'const VERSION = {version}, FILES = {json.dumps(page)};'
+
+
+def stamp(path, place, words):
+    text, count = place.subn(lambda _: words, path.read_text(encoding='utf-8'))
+    if count != 1:
+        raise ValueError(f'Expected exactly one place in {path.name} for: {words[:60]}')
+    path.write_text(text, encoding='utf-8')
+
+
+def seal(directory, source, repository, version):
+    """`version` is the time of the commit: the browsers go to a later one, never back (web/sw.js)."""
     # Local source archives without .git may build, but cannot claim a revision.
     if source is not None:
         check_identity(source, repository)
     # Stamp before hashing/testing, never modify tested HTML during publication.
-    page = directory / 'index.html'
-    html, count = REVISION_LINK.subn(revision_link(source, repository), page.read_text(encoding='utf-8'))
-    if count != 1:
-        raise ValueError('Expected exactly one build-revision source link')
-    page.write_text(html, encoding='utf-8')
+    stamp(directory / 'index.html', REVISION_LINK, revision_link(source, repository))
+    stamp(directory / 'index.html', VERSION, f'<meta name="version" content="{version}">')
+    stamp(directory / 'sw.js', KEPT, kept(version, files(directory)))
     write_json(directory / 'deployment.json', dict(source=source, repository=repository))
     write_json(directory / MANIFEST, dict(schema=1, source=source, repository=repository, files=files(directory)))
 
@@ -96,15 +118,17 @@ def verify(directory, source, repository):
     marker = json.loads((directory / 'deployment.json').read_text(encoding='utf-8'))
     if marker != dict(source=source, repository=repository):
         raise ValueError('Deployment marker does not identify the tested commit')
-    links = REVISION_LINK.findall((directory / 'index.html').read_text(encoding='utf-8'))
-    if links != [revision_link(source, repository)]:
+    page = (directory / 'index.html').read_text(encoding='utf-8')
+    if REVISION_LINK.findall(page) != [revision_link(source, repository)]:
         raise ValueError('Build source link does not identify the tested commit')
-    # All bundled tracks and exported icons must be present, not just the entrypoint.
-    tracks = json.loads((directory / 'track-hashes.json').read_text(encoding='utf-8'))
+    versions = VERSION.findall(page)
+    if len(versions) != 1 or KEPT.findall((directory / 'sw.js').read_text(encoding='utf-8')) != [kept(versions[0], declared)]:
+        raise ValueError('The service worker does not keep the files of this version')
+    # All exported icons must be present, not just those the page asks for.
     icons = json.loads((directory / 'icon-hashes.json').read_text(encoding='utf-8'))['files']
-    for name, sha in {**{'tracks/' + n: h for n, h in tracks.items()}, **icons}.items():
+    for name, sha in icons.items():
         if declared.get(name) != sha:
-            raise ValueError(f'Missing or inconsistent track/icon: {name}')
+            raise ValueError(f'Missing or inconsistent icon: {name}')
     return manifest
 
 
@@ -129,12 +153,17 @@ def main():
     parser.add_argument('--sha', default=os.environ.get('GITHUB_SHA'))
     parser.add_argument('--repository', default=os.environ.get('GITHUB_REPOSITORY', 'senegrom/TheoreticalRacing'))
     args = parser.parse_args()
-    if args.action == 'seal' and not args.sha:
+    if args.action == 'seal':
         try:
-            args.sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True, stderr=subprocess.DEVNULL).strip()
-        except subprocess.CalledProcessError:
-            pass
-    {'seal': seal, 'verify': verify, 'prepare': prepare}[args.action](args.directory, args.sha, args.repository)
+            commit = subprocess.check_output(['git', 'show', '-s', '--format=%H %ct', args.sha or 'HEAD'], cwd=ROOT, text=True, stderr=subprocess.DEVNULL)
+            args.sha, version = commit.split()
+        except (OSError, subprocess.CalledProcessError):
+            version = 0  # a source archive
+        if int(version) > time.time():
+            raise ValueError('The commit is dated in the future: until then no newer version could take the place of this one')
+        seal(args.directory, args.sha, args.repository, version)
+    else:
+        {'verify': verify, 'prepare': prepare}[args.action](args.directory, args.sha, args.repository)
     print(f'{args.action}: {args.directory} ({args.sha or "local, unversioned"})')
 
 

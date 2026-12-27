@@ -1,15 +1,26 @@
-import {Engine} from './engine.js?v=0';
-import {Activity, setText} from './activity.js?v=0';
-import {Board} from './board.js?v=0';
+import {Engine} from './engine.js';
+import {Activity, setText} from './activity.js';
+import {Board} from './board.js';
+import {Offline, forgetJava} from './offline.js';
 
 const $ = id => document.getElementById(id);
 const names = ['North-west', 'North', 'North-east', 'West', 'No acceleration', 'East', 'South-west', 'South', 'South-east'];
 const arrows = ['↖', '↑', '↗', '←', '·', '→', '↙', '↓', '↘'];
 const colors = ['#0000ff', '#ff0000', '#00ff00', '#ffff00', '#00ffff', '#ffc800', '#808080', '#ff00ff', '#000000'];
-// Java takes seconds to load: the first race's engine starts while that race is being set up.
+const catalog = JSON.parse($('courses').textContent);
+// The first race's engine loads while that race is being set up.
 let spare = null;
-let catalog = [], engine = null, state = null, busy = false, polling = false, failed = false, paused = false, timer, generation = 0, raceName = '';
-let operation = '', preparation = null, bootStatus = '';
+let engine = null, state = null, busy = false, failed = false, paused = false, timer, generation = 0, raceName = '';
+// `late`: the engine has been at its work for longer than a moment. Most answers come within a few milliseconds; to say each time
+// that it is working would only make the page flicker.
+let operation = '', preparation = null, bootStatus = '', late = false;
+// Set while the page changes over to a newer version with a race that has just been set up, to the pace of its AI cars: that version's
+// page starts it.
+const CHANGED_OVER = 'theoretical-racing-changed-over';
+const notStored = $('offline-state').textContent;
+const offline = new Offline(Number(document.querySelector('meta[name=version]').content), stored => {
+  $('offline-state').textContent = !stored ? notStored : offline.newer ? 'A newer version is stored on this device. It starts with the next race.' : 'This device has everything it needs: races start without a network too.';
+});
 const activity = new Activity($('work-status'));
 let roster = Array.from({length: 9}, (_, i) => ({name: `Player ${i + 1}`, kind: i === 0 ? 'HUMAN' : 'AI2', color: colors[i]}));
 const board = new Board($('board'), p => {
@@ -33,46 +44,18 @@ function human() { return state?.phase === 'PLAY' && state.players[state.current
 function modalOpen() { return $('setup').open || $('instructions').open || $('installation').open; }
 function schedule() {
   clearTimeout(timer);
-  if (!engine || !state || busy || polling || failed || state.placementFailure || modalOpen() || document.hidden || state.phase === 'FINISHED') return;
-  const ai = state.phase === 'PLAY' && !human();
-  const placingAi = state.phase === 'PLACEPLAYERS' && state.players[state.current]?.kind !== 'HUMAN' && state.current < state.players.length;
-  if (!state.ready || placingAi || (ai && !paused)) {
-    timer = setTimeout(state.ready ? () => act('tick') : pollReadiness, !state.ready ? 400 : Number($('speed').value));
-  }
-}
-async function pollReadiness() {
-  if (!engine || busy || polling || failed) return;
-  const current = engine, token = generation;
-  polling = true;
-  try {
-    // A tiny readiness probe avoids repeatedly serializing the whole track,
-    // rescanning start cells and redrawing histories while Java is computing.
-    const ready = await current.call('readiness');
-    if (token !== generation) return;
-    if (ready.failure) throw new Error(ready.failure);
-    if (ready.ready) {
-      const next = await current.call('snapshot');
-      if (token === generation) accept(next);
-    }
-  } catch (error) {
-    if (token === generation && error.name !== 'AbortError') {
-      failed = true; current.destroy(); notice(`${error.message} Start a new race to recover.`);
-    }
-  } finally {
-    if (token === generation) { polling = false; render(); schedule(); }
-  }
+  if (!engine || !state || busy || failed || state.placementFailure || modalOpen() || document.hidden || state.phase === 'FINISHED') return;
+  // Once the maps are there, the AI cars that are next take their places.
+  if (!state.ready) { if (preparation?.complete) timer = setTimeout(() => act('tick'), 0); return; }
+  if (state.phase === 'PLAY' && !human() && !paused) timer = setTimeout(() => act('tick'), Number($('speed').value));
 }
 const warnBeforeLeave = event => { event.preventDefault(); event.returnValue = ''; };
 function accept(next) {
   const old = state;
   state = next;
   window.removeEventListener('beforeunload', warnBeforeLeave);
-  if (next.phase !== 'FINISHED' && !next.failure) window.addEventListener('beforeunload', warnBeforeLeave);
-  // A failed engine is never called again (export and every action check
-  // `failed`): stop its worker, as the other failure paths do, rather than
-  // leave its threads running until the next race (review, 2026-09-28).
-  if (next.failure) { failed = true; engine?.destroy(); notice(`Engine error: ${next.failure}. No replacement AI has been substituted. Start a new race to recover.`); }
-  else if (next.placementFailure) notice(`${next.placementFailure} ${placementRecovery(next)}`);
+  if (next.phase !== 'FINISHED') window.addEventListener('beforeunload', warnBeforeLeave);
+  if (next.placementFailure) notice(`${next.placementFailure} ${placementRecovery(next)}`);
   else if (next.phase === 'FINISHED') notice();
   else if (next.messages?.length) notice(next.messages.join(' '));
   else if (old?.placementFailure || old?.turn !== next.turn) notice();
@@ -86,22 +69,30 @@ function accept(next) {
   }
   render();
 }
+/** The state to show when a course has just been given to the engine. The maps of most are there within a tenth of a
+ *  second, and then the AI cars that are next take their places in the same breath: the grid appears finished. Longer work is
+ *  shown as it goes. */
+async function settled(current, next) {
+  return next.ready || !await current.soon(300) ? next : current.call('tick');
+}
 async function act(method, ...args) {
   if (!engine || busy || failed) return;
   const current = engine, token = generation;
-  busy = true; operation = method;
+  busy = true; operation = method; late = false;
   if (method === 'ok') preparation = null;
   clearTimeout(timer); render();
+  const clock = setTimeout(() => { late = true; render(); }, 150);
   try {
-    const next = await current.call(method, ...args);
-    if (token === generation) accept(next);
+    const next = await current.call(method, ...args), shown = method === 'ok' ? await settled(current, next) : next;
+    if (token === generation) { busy = false; accept(shown); }
   } catch (error) {
     if (token === generation && error.name !== 'AbortError') {
       failed = true; current.destroy();
       notice(`${error.message} Start a new race to recover.`);
     }
   } finally {
-    if (token === generation) { busy = false; render(); schedule(); }
+    clearTimeout(clock);
+    if (token === generation) { if (busy) { busy = false; render(); } schedule(); }
   }
 }
 function placementRecovery(s) {
@@ -109,33 +100,24 @@ function placementRecovery(s) {
 }
 function renderWork() {
   if (!engine || state?.phase === 'FINISHED') { activity.hide(); return; }
-  const preparing = !state || ['START', 'DRAWTRACK', 'PLACEPLAYERS'].includes(state.phase);
-  const plan = ['START', 'DRAWTRACK'].includes(state?.phase) && !preparation?.stage ? {stage:1, stages:6} : preparation;
-  activity.setPreparation(preparing, plan, state?.phase === 'PLACEPLAYERS' && state.ready && !failed);
+  activity.setPreparation(!failed && (!state || ['START', 'DRAWTRACK', 'PLACEPLAYERS'].includes(state.phase)), preparation);
   if (failed) { activity.idle('Engine stopped', 'Start a new race to recover.'); return; }
-  if (!state) {
-    activity.show(`startup-${generation}`, 'Preparing your race', preparation || {phase: bootStatus || 'Loading the Java runtime…'});
-  } else if (!state.ready) {
-    activity.show(`startup-${generation}`, 'Building shared track maps', preparation);
-  } else if (busy) {
-    const driver = state.players[state.current];
+  const driver = state?.players[state.current];
+  if (!state || !state.ready) {
+    activity.show(`startup-${generation}`, 'Preparing your race', preparation?.phase || bootStatus);
+  } else if (busy && late) {
     const label = operation === 'tick' && !human() ? `${driver?.name || 'AI'} is thinking…` :
       ({preview:'Calculating move preview…', move:'Applying your move…', undo:'Restoring your turn…',
         ok:'Preparing the race…', click:'Updating the track…', log:'Preparing race log…'})[operation] || 'Engine working…';
-    activity.show(`action-${generation}-${state.turn}-${operation}`, label,
-      preparation && operation === 'ok' ? preparation : {phase: operation === 'tick' ? 'Evaluating the original AI search. Remaining work is unknown.' : 'Waiting for the original Java engine.'});
+    activity.show(`action-${generation}-${state.turn}-${operation}`, label, operation === 'tick' ? 'Searching for the best move. How much work is left is not known.' : 'Waiting for the race engine.');
   } else if (state.placementFailure) {
     activity.idle('Starting grid blocked', placementRecovery(state));
-  } else if (state.phase === 'PLACEPLAYERS' && state.players[state.current]?.kind !== 'HUMAN' && state.current < state.players.length) {
-    activity.show(`placement-${generation}-${state.current}`, `${state.players[state.current].name} · choosing starting cell`,
-      {phase: 'Scoring free cells using completed maps and cars already placed.'});
   } else if (state.phase === 'PLAY' && !human() && !paused) {
     // Include the pacing gap in the AI-turn slot rather than flashing it off.
-    activity.show(`action-${generation}-${state.turn}-tick`, `${state.players[state.current].name} · AI turn`,
-      {phase: 'Next move will begin after the selected pacing delay.'});
-  } else {
+    activity.show(`action-${generation}-${state.turn}-tick`, `${driver.name} · AI turn`, 'AI cars move at the selected pace.');
+  } else if (!busy) {
     const label = state.phase === 'PLAY' ? (human() ? 'Ready' : 'AI paused') : state.phase === 'PLACEPLAYERS' ? 'Track maps ready' : 'Draw your circuit';
-    const detail = state.phase === 'PLAY' ? (human() ? 'Engine ready.' : 'Choose Step or Resume AI.') : state.phase === 'PLACEPLAYERS' ? 'Maps are shared by all drivers. Finish placing cars, then start.' : 'Preparation starts when both borders are confirmed.';
+    const detail = state.phase === 'PLAY' ? (human() ? 'Your turn.' : 'Choose Step or Resume AI.') : state.phase === 'PLACEPLAYERS' ? (state.ok ? 'Start the race when you are ready.' : 'Finish placing cars, then start.') : 'The course is worked out when both borders are confirmed.';
     activity.idle(label, detail);
   }
 }
@@ -162,7 +144,10 @@ function render() {
   setDisabled($('more-export'), exportDisabled);
   renderWork();
   document.querySelector('.decision').setAttribute('aria-busy', String(busy));
-  if (!s) return;
+  if (!s) {
+    if (late && engine && !failed) { $('driver').textContent = 'Preparing your race'; setText($('status'), bootStatus); $('phase').textContent = 'Preparing the race'; }
+    return;
+  }
   document.body.dataset.phase = s.phase;
   document.body.dataset.turn = s.turn;
   document.body.classList.toggle('loading', !s.ready);
@@ -173,7 +158,7 @@ function render() {
   $('grid-label').textContent = `${s.cols} × ${s.rows} grid`;
   $('decision-eyebrow').textContent = s.phase === 'FINISHED' ? 'Results' : 'At the wheel';
   $('driver').textContent = s.phase === 'FINISHED' ? 'Final classification' : s.phase === 'START' ? 'Draw your circuit' : s.phase === 'DRAWTRACK' ? (s.current === 0 ? 'Left border' : 'Right border') : driver?.name ?? 'Ready to race';
-  setText($('status'), failed ? 'The engine stopped. Start a new race to recover.' : s.phase === 'FINISHED' ? 'Race complete. Save the log or start another race.' : !s.ready ? 'Building the original reachability maps…' : paused && s.phase === 'PLAY' && !human() ? (busy ? 'Pausing after the current AI move…' : 'AI paused. Choose Step or Resume AI.') : s.status);
+  setText($('status'), failed ? 'The engine stopped. Start a new race to recover.' : s.phase === 'FINISHED' ? 'Race complete. Save the log or start another race.' : !s.ready ? 'Working out the course…' : paused && s.phase === 'PLAY' && !human() ? (busy ? 'Pausing after the current AI move…' : 'AI paused. Choose Step or Resume AI.') : s.status);
   $('driver').title = $('driver').textContent;
   $('status').title = $('status').textContent;
   $('telemetry').textContent = s.phase === 'PLAY' && driver ? `Position ${driver.position.join(', ')}  ·  Velocity ${driver.velocity.join(', ')}` : s.phase === 'DRAWTRACK' ? `${(s.current === 0 ? s.left : s.right).length} border points` : '';
@@ -199,7 +184,7 @@ function render() {
     button.lastElementChild.textContent = move && !move.legal ? '×' : '';
   }
   const chosen = s.moves.find(m => m.index === s.selected);
-  $('move-detail').textContent = chosen ? `To (${chosen.position.join(', ')}) · velocity (${chosen.velocity.join(', ')}) · ${chosen.timeout ? 'race turn limit reached' : !chosen.legal ? 'crash' : chosen.finishes ? 'finish' : chosen.lap ? 'lap crossing' : 'legal move'}` : human() ? 'Select an acceleration, then confirm.' : 'Each move is decided by the original Java engine.';
+  $('move-detail').textContent = chosen ? `To (${chosen.position.join(', ')}) · velocity (${chosen.velocity.join(', ')}) · ${chosen.timeout ? 'race turn limit reached' : !chosen.legal ? 'crash' : chosen.finishes ? 'finish' : chosen.lap ? 'lap crossing' : 'legal move'}` : human() ? 'Select an acceleration, then confirm.' : 'AI cars choose their own moves.';
   $('confirm').hidden = s.phase !== 'PLAY';
   setDisabled($('confirm'), busy || failed || !human() || !chosen);
   $('confirm').classList.toggle('danger', Boolean(chosen && !chosen.legal));
@@ -269,8 +254,8 @@ $('zoom-in').addEventListener('click', () => board.zoom(1.4));
 $('zoom-out').addEventListener('click', () => board.zoom(1 / 1.4));
 $('stop-work').addEventListener('click', () => {
   if (!engine || !window.confirm('Stop this race? Current race progress will be discarded.')) return;
-  ++generation; clearTimeout(timer); engine.destroy(); engine = null;
-  busy = false; polling = false; failed = false; state = null; preparation = null;
+  ++generation; clearTimeout(timer); engine?.destroy(); engine = null;
+  busy = false; failed = false; state = null; preparation = null;
   activity.hide(); document.body.classList.remove('loading'); document.body.dataset.phase = 'STOPPED';
   document.querySelector('.decision').setAttribute('aria-busy', 'false');
   window.removeEventListener('beforeunload', warnBeforeLeave);
@@ -281,7 +266,7 @@ $('stop-work').addEventListener('click', () => {
   $('status').textContent = 'Choose a new race to start again.';
   $('setup').showModal(); preview.fit();
 });
-$('new-race').addEventListener('click', () => { clearTimeout(timer); $('header-more').open = false; $('setup').showModal(); preview.fit(); });
+$('new-race').addEventListener('click', () => { clearTimeout(timer); $('header-more').open = false; $('setup').showModal(); preview.fit(); offline.look(); });
 $('finish-new').addEventListener('click', () => $('new-race').click());
 $('close-setup').addEventListener('click', () => $('setup').close());
 $('setup').addEventListener('close', schedule);
@@ -294,7 +279,7 @@ $('more-export').addEventListener('click', () => { $('header-more').open = false
 $('finish-export').addEventListener('click', () => $('export').click());
 $('close-install').addEventListener('click', () => $('installation').close());
 $('installation').addEventListener('close', schedule);
-document.addEventListener('visibilitychange', schedule);
+document.addEventListener('visibilitychange', () => { schedule(); if (!document.hidden) offline.look(); });
 window.addEventListener('pagehide', () => { clearTimeout(timer); activity.hide(); engine?.destroy(); spare?.destroy(); spare = null; });
 window.addEventListener('pageshow', event => { if (event.persisted) { engine = null; failed = true; notice('The engine was closed when you left this page. Start a new race.'); render(); } });
 window.addEventListener('keydown', e => {
@@ -324,7 +309,7 @@ window.addEventListener('keydown', e => {
 $('export').addEventListener('click', async () => {
   if (!engine || busy || failed) return;
   const current = engine, token = generation;
-  busy = true; operation = 'log'; clearTimeout(timer); render();
+  busy = true; operation = 'log'; late = false; clearTimeout(timer); render();
   try {
     const text = await current.call('log');
     if (token !== generation) return;
@@ -384,50 +369,57 @@ $('setup-form').addEventListener('submit', async e => {
     config[`player${i + 1}Kind`] = p.kind;
     config[`player${i + 1}Color`] = [1, 3, 5].map(j => parseInt(p.color.slice(j, j + 2), 16)).join(' ');
   });
-  try { localStorage.setItem('theoretical-racing-setup-v1', JSON.stringify({aiStartPlacement: config.aiStartPlacement, track, count, laps: config.laps, cols: config.gameX, rows: config.gameY, seed, roster})); } catch { /* Private browsing must not prevent play. */ }
+  try {
+    localStorage.setItem('theoretical-racing-setup-v1', JSON.stringify({aiStartPlacement: config.aiStartPlacement, track, count, laps: config.laps, cols: config.gameX, rows: config.gameY, seed, roster}));
+    // The race before is over: the moment to change over to a newer version. Its page goes on from here (init).
+    if (offline.newer) {
+      sessionStorage.setItem(CHANGED_OVER, $('speed').value);
+      window.removeEventListener('beforeunload', warnBeforeLeave);
+      location.reload();
+      return;
+    }
+  } catch { /* Private browsing must not prevent play. */ }
   clearTimeout(timer); engine?.destroy();
   const token = ++generation;
   $('moves').hidden = true; $('placement').hidden = true; $('ok').hidden = true; $('confirm').hidden = true;
-  $('telemetry').textContent = ''; $('standings').replaceChildren(); $('move-detail').textContent = 'Preparing the original engine…';
+  $('telemetry').textContent = ''; $('standings').replaceChildren(); $('move-detail').textContent = '';
   document.body.classList.remove('loading');
   document.querySelector('.decision').classList.remove('driving', 'finished');
-  busy = true; polling = false; failed = false; state = null; paused = false;
-  operation = 'create'; preparation = null; bootStatus = 'Loading the Java runtime…'; activity.hide();
+  busy = true; failed = false; state = null; paused = false; late = false;
+  operation = 'create'; preparation = null; bootStatus = 'Loading the race engine…'; activity.hide();
   $('setup-error').textContent = ''; $('setup').close(); notice();
-  raceName = catalog.find(t => t.id === track)?.name ?? 'Your circuit'; $('track-title').textContent = raceName;
-  board.set(catalog.find(t => t.id === track) ?? {cols: config.gameX, rows: config.gameY}); board.fit();
-  $('driver').textContent = 'Preparing your race'; $('status').textContent = 'Loading the Java runtime…';
-  $('phase').textContent = 'Preparing the engine'; document.body.dataset.phase = 'LOADING';
+  const course = catalog.find(t => t.id === track);
+  raceName = course?.name ?? 'Your circuit'; $('track-title').textContent = raceName;
+  board.set(course ?? {cols: config.gameX, rows: config.gameY}); board.fit();
+  document.body.dataset.phase = 'LOADING';
   for (const button of document.querySelectorAll('.pitwall button')) button.disabled = true;
   $('export').disabled = true; $('more-export').disabled = true; document.body.dataset.turn = '0';
   const listener = (text, progress) => {
     if (token !== generation) return;
     if (typeof progress?.stalled === 'boolean') { activity.setStalled(progress.stalled); return; }
     if (progress?.failure) { failed = true; notice(progress.failure); render(); return; }
-    if (text) { bootStatus = text; $('status').textContent = text; }
+    if (text) bootStatus = text;
     if (progress) preparation = progress;
     renderWork();
+    if (progress?.complete) schedule();
   };
   const current = spare?.adopt(listener) ?? new Engine(listener);
   spare = null;
   engine = current;
   renderWork();
+  const clock = setTimeout(() => { late = true; render(); }, 300);
   try {
     const properties = Object.entries(config).map(([k, v]) => `${k}=${property(v)}`).join('\n');
-    const next = await current.call('create', track, properties, seed);
+    const next = await settled(current, await current.call('create', course ?? '', properties, seed));
     if (token !== generation) return;
-    accept(next);
+    busy = false; accept(next);
   } catch (error) {
     if (token === generation && error.name !== 'AbortError') {
       failed = true; $('status').textContent = 'The engine could not start.'; notice(error.message); current.destroy();
     }
-  } finally { if (token === generation) { busy = false; render(); schedule(); } }
+  } finally { clearTimeout(clock); if (token === generation) { if (busy) { busy = false; render(); } schedule(); } }
 });
-async function init() {
-  if (!/^https?:$/.test(location.protocol)) throw new Error('Serve this app over HTTP or HTTPS, not by opening index.html as a file.');
-  const response = await fetch(new URL('./tracks.json?v=0', import.meta.url));
-  if (!response.ok) throw new Error('Track catalogue is missing. Run web/build.sh and serve web/dist.');
-  catalog = await response.json();
+function init() {
   $('track').replaceChildren(...catalog.map(t => new Option(t.name, t.id)), new Option('Draw a custom circuit', ''));
   $('track').value = 'silverstone';
   try {
@@ -452,6 +444,13 @@ async function init() {
   drawRoster(); updateTrack();
   board.set(catalog.find(t => t.id === $('track').value) ?? {cols: 86, rows: 48});
   $('setup').showModal();
-  if (!navigator.connection?.saveData) spare = new Engine();
+  spare = new Engine();
+  document.body.dataset.started = 'true'; // index.html says what to do as long as this line is not reached
+  notice();
+  try {
+    const pace = sessionStorage.getItem(CHANGED_OVER);
+    if (pace) { sessionStorage.removeItem(CHANGED_OVER); $('speed').value = pace; $('setup-form').requestSubmit(); }
+  } catch { /* No storage, no change-over. */ }
+  forgetJava().catch(() => {}); // No storage, or Firefox before 126, which cannot say what is there.
 }
-init().catch(error => { notice(error.message); $('setup-error').textContent = error.message; });
+init();

@@ -1,0 +1,102 @@
+/// The moves of a forecast's cars, found again by the whole board: the forecasts of neighbouring landings and of
+/// neighbouring turns meet the same boards over and over. A key holds everything a decision depends on, and a slot is only
+/// believed when its whole key fits; a newer entry takes an older one's place. With the move it keeps what comes of it.
+namespace race.ai
+
+/// A car's move on a board and what comes of it, packed into one number so that it passes from hand to hand in a register:
+/// from bit 16 the turns home after it, from 40 the move, 44 whether the referee lets it pass and 45 whether it finishes,
+/// from 46 the laps done, from 56 the next gate; bit 63 says that there is a move at all. The low bits stay free.
+@derive(Copy)
+pub struct Made { bits: u64 }
+
+const NO_TURNS: i32 = 0xFF_FFFF
+
+/// Forgets every board.
+pub fn Memo.clear(mut m: Memo) { std.slice.fill(mut m.slots, 0) }
+
+@overflow(wrap)
+fn Made.of(d: u64, legal: bool, finishes: bool, lap: i32, gate: i32, turns: i32) -> Made {
+    Made { bits: 1u64 << 63 | std.num.min(turns, NO_TURNS).to_u64() << 16 | d << 40 | (if legal { 1u64 << 44 } else { 0 }) | (if finishes { 1u64 << 45 } else { 0 }) | lap.to_u64() << 46 | gate.to_u64() << 56 }
+}
+
+fn Made.known(m: Made) -> bool { m.bits != 0 }
+fn Made.d(m: Made) -> u64 { m.bits >> 40 & 15 }
+fn Made.legal(m: Made) -> bool { m.bits >> 44 & 1 == 1 }
+fn Made.finishes(m: Made) -> bool { m.bits >> 45 & 1 == 1 }
+fn Made.lap(m: Made) -> i32 { (m.bits >> 46 & 1023).to_i32() }
+fn Made.gate(m: Made) -> i32 { (m.bits >> 56 & 3).to_i32() }
+fn Made.turns(m: Made) -> i32 {
+    let turns = (m.bits >> 16 & 0xFF_FFFF).to_i32()
+    if turns == NO_TURNS { NEVER } else { turns }
+}
+
+/// A slot is one word for the question and the answer and one for every two cars.
+pub struct Memo { shift: u64, pairs: u64, slots: Vec<u64> }
+
+/// A memory for so many cars.
+pub fn Memo.new(bits: u64, cars: u64) -> Memo { Memo { shift: 64 - bits, pairs: (cars + 1) / 2, slots: Vec.filled((1u64 << bits) * ((cars + 1) / 2 + 1), 0u64) } }
+
+/// A car on the maps as one number: its place and velocity, and what it owes. 0 for a car that has none.
+@overflow(wrap)
+fn World.word(w: World, b: Board, i: u64) -> u32 {
+    let place = w.place(b.x[i], b.y[i])
+    if place == NOWHERE || too_fast(b.vx[i], b.vy[i]) || !w.g.words { return 0 }
+    (slot(place, b.vx[i], b.vy[i]) * (3 * w.g.laps.to_u64() + 1) + w.owed(b, i).to_u64() + 1).to_u32()
+}
+
+/// A car's number in a noted board.
+fn Board.word(b: Board, i: u64) -> u64 { b.words[i / 2] >> 32 * (i % 2) & 0xFFFF_FFFF }
+
+/// Odd numbers without a pattern, one for each slot.
+const SPIN: [u64; 9] = [
+    0x9E37_79B9_7F4A_7C15, 0xBF58_476D_1CE4_E5B9, 0x94D0_49BB_1331_11EB, 0xD6E8_FEB8_6659_FD93, 0xA076_1D64_78BD_642F,
+    0xE703_7ED1_A0B4_28DB, 0x8EBC_6AF0_9C88_C6E3, 0x5895_65C1_8F6E_3A2D, 0x1D8E_4E27_C47D_124F
+]
+const LANES: [i16; 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+
+/// Brings what the board says of a car once more up to date after the car has changed.
+@overflow(wrap)
+fn Board.note(mut b: Board, w: World, i: u64) {
+    let bit = 1u32 << i.to_u32()
+    let live = b.live[i]
+    let word = if live { w.word(b, i).to_u64() } else { 0 }
+    b.on = b.on & ~bit | (if live { bit } else { 0 })
+    b.slow = b.slow & ~bit | (if live && b.vx[i] * b.vx[i] + b.vy[i] * b.vy[i] <= STALLED { bit } else { 0 })
+    b.strange = b.strange & ~bit | (if live && word == 0 { bit } else { 0 })
+    // Whole vectors are written, for they are read next.
+    let here = std.simd.i16x16.load_slice(LANES, 0) == std.simd.i16x16.splat(i.to_i16())
+    b.stands_x = std.simd.i16x16.select(here, std.simd.i16x16.splat(if live { b.x[i].to_i16() } else { FAR_OFF }), b.stands_x)
+    b.stands_y = std.simd.i16x16.select(here, std.simd.i16x16.splat(b.y[i].to_i16()), b.stands_y)
+    b.coasts_x = std.simd.i16x16.select(here, std.simd.i16x16.splat(if live { (b.x[i] + b.vx[i]).to_i16() } else { FAR_OFF }), b.coasts_x)
+    b.coasts_y = std.simd.i16x16.select(here, std.simd.i16x16.splat((b.y[i] + b.vy[i]).to_i16()), b.coasts_y)
+    b.sum += (word - b.word(i)) * SPIN[i]
+    let up = 32 * (i % 2)
+    b.words[i / 2] = b.words[i / 2] & ~(0xFFFF_FFFFu64 << up) | word << up
+}
+
+/// The question: whose move, under which grid rule, and how far a chooser looks ahead.
+fn question(w: World, me: u64, rounds: i32) -> u64 { me << 1 | rounds.to_u64() << 5 | (if w.grid { 1u64 } else { 0 }) }
+
+const QUESTION: u64 = 0xFFFF
+
+@overflow(wrap)
+fn Memo.slot(m: Memo, b: Board, question: u64) -> u64 {
+    let h = (b.sum ^ question * 0xFF51_AFD7_ED55_8CCD) * 0xC4CE_B9FE_1A85_EC53
+    ((h ^ h >> 32) * 0x9E37_79B9_7F4A_7C15 >> m.shift) * (m.pairs + 1)
+}
+
+/// The move kept for this board in its slot, if there is one.
+@overflow(wrap)
+fn Memo.look(m: Memo, at: u64, b: Board, question: u64) -> Made {
+    let held = m.slots[at]
+    if held & QUESTION != question || held >> 63 == 0 { return Made { bits: 0 } }
+    let other: u64 = 0
+    for i in 0..m.pairs { other |= m.slots[at + 1 + i] ^ b.words[i] }
+    Made { bits: if other == 0 { held } else { 0 } }
+}
+
+@overflow(wrap)
+fn Memo.keep(mut m: Memo, at: u64, b: Board, question: u64, a: Made) {
+    m.slots[at] = a.bits & ~QUESTION | question
+    for i in 0..m.pairs { m.slots[at + 1 + i] = b.words[i] }
+}

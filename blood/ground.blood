@@ -1,0 +1,346 @@
+/// What the AI asks of a course: which moves are legal, what they pass, how far home it is from their landings. The nine
+/// moves of a state are asked at once: in a mask bit 3 * (dy + 1) + dx + 1 stands for the acceleration (dx, dy), which is
+/// Direction's order in Java.
+namespace race.ai
+
+pub const DX: [i32; 9] = [-1, 0, 1, -1, 0, 1, -1, 0, 1]
+pub const DY: [i32; 9] = [-1, -1, -1, 0, 0, 0, 1, 1, 1]
+/// The speed cap of an AI car on each axis: the maps hold no faster state.
+pub const CAP: i32 = 12
+/// No way there.
+pub const NEVER: i32 = std.i32.MAX
+const NOWHERE: u32 = std.u32.MAX
+/// Three bits of one row, moved to the places of dy = -1, 0 and 1 in a mask.
+const SPREAD: [u32; 8] = [0, 1, 8, 9, 64, 65, 72, 73]
+
+/// What a course and a number of laps give the AI beside the maps. Worked out once.
+pub struct Ground {
+    pub laps: i32
+    pub lapped: bool
+    /// Does the exact race map say the way home? It has none on point-to-point courses, where the finish map says it, and
+    /// on lap courses over its budget, where only the maps to the next gate are left.
+    pub exact: bool
+    /// Does a number of 32 bits tell every state and every count of gate events owed (World.word)?
+    words: bool
+    /// Rows of moves as in Maps.legal, for two worlds: [0] the starting grid is closed ground, [1] it is legal.
+    pub open: Vec<Vec<u32>>
+    pub ends: Vec<Vec<u32>>
+    pub good: Vec<Vec<u32>>
+    /// The live states: on lap courses those that can go round for ever.
+    pub alive: Vec<u32>
+    /// The moves over the line after which a car can slow down on the road behind it.
+    pub calm: Vec<u32>
+    /// Do the maps count every legal way home? If not, the box around the cells with ways they do not know: west, east, north, south.
+    /// A car that comes there can be home sooner than they say.
+    every_way: bool
+    unknown: [i32; 4]
+    /// How many cells lie so many steps from the finish line (Maps.steps).
+    pub width: Vec<i32>
+    pub road: Road
+}
+
+/// One decision's view of it all: the grid is legal ground in it, or it is not.
+@derive(Copy)
+pub struct World {
+    pub c: view race.Course
+    pub m: view race.Maps
+    pub r: view race.RaceMap
+    pub g: view Ground
+    pub open: view Vec<u32>
+    pub ends: view Vec<u32>
+    pub good: view Vec<u32>
+    pub grid: bool
+}
+
+/// The course with everything worked out of it, for a decision in which the grid is legal ground or not.
+pub fn World.of(c: race.Course, m: race.Maps, r: race.RaceMap, g: Ground, grid: bool) -> World {
+    let side: u64 = if grid { 1 } else { 0 }
+    World { c: c, m: m, r: r, g: g, open: g.open[side], ends: g.ends[side], good: g.good[side], grid: grid }
+}
+
+/// Java builds the exact race map only where it would fit 1.5 GiB if it held every cell of the board.
+pub fn has_race_map(c: race.Course, laps: u64) -> bool {
+    !c.gates.is_empty() && (c.w * c.h).to_u64() * 625 * 3 * laps * 2 <= 1536u64 << 20
+}
+
+pub fn Ground.of(c: race.Course, m: race.Maps, laps: u64) -> Ground {
+    let lapped = !c.gates.is_empty()
+    // The states that reach the line only to crash behind it do not count as alive on a lap course.
+    let good = if lapped { race.moves_into(m, m.lasting) } else { m.moves_to_the_living() }
+    let open = m.legal.clone()
+    let ends = m.ends.clone()
+    let shut = good.clone()
+    for i in 0..m.pocket.len() {
+        open[i] &= ~m.pocket[i]
+        shut[i] &= ~m.pocket[i]
+        ends[i] &= ~m.pocket_ends[i]
+    }
+    let alive = if lapped { m.lasting.clone() } else { m.alive.clone() }
+    let calm: Vec<u32> = Vec.filled(good.len(), 0u32)
+    for i in 0..calm.len() {
+        let row = m.ends[i]
+        while row != 0 {
+            let bit = row.trailing_zeros()
+            row &= row - 1
+            // What lies behind the line does not bar a crossing, so its landing may be no place at all.
+            let x = m.xs[i / 25] + (i % 25).to_i32() - CAP
+            let y = m.ys[i / 25] + bit.to_i32() - CAP
+            let to = if x < 0 || y < 0 || x >= c.w || y >= c.h { NOWHERE } else { m.place_of[(x * c.h + y).to_u64()] }
+            if to == NOWHERE { continue }
+            let s = (to.to_u64() * 25 + i % 25) * 25 + bit.to_u64()
+            if race.has(alive, s) && race.calms(m, good, s, 2) { calm[i] |= 1u32 << bit }
+        }
+    }
+    let width: Vec<i32> = []
+    for s in m.steps {
+        if s == NEVER { continue }
+        while width.len() <= s.to_u64() { width.push(0) }
+        width[s.to_u64()] += 1
+    }
+    let road = Road.of(c, m, m.steps)
+    let unknown = unknown_ways(c, m)
+    Ground {
+        laps: if lapped { laps.to_i32() } else { 1 }, lapped: lapped, exact: has_race_map(c, laps),
+        words: m.xs.len() * 625 * (3 * (if lapped { laps } else { 1 }) + 1) < 1u64 << 32,
+        calm: calm, open: [open, m.legal.clone()], ends: [ends, m.ends.clone()], good: [shut, good], alive: alive, every_way: unknown[0] > unknown[1], unknown: unknown, width: width, road: road
+    }
+}
+
+/// The box around the cells with ways the maps do not know; empty where there are none. They know no cell beyond the board, no
+/// finish that is a long way round by the road's cells (Maps.last_moves), and on a course without laps no move from a cell that
+/// steps along the road do not join with the finish (race.ways_home).
+fn unknown_ways(c: race.Course, m: race.Maps) -> [i32; 4] {
+    let b: [i32; 4] = [NEVER, 0 - NEVER, NEVER, 0 - NEVER]
+    for row in 0..m.legal.len() {
+        let x = m.xs[row / 25]
+        let y = m.ys[row / 25]
+        let cell = (x * c.h + y).to_u64()
+        // No car stands beside the course, though moves would lead in from there.
+        if !c.inside[cell] { continue }
+        if m.ends[row] != m.last_moves(c, row) || c.gates.is_empty() && m.legal[row] != 0 && m.steps[cell] == NEVER { widen(mut b, x, y) }
+    }
+    if c.on_board { return b }
+    let all = c.grid.clone()
+    for e in c.outline { all.push(e) }
+    let round = race.box_of(all)
+    for x in round[0].floor().to_i32()..=round[1].ceil().to_i32() { for y in round[2].floor().to_i32()..=round[3].ceil().to_i32() {
+        if (x < 0 || y < 0 || x >= c.w || y >= c.h) && c.contains(x.to_f64(), y.to_f64()) { widen(mut b, x, y) }
+    } }
+    b
+}
+
+fn widen(mut b: [i32; 4], x: i32, y: i32) {
+    b[0] = std.num.min(b[0], x)
+    b[1] = std.num.max(b[1], x)
+    b[2] = std.num.min(b[2], y)
+    b[3] = std.num.max(b[3], y)
+}
+
+/// Can a car that nothing stops come within so many moves to where the maps do not know every way?
+@overflow(wrap)
+fn World.may_leave_the_maps(w: World, x: i32, y: i32, vx: i32, vy: i32, moves: i32) -> bool {
+    if w.g.every_way { return false }
+    for n in 0..=moves {
+        // So many accelerations shift it by this much at most.
+        let shift = n * (n + 1) / 2
+        if x + n * vx - shift <= w.g.unknown[1] && x + n * vx + shift >= w.g.unknown[0] && y + n * vy - shift <= w.g.unknown[3] && y + n * vy + shift >= w.g.unknown[2] { return true }
+    }
+    false
+}
+
+/// The nine moves of a state out of rows of moves; for speeds within the cap only.
+@overflow(wrap)
+fn window(rows: Vec<u32>, place: u32, vx: i32, vy: i32) -> u32 { window_of(rows.view_of(), place.to_u64() * 25, vx, vy) }
+
+/// The same for the 25 rows from `first` on.
+@inline @overflow(wrap)
+fn window_of(rows: [u32], first: u64, vx: i32, vy: i32) -> u32 {
+    let at = first + (vx + CAP).to_u64()
+    let s = (vy + CAP).to_u32()
+    let out = SPREAD[(rows[at] << 1 >> s & 7).to_u64()] << 1
+    if vx > 0 - CAP { out |= SPREAD[(rows[at - 1] << 1 >> s & 7).to_u64()] }
+    if vx < CAP { out |= SPREAD[(rows[at + 1] << 1 >> s & 7).to_u64()] << 2 }
+    out
+}
+
+pub fn too_fast(vx: i32, vy: i32) -> bool { vx < 0 - CAP || vx > CAP || vy < 0 - CAP || vy > CAP }
+
+/// The moves of a state that stay within the cap.
+@overflow(wrap)
+fn within(vx: i32, vy: i32) -> u32 {
+    let out: u32 = 0
+    for d in 0..9u64 { if !too_fast(vx + DX[d], vy + DY[d]) { out |= 1u32 << d.to_u32() } }
+    out
+}
+
+@overflow(wrap)
+pub fn World.place(w: World, x: i32, y: i32) -> u32 {
+    if x < 0 || y < 0 || x >= w.c.w || y >= w.c.h { return NOWHERE }
+    w.m.place_of[(x * w.c.h + y).to_u64()]
+}
+
+@overflow(wrap)
+fn slot(place: u32, vx: i32, vy: i32) -> u64 { place.to_u64() * 625 + ((vx + CAP) * 25 + vy + CAP).to_u64() }
+
+/// The number of a state, or None where the maps hold none.
+fn World.state(w: World, x: i32, y: i32, vx: i32, vy: i32) -> Option<u64> {
+    if too_fast(vx, vy) { return .None }
+    let place = w.place(x, y)
+    if place == NOWHERE { .None } else { .Some(slot(place, vx, vy)) }
+}
+
+/// Is the move with this new velocity legal (RaceGame.aiMoveLegal)? Any speed may be asked.
+@overflow(wrap)
+pub fn World.legal(w: World, x: i32, y: i32, vx: i32, vy: i32) -> bool {
+    let to = w.place(x + vx, y + vy)
+    // Every cell of the track and the grid has a place, but for those off the board.
+    if to == NOWHERE && w.on_board(x + vx, y + vy) { return false }
+    let place = w.place(x, y)
+    if place != NOWHERE && !too_fast(vx, vy) && to != NOWHERE { return w.open[place.to_u64() * 25 + (vx + CAP).to_u64()] >> (vy + CAP).to_u32() & 1 == 1 }
+    w.c.allows(x, y, x + vx, y + vy) && (w.grid || !w.c.over_pocket(x, y, x + vx, y + vy, false))
+}
+
+/// Does the move cross the finish line forwards with a legal way up to it (RaceGame.crossesFinishLegally)?
+@overflow(wrap)
+pub fn World.over(w: World, x: i32, y: i32, vx: i32, vy: i32) -> bool {
+    let place = w.place(x, y)
+    if place != NOWHERE && !too_fast(vx, vy) { return w.ends[place.to_u64() * 25 + (vx + CAP).to_u64()] >> (vy + CAP).to_u32() & 1 == 1 }
+    w.c.finishes(x, y, vx, vy) && (w.grid || !w.c.over_pocket(x, y, x + vx, y + vy, true))
+}
+
+/// Do the rows of moves hold all landings around this cell? They hold none beyond the board, where a part of the starting grid may
+/// lie.
+@inline @overflow(wrap)
+fn World.inland(w: World, x: i32, y: i32) -> bool { w.c.on_board || x > 0 && y > 0 && x < w.c.w - 1 && y < w.c.h - 1 }
+
+/// The legal moves of a state within the cap.
+@overflow(wrap)
+pub fn World.moves(w: World, x: i32, y: i32, vx: i32, vy: i32) -> u32 {
+    let place = w.place(x, y)
+    if place != NOWHERE && !too_fast(vx, vy) && w.inland(x + vx, y + vy) { return window(w.open, place, vx, vy) }
+    let out: u32 = 0
+    for d in 0..9u64 { if !too_fast(vx + DX[d], vy + DY[d]) && w.legal(x, y, vx + DX[d], vy + DY[d]) { out |= 1u32 << d.to_u32() } }
+    out
+}
+
+/// Those of them that land in a live state.
+@overflow(wrap)
+pub fn World.live_moves(w: World, x: i32, y: i32, vx: i32, vy: i32) -> u32 {
+    let place = w.place(x, y)
+    if place != NOWHERE && !too_fast(vx, vy) { return window(w.good, place, vx, vy) }
+    let out = w.moves(x, y, vx, vy)
+    for d in 0..9u64 { if out >> d.to_u32() & 1 == 1 && !w.alive(x + vx + DX[d], y + vy + DY[d], vx + DX[d], vy + DY[d]) { out &= ~(1u32 << d.to_u32()) } }
+    out
+}
+
+/// The moves within the cap that cross the line.
+@overflow(wrap)
+pub fn World.crossings(w: World, x: i32, y: i32, vx: i32, vy: i32) -> u32 {
+    let place = w.place(x, y)
+    if place != NOWHERE && !too_fast(vx, vy) { return if w.plain(place) { 0 } else { window(w.ends, place, vx, vy) } }
+    let out: u32 = 0
+    for d in 0..9u64 { if !too_fast(vx + DX[d], vy + DY[d]) && w.over(x, y, vx + DX[d], vy + DY[d]) { out |= 1u32 << d.to_u32() } }
+    out
+}
+
+/// Reachability.isAlive.
+pub fn World.alive(w: World, x: i32, y: i32, vx: i32, vy: i32) -> bool {
+    match w.state(x, y, vx, vy) { .Some(s) => w.g.alive[s / 25] >> (s % 25).to_u32() & 1 == 1, .None => false }
+}
+
+/// Has the live state two ways on of its own? The grid counts as legal ground here.
+pub fn World.roomy(w: World, x: i32, y: i32, vx: i32, vy: i32) -> bool {
+    if !w.alive(x, y, vx, vy) { return false }
+    let place = w.place(x, y)
+    (window(w.g.good[1], place, vx, vy) | window(w.m.ends, place, vx, vy)).popcount() >= 2
+}
+
+/// Can a car that crosses the line with this move slow down behind it: does it land alive and get slow enough within two
+/// braking moves (Reachability.shedableLanding)?
+@overflow(wrap)
+pub fn World.sheds(w: World, x: i32, y: i32, vx: i32, vy: i32) -> bool {
+    let place = w.place(x, y)
+    if place != NOWHERE && !too_fast(vx, vy) { return w.g.calm[place.to_u64() * 25 + (vx + CAP).to_u64()] >> (vy + CAP).to_u32() & 1 == 1 }
+    w.alive(x + vx, y + vy, vx, vy) && race.calms(w.m, w.g.good[1], slot(w.place(x + vx, y + vy), vx, vy), 2)
+}
+
+/// Can a car that lands in this state slow down in time (Reachability.shedableLanding)?
+fn World.can_stop(w: World, x: i32, y: i32, vx: i32, vy: i32) -> bool { w.alive(x, y, vx, vy) && race.calms(w.m, w.g.good[1], slot(w.place(x, y), vx, vy), 2) }
+
+/// Does no move from this place pass a gate or the grid's pocket?
+pub fn World.plain(w: World, place: u32) -> bool { w.m.near_gate[place.to_u64()] == NOWHERE }
+
+pub fn World.robust(w: World, gate: i32, x: i32, y: i32, vx: i32, vy: i32) -> bool {
+    if !w.g.lapped { return true }
+    match w.state(x, y, vx, vy) { .Some(s) => w.m.robust[gate.to_u64()][s / 25] >> (s % 25).to_u32() & 1 == 1, .None => false }
+}
+
+pub fn World.turns_to_finish(w: World, x: i32, y: i32, vx: i32, vy: i32) -> i32 { w.number(w.m.turns, x, y, vx, vy) }
+
+/// Only for races whose maps have the moves to the gates (Maps.measure_gates).
+pub fn World.turns_to_gate(w: World, gate: i32, x: i32, y: i32, vx: i32, vy: i32) -> i32 {
+    if w.g.lapped { w.number(w.m.gates[gate.to_u64()], x, y, vx, vy) } else { w.turns_to_finish(x, y, vx, vy) }
+}
+
+/// A state's number in a list of the maps, or NEVER.
+@overflow(wrap)
+fn World.number(w: World, list: Vec<u16>, x: i32, y: i32, vx: i32, vy: i32) -> i32 {
+    let place = w.place(x, y)
+    if place == NOWHERE || too_fast(vx, vy) { return NEVER }
+    let n = w.m.number(list, place.to_u64() * 25 + (vx + CAP).to_u64(), (vy + CAP).to_u32())
+    if n == 0 { NEVER } else { n.to_i32() }
+}
+
+/// OptimalPotential.movesToFinish: the moves home of a car alone that owes `left` gate events.
+@overflow(wrap)
+pub fn World.home(w: World, left: i32, x: i32, y: i32, vx: i32, vy: i32) -> i32 {
+    if left <= 0 { return 0 }
+    let owed = left.to_u64()
+    if owed > w.r.stages { return NEVER }
+    let turns = w.number(w.r.lists[w.r.which[owed - 1].to_u64()], x, y, vx, vy)
+    if turns == NEVER { NEVER } else { turns + w.r.more[owed - 1] }
+}
+
+/// How many gate events a move collects with this gate next (RaceGame.gateEventsOnMove); without laps the line is the only one.
+@overflow(wrap)
+pub fn World.events(w: World, gate: i32, x: i32, y: i32, nx: i32, ny: i32) -> i32 {
+    let place = w.place(x, y)
+    if place != NOWHERE && !too_fast(nx - x, ny - y) { return w.m.events(w.c, gate.to_u64(), place.to_u64(), x, y, nx, ny).to_i32() }
+    if w.g.lapped { w.c.events(gate.to_u64(), x, y, nx, ny).to_i32() } else if w.c.crosses(x, y, nx, ny) { 1 } else { 0 }
+}
+
+/// The gate events up to the line, its crossing among them, with this gate next.
+pub fn to_line(gate: i32) -> i32 { if gate == 1 { 3 } else if gate == 2 { 2 } else { 1 } }
+
+/// The gate events owed with this gate next and this many laps done.
+@overflow(wrap)
+pub fn World.owes(w: World, gate: i32, lap: i32) -> i32 { to_line(gate) + 3 * (w.g.laps - lap - 1) }
+
+/// The next gate once `events` more are passed: 1, 2, 0, 1, ...
+@overflow(wrap)
+pub fn gate_after(gate: i32, events: i32) -> i32 { (gate + events) % 3 }
+
+/// The referee's answer to a move: what it is worth, and the car's laps and next gate after it.
+@derive(Copy)
+pub struct Ruling { pub legal: bool, pub finishes: bool, pub lap: i32, pub gate: i32 }
+
+/// RaceGame.evaluateMove in this decision's world; `held`: a car stands on the landing.
+@overflow(wrap)
+pub fn World.ruling(w: World, lap: i32, gate: i32, x: i32, y: i32, vx: i32, vy: i32, held: bool) -> Ruling {
+    let next = if w.g.lapped { gate } else { 0 }
+    let events = w.events(next, x, y, x + vx, y + vy)
+    let crossing = events == (if next == 1 { 3i32 } else if next == 2 { 2 } else { 1 })
+    let finishes = crossing && lap + 1 >= w.g.laps
+    let legal = if finishes { w.over(x, y, vx, vy) } else { !held && w.legal(x, y, vx, vy) }
+    if !legal { return Ruling { legal: false, finishes: false, lap: lap, gate: gate } }
+    if finishes { return Ruling { legal: true, finishes: true, lap: lap, gate: 0 } }
+    let after = gates_after(w.g.lapped, lap, gate, events)
+    Ruling { legal: true, finishes: false, lap: after.0, gate: after.1 }
+}
+
+/// Laps done and the next gate of a car that has collected so many gate events with one move and is not home by it.
+@overflow(wrap)
+fn gates_after(lapped: bool, lap: i32, gate: i32, events: i32) -> (i32, i32) {
+    if !lapped { return (lap + events, gate) }
+    if events == (if gate == 1 { 3i32 } else if gate == 2 { 2 } else { 1 }) { (lap + 1, 1) } else { (lap, gate_after(gate, events)) }
+}

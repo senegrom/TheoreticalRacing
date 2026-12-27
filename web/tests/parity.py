@@ -1,107 +1,107 @@
 #!/usr/bin/env python3
-"""Compare whole races from the untouched desktop engine and browser adapter.
+"""The page's engine against the desktop's Java engine, its reference: whole races, recorded sessions and the courses.
 
-No regenerated fixtures, replacement policy or approximate geometry. The twelve
-existing golden hashes are checked as well as full byte-for-byte native logs.
+    python3 web/tests/parity.py [--quick]
+
+Java races the golden corpus and a few more. The program built from blood/ and the page's module race the same, and all three
+logs have to be equal byte for byte. Java also plays the sessions of blood/sessions again, and so does the engine's own program
+(the module does in sessions.test.mjs). That program also races the races of blood/races.txt, whose logs Java wrote when it was
+last changed (blood/engines.py).
+
+Needs JDK 25, Node, Blood with clang 18 and the built site (sh web/build.sh). Existing fixtures are not rewritten.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-os.chdir(ROOT)
-sys.path.insert(0, str(ROOT / 'tests'))
+sys.path[:0] = [str(ROOT / 'tests'), str(ROOT / 'blood')]
+import engines  # noqa: E402
 from golden_races import normalized_log  # noqa: E402
 
-
-def run(args, path, timeout=600):
-    with path.open('w', encoding='utf-8') as output:
-        subprocess.run(args, check=True, stdout=output, stderr=subprocess.STDOUT, timeout=timeout)
+BUILD = ROOT / 'web/build/parity'
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--quick', action='store_true')
-    args = parser.parse_args()
-    build = ROOT / 'web/build/parity'
-    build.mkdir(parents=True, exist_ok=True)
-    ref = build / 'reference'
-    (ref / 'classes').mkdir(parents=True, exist_ok=True)
-    sources = sorted(str(p) for p in (ROOT / 'src').rglob('*.java'))
-    run(['javac', '-encoding', 'UTF-8', '-Xlint:all', '-Werror', '-d', str(ref / 'classes'), *sources], build / 'compile.log')
-    run(['jar', '--create', '--file', str(ref / 'racing.jar'), '--main-class', 'tr.main.Main', '-C', str(ref / 'classes'), '.'], build / 'jar.log')
-    if not (ref / 'tracks').exists():
-        (ref / 'tracks').symlink_to(ROOT / 'tracks', target_is_directory=True)
-    # Original direct rule-contract tests are also run on the generated engine.
-    run(['javac', '-encoding', 'UTF-8', '-Xlint:all', '-Werror', '-cp', 'web/dist/racing.jar', '-d', str(build),
-         'tests/tr/logic/ReviewRuleTests.java', 'tests/tr/logic/FollowupRuleTests.java', 'tests/tr/logic/StartPlacementTests.java', 'web/tests/BrowserTests.java'], build / 'test-compile.log')
-    run(['java', '-ea', '-Djava.awt.headless=true', '-cp', f'web/dist/racing.jar{os.pathsep}{build}', 'tr.logic.BrowserTests'], build / 'adapter-tests.log')
-    print((build / 'adapter-tests.log').read_text(), flush=True)
-    # A test-only telemetry observer holds distance BFS at its entry while
-    # humans can place in order, but AI decisions must wait for all maps.
-    startup = build / 'startup'
-    startup.mkdir(exist_ok=True)
-    run(['javac', '-encoding', 'UTF-8', '-Xlint:all', '-Werror', '-cp', 'web/dist/racing.jar', '-d', str(startup),
-         *map(str, sorted((ROOT / 'web/tests/startup').rglob('*.java')))], build / 'startup-compile.log')
-    for players, track, laps in [(1, 'hairpin', 1), (4, 'hairpin', 1), (9, 'hairpin', 1), (9, 'monza', 2)]:
-        output = build / f'startup-{players}-{laps}.log'
-        run(['java', '-ea', '-Djava.awt.headless=true', '-cp', f'{startup}{os.pathsep}web/dist/racing.jar',
-             'tr.logic.StartupTests', str(players), track, str(laps)], output)
-        print(output.read_text(), flush=True)
-    for roster, track, laps in [('AHHA', 'hairpin', 1), ('AAHA', 'hairpin', 1),
-                                ('HHAA', 'hairpin', 1), ('AAAA', 'hairpin', 1),
-                                ('AHAHAHAHA', 'monza', 2)]:
-        output = build / f'player-order-{roster}-{laps}.log'
-        run(['java', '-ea', '-Djava.awt.headless=true', '-cp', f'{startup}{os.pathsep}web/dist/racing.jar',
-             'tr.logic.PlayerOrderTests', roster, track, str(laps)], output)
-        print(output.read_text(), flush=True)
-    cases = json.loads((ROOT / 'tests/golden_races.json').read_text())['cases']
-    if args.quick:
-        cases = [c for c in cases if c['name'] == 'hairpin-s1-2p']
-    cases += [
+def run(args, log, timeout=600):
+    with (BUILD / log).open('w', encoding='utf-8') as output:
+        try:
+            subprocess.run([str(arg) for arg in args], check=True, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT, timeout=timeout)
+        except subprocess.CalledProcessError:
+            print((BUILD / log).read_text(encoding='utf-8')[-6000:], file=sys.stderr)
+            raise
+
+
+def cases(quick):
+    golden = json.loads((ROOT / 'tests/golden_races.json').read_text())['cases']
+    found = [
+        *(case for case in golden if not quick or case['name'] == 'hairpin-s1-2p'),
         dict(name='hairpin-legacy-AI1', track='hairpin', seed='', players=3, kind='AI1'),
         dict(name='hairpin-negative-mixed', track='hairpin', seed=-7, players=4, kind='AI1,AI2'),
         dict(name='monza-two-laps', track='monza', seed=2, players=2, laps=2),
         *json.loads((ROOT / 'web/tests/informed_races.json').read_text())['cases'],
         dict(name='monza-informed-two-laps', track='monza', seed=2, players=2, laps=2, policy='informed'),
     ]
-    results = []
-    for case in cases:
-        name, track, count = case['name'], case['track'], case['players']
-        seed, laps, kind = str(case['seed']), case.get('laps', 1), case.get('kind', 'AI2')
-        policy = case.get('policy', 'legacy')
-        kinds = kind.split(',')
-        props = build / (name + '.properties')
-        props.write_text(f'aiStartPlacement={policy}\nnPlayers={count}\nlaps={laps}\n' + ''.join(
-            f'player{i+1}Name={chr(65+i)}\nplayer{i+1}Kind={kinds[i % len(kinds)]}\n' for i in range(count)))
-        reference = build / (name + '.desktop.log')
-        browser = build / (name + '.browser.log')
-        cmd = ['java', '-Xmx2g', '-jar', str(ref / 'racing.jar'), '--auto', '--track', track, '--props', str(props), '--log', str(reference)]
-        if seed:
-            cmd += ['--seed', seed]
-        run(cmd, build / (name + '.desktop.stdout'))
-        run(['java', '-Xmx2g', '-Djava.awt.headless=true', '-cp', 'web/dist/racing.jar', 'tr.logic.BrowserBridge', track, str(count), str(laps), seed, str(browser), kind, policy], build / (name + '.browser.stdout'))
-        if reference.read_bytes() != browser.read_bytes():
+    for case in found:
+        kinds = case.get('kind', 'AI2').split(',')
+        case['seed'] = str(case['seed'])
+        case['settings'] = engines.settings(case['players'], case.get('policy', 'legacy'), case.get('laps', 1), kinds)
+    return found
+
+
+def compare(name, reference, others):
+    """All logs are the desktop's, byte for byte."""
+    for who, log in others.items():
+        if log.read_bytes() != reference.read_bytes():
             import difflib
-            diff = ''.join(difflib.unified_diff(reference.read_text().splitlines(True), browser.read_text().splitlines(True)))
-            raise AssertionError(f'{name}: desktop/browser log divergence\n{diff[:6000]}')
-        digest = hashlib.sha256(normalized_log(browser.read_text()).encode()).hexdigest()
-        if 'sha256' in case and digest != case['sha256']:
-            raise AssertionError(f'{name}: existing golden mismatch {digest} != {case["sha256"]}')
-        results.append(dict(name=name, byte_identical=True, sha256=digest))
-        print(f'{name}: byte-identical, golden {digest[:12]}', flush=True)
-    track_hashes = json.loads((ROOT / 'web/dist/track-hashes.json').read_text())
-    for name, digest in track_hashes.items():
-        assert (ROOT / 'tracks' / name).read_bytes() == (ROOT / 'web/dist/tracks' / name).read_bytes()
-        assert hashlib.sha256((ROOT / 'tracks' / name).read_bytes()).hexdigest() == digest
-    for name, digest in json.loads((ROOT / 'web/dist/engine-sources.json').read_text()).items():
-        assert hashlib.sha256((ROOT / name).read_bytes()).hexdigest() == digest
-    (build / 'results.json').write_text(json.dumps({'cases': results, 'tracks': len(track_hashes), 'adapter_tests': 'passed'}, indent=2) + '\n')
-    print(f'{len(results)} identical complete races; all {len(track_hashes)} track files unchanged', flush=True)
+            diff = ''.join(difflib.unified_diff(reference.read_text().splitlines(True), log.read_text().splitlines(True), 'desktop', who))
+            raise AssertionError(f'{name}: {who} races otherwise than the desktop\n{diff[:6000]}')
+
+
+def same(case, java, port):
+    """Races a case on the desktop and with the program from blood/; the page has raced it. Returns the checksum of its moves."""
+    name = case['name']
+    settings, reference, native = (BUILD / f'{name}{end}' for end in ('.properties', '.desktop.log', '.native.log'))
+    settings.write_text(case['settings'])
+    run(java(case['track'], settings, reference, case['seed']), f'{name}.desktop.stdout')
+    run(port(case['track'], settings, native, case['seed']), f'{name}.native.stdout')
+    compare(name, reference, {'the program from blood/': native, 'the page': BUILD / f'{name}.page.log'})
+    digest = hashlib.sha256(normalized_log(reference.read_text()).encode()).hexdigest()
+    if 'sha256' in case and digest != case['sha256']:
+        raise AssertionError(f'{name}: existing golden mismatch {digest} != {case["sha256"]}')
+    print(f'{name}: byte-identical, golden {digest[:12]}', flush=True)
+    return digest
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--quick', action='store_true', help='one race of the golden corpus instead of all twelve, and none of blood/races.txt')
+    parser.add_argument('--jobs', type=int, default=os.cpu_count(), help='races at a time (one for each processor)')
+    args = parser.parse_args()
+    engines.check()
+    BUILD.mkdir(parents=True, exist_ok=True)
+    java, port = engines.desktop(BUILD / 'reference'), engines.port(BUILD)
+
+    run([sys.executable, 'blood/java/record.py', 'check'], 'record.log')
+    print((BUILD / 'record.log').read_text().strip(), flush=True)
+    with tempfile.TemporaryDirectory() as folder:
+        engines.sessions(Path(folder))
+        if not args.quick:
+            engines.recorded_races(port, args.jobs, Path(folder))
+
+    races = cases(args.quick)
+    (BUILD / 'cases.json').write_text(json.dumps(races))
+    run(['node', 'web/tests/races.mjs', 'web/dist', BUILD / 'cases.json', BUILD], 'page.log')
+    with ThreadPoolExecutor(args.jobs) as pool:
+        digests = list(pool.map(lambda case: same(case, java, port), races))
+    results = [dict(name=case['name'], byte_identical=True, sha256=digest) for case, digest in zip(races, digests)]
+    (BUILD / 'results.json').write_text(json.dumps({'cases': results}, indent=2) + '\n')
+    print(f'{len(results)} races the same on the desktop, in the program from blood/ and on the page', flush=True)
 
 
 if __name__ == '__main__':

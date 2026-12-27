@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Real worker transport under CPU load, independent of the Java golden suite.
+"""Real worker transport under CPU load, independent of the race engine.
 
 The fixture deliberately burns CPU. It must not prevent UI paints, timer updates,
 error handling or stopping/replacing a race. It does not simulate racing rules.
 """
 import argparse
+import base64
 import functools
+import gzip
 import json
 import os
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 import sys
 import threading
@@ -16,7 +17,7 @@ from playwright.sync_api import sync_playwright
 
 WEB = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(WEB))
-from serve import RangeHandler
+from serve import SiteHandler, SiteServer
 
 FIXTURE = """
 postMessage({scope:'theoretical-racing',ready:true});
@@ -31,8 +32,10 @@ onmessage = ({data:m}) => {
 """
 HARNESS = """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Worker test</title></head><body>
 <button id="click">Responsive button</button>
+<script type="text/plain" id="worker">""" + FIXTURE + """</script>
+<script type="text/plain" id="engine">""" + base64.b64encode(gzip.compress(b'')).decode() + """</script>
 <script type="module">
-import {Engine} from './engine.js?v=0';
+import {Engine} from './engine.js';
 window.Engine=Engine; window.errors=[]; window.cpuStarted=false;
 window.engine=new Engine((_text,p)=>{if(p?.failure) errors.push(p.failure); if(p?.phase==='CPU stress') cpuStarted=true;});
 window.ticks=0; setInterval(()=>ticks++, 20);
@@ -42,7 +45,7 @@ window.ready=engine.ready;
 </script></body></html>"""
 
 
-class Quiet(RangeHandler):
+class Quiet(SiteHandler):
     def log_message(self, *args):
         pass
 
@@ -53,7 +56,7 @@ def main():
     args = parser.parse_args()
     out = WEB / 'build/browser-tests' / ('worker-' + args.browser)
     out.mkdir(parents=True, exist_ok=True)
-    server = ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(WEB / 'dist')))
+    server = SiteServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(WEB)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as p:
@@ -61,7 +64,6 @@ def main():
             browser = getattr(p, args.browser).launch(**options)
             context = browser.new_context()
             context.route('**/worker-harness.html', lambda route: route.fulfill(body=HARNESS, content_type='text/html'))
-            context.route('**/runtime.js?*', lambda route: route.fulfill(body=FIXTURE, content_type='text/javascript'))
             page = context.new_page()
             page.goto(f'http://127.0.0.1:{server.server_port}/worker-harness.html')
             page.evaluate('ready')

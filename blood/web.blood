@@ -1,0 +1,30 @@
+/// The engine as a web page calls it. The page keeps the number `engine_new` gives; behind it lives a race with all its maps
+/// from call to call. After a trap load the module again.
+namespace race.web
+
+/// An engine without a race.
+@export("engine_new")
+pub fn engine_new() -> u64 { std.hot.box_new(Engine { bridge: race.bridge.Bridge.new(), answer: std.bytes.Bytes.new() }) }
+
+struct Engine { bridge: race.bridge.Bridge, answer: std.bytes.Bytes }
+
+/// Carries out the call in `request`, JSON [method, argument, ...] (bridge.blood says which there are), and returns how many
+/// bytes the answer has. It waits for `engine_answer`.
+@export("engine_call")
+pub fn engine_call(engine: u64, request: [u8]) -> u32 { std.hot.with_box_mut(engine) { e => Engine.carry_out(mut e, request) } }
+
+fn Engine.carry_out(mut e: Engine, request: [u8]) -> u32 {
+    e.answer = e.bridge.call(request)
+    e.answer.len().to_u32()
+}
+
+/// Moves the answer to `out` and returns its length; 0 when `out` is too small for it, and then it stays.
+@export("engine_answer")
+pub fn engine_answer(engine: u64, mut out: [u8]) -> u32 {
+    let room = out.len()
+    let answer = std.hot.with_box_mut(engine) { e => Engine.give(mut e, room) }
+    let _ = std.slice.copy_bytes(mut out, answer)
+    answer.len().to_u32()
+}
+
+fn Engine.give(mut e: Engine, room: u64) -> std.bytes.Bytes { if e.answer.len() <= room { std.mem.take(mut e.answer) } else { std.bytes.Bytes.new() } }

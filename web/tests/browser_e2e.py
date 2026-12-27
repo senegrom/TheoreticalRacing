@@ -1,32 +1,26 @@
 #!/usr/bin/env python3
-"""Real-browser checks, including a full CheerpJ race against an existing golden.
+"""Real-browser checks, including full races against the desktop's goldens.
 
-The UI-only mode races nothing (opening the page starts to load Java); it is not a
-substitute for runtime tests.
+The UI-only mode races nothing; it is not a substitute for runtime tests.
 """
 import argparse
 import functools
 import hashlib
-from http.server import ThreadingHTTPServer
 import json
 from pathlib import Path
 import sys
 import threading
-import time
 
-from playwright.sync_api import sync_playwright
-from live_revision import wait_for_revision
+from playwright.sync_api import Error, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'tests'))
+sys.path[:0] = [str(ROOT / folder) for folder in ('tests', 'web', 'web/scripts')]
 from golden_races import normalized_log  # noqa: E402
+from live_revision import wait_for_revision  # noqa: E402
+from serve import SiteHandler, SiteServer  # noqa: E402
 
 
-sys.path.insert(0, str(ROOT / 'web'))
-from serve import RangeHandler  # noqa: E402
-
-
-class QuietHandler(RangeHandler):
+class QuietHandler(SiteHandler):
     def log_message(self, fmt, *args):
         pass
 
@@ -73,43 +67,42 @@ def main():
     if args.url:
         url = args.url.rstrip('/') + '/'
     else:
-        server = ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(QuietHandler, directory=str(ROOT / 'web')))
+        server = SiteServer(('127.0.0.1', 0), functools.partial(QuietHandler, directory=str(ROOT / 'web')))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         url = f'http://127.0.0.1:{server.server_port}/dist/'
     mobile = args.browser == 'webkit'
     messages, errors = [], []
     with sync_playwright() as p:
         browser = getattr(p, args.browser).launch()
-        context = browser.new_context(viewport={'width': 390 if mobile else 1440, 'height': 844 if mobile else 1000}, has_touch=mobile, is_mobile=mobile, accept_downloads=True)
-        page = context.new_page()
-        page.on('console', lambda m: messages.append(f'{m.type}: {m.text}'))
-        page.on('pageerror', lambda e: errors.append(str(e)))
-        page.on('requestfailed', lambda r: messages.append(f'FAILED {r.url}: {r.failure}'))
-        page.set_default_timeout(30_000)
-        try:
+
+        def visit():
+            """The page as someone meets it who was never here: nothing is kept from the visit before."""
+            for context in browser.contexts:
+                context.close()
+            errors.clear()
+            context = browser.new_context(viewport={'width': 390 if mobile else 1440, 'height': 844 if mobile else 1000}, has_touch=mobile, is_mobile=mobile, accept_downloads=True)
+            page = context.new_page()
+            page.on('console', lambda m: messages.append(f'{m.type}: {m.text}'))
+            page.on('pageerror', lambda e: errors.append(str(e)))
+            page.on('requestfailed', lambda r: messages.append(f'FAILED {r.url}: {r.failure}'))
+            page.set_default_timeout(30_000)
             page.add_init_script("window.workReports=[]; new MutationObserver(()=>{const e=document.querySelector('[data-work-detail]');if(e && e.textContent) workReports.push(e.textContent)}).observe(document,{subtree:true,childList:true,characterData:true})")
-            if args.url:
-                marker = wait_for_revision(url, args.expected_sha, args.expected_repository)
-                (out / 'verified-deployment.json').write_text(json.dumps(marker, indent=2))
-                print(f'Public revision verified before gameplay: {marker["source"]}', flush=True)
             page.goto(url)
+            return page
+
+        def revision_link():
+            """The published page's link to its commit; the same page then races."""
+            try:
+                return visit().locator('#build-revision').evaluate('(link) => link.outerHTML')
+            except Error as error:
+                return str(error)
+        try:
             if args.url:
-                # Also check the browser's view, rather than only the HTTP client.
-                marker = page.request.get(url + 'deployment.json?expected=' + args.expected_sha,
-                                          headers={'Cache-Control': 'no-cache'}).json()
-                assert marker == {'source': args.expected_sha, 'repository': args.expected_repository}
-                # And the page itself, not only deployment.json: a stale HTML copy
-                # would link another build (review, 2026-09-28). The CDN can serve
-                # the old page for a while after deployment.json turned: poll it
-                # with a deadline, as wait_for_revision does (review, 2026-09-29).
-                deadline = time.monotonic() + 180
-                while True:
-                    revision = page.locator('#build-revision').get_attribute('href') or ''
-                    if revision.endswith('/' + args.expected_sha) or time.monotonic() > deadline:
-                        break
-                    page.wait_for_timeout(3000)
-                    page.goto(url + '?revision=' + args.expected_sha + '&probe=' + str(time.time_ns()))
-                assert revision.endswith('/' + args.expected_sha), revision
+                wait_for_revision(revision_link, args.expected_sha, args.expected_repository)
+                page = browser.contexts[0].pages[0]
+                print(f'The public page is the expected revision: {args.expected_sha}', flush=True)
+            else:
+                page = visit()
 
             # Decode the real HTTP PNGs, including all Apple and manifest sizes.
             icons = page.evaluate("""async () => {
@@ -155,12 +148,12 @@ def main():
             if not args.ui_only:
                 page.locator('#speed').select_option('0')
                 page.locator('#start').click()
-                page.wait_for_function('document.body.dataset.phase === "PLACEPLAYERS" || document.querySelector("#status").textContent.includes("could not start")', timeout=300_000)
+                page.wait_for_function('document.body.dataset.phase === "PLACEPLAYERS" || document.querySelector("#status").textContent.includes("could not start")', timeout=120_000)
                 assert page.locator('body').get_attribute('data-phase') == 'PLACEPLAYERS', page.locator('#notice').inner_text()
-                page.wait_for_function('!document.querySelector("#ok").disabled', timeout=600_000)
-                assert page.locator('[data-preparation-progress]').get_attribute('max') == '6'
-                assert page.locator('[data-preparation-progress]').get_attribute('value') == '6'
-                assert page.locator('[data-preparation-stages] li[data-state="complete"]').count() == 6
+                page.wait_for_function('!document.querySelector("#ok").disabled', timeout=120_000)
+                assert page.locator('[data-preparation-progress]').get_attribute('max') == '5'
+                assert page.locator('[data-preparation-progress]').get_attribute('value') == '5'
+                assert page.locator('[data-preparation-stages] li[data-state="complete"]').count() == 5
                 page.screenshot(path=str(out / 'preparation-ready.png'), full_page=True)
                 page.evaluate("""() => {
                   window.raceLayouts=[];
@@ -173,12 +166,7 @@ def main():
                   }).observe(document.body,{attributes:true,attributeFilter:['data-turn']});
                 }""")
                 page.locator('#ok').click()
-                # A whole AI race in the browser JVM: round 303's aware forecasts cost
-                # several times the CPU (accepted by the owner, 2026-10-11), so the
-                # finish got 30 minutes (was 10). Rounds 305/309 (accepted 2026-10-15)
-                # took this duel from about 15 to 25-30+ minutes on CI's runners, so it
-                # gets 60.
-                page.wait_for_function('document.body.dataset.phase === "FINISHED"', timeout=3_600_000)
+                page.wait_for_function('document.body.dataset.phase === "FINISHED"', timeout=120_000)
                 layouts = page.evaluate('raceLayouts')
                 assert len(layouts) >= 10, 'insufficient actual AI turns to check layout'
                 # The entry frame may precede the initial race resize observer.
@@ -188,30 +176,29 @@ def main():
                         assert all(abs(a-b)<0.6 for a,b in zip(baseline[key],frame[key])), ('AI layout jump',key,baseline[key],frame[key])
                 (out / 'race-layouts.json').write_text(json.dumps(layouts))
                 assert page.locator('body').get_attribute('data-turn') == '31', 'wrong golden race length'
-                assert len(page.workers) == 1, f'one dedicated worker must run Java, the one loaded with the page: {len(page.workers)}'
-                assert page.locator('iframe').count() == 0, 'Java still runs in an iframe'
-                assert page.evaluate("workReports.some(s=>/Mapping track distances|Listing the moves of every road cell|Scanning finish approaches/.test(s))"), 'no real Java progress telemetry received'
+                assert len(page.workers) == 1, f'one dedicated worker must run the engine, the one loaded with the page: {len(page.workers)}'
+                assert page.evaluate("workReports.includes('Finding every way round the track')"), 'the engine did not report its preparation'
                 with page.expect_download() as downloaded:
                     click_export(page)
                 target = out / 'hairpin-s1-2p.log'
                 downloaded.value.save_as(target)
                 digest = hashlib.sha256(normalized_log(target.read_text()).encode()).hexdigest()
                 fixture = next(c for c in json.loads((ROOT / 'tests/golden_races.json').read_text())['cases'] if c['name'] == 'hairpin-s1-2p')
-                assert digest == fixture['sha256'], f'Browser JVM differs from original golden: {digest}'
+                assert digest == fixture['sha256'], f'The browser race differs from the original golden: {digest}'
                 page.screenshot(path=str(out / 'finished.png'), full_page=True)
-                print(f'{args.browser}: real Java golden race matched {digest}', flush=True)
+                print(f'{args.browser}: golden race matched {digest}', flush=True)
                 # The default computed policy gets its own native-derived fixture;
                 # the random-start golden is re-frozen with the corpus (round 345
                 # changed seeded random starts and moved it from 33 to 31 turns).
                 page.locator('#new-race').click()
                 select_ai_start_policy(page, 'informed')
                 page.locator('#start').click()
-                page.wait_for_function('document.body.dataset.phase === "PLACEPLAYERS"', timeout=300_000)
-                page.wait_for_function('!document.querySelector("#ok").disabled && !document.querySelector("#ok").hidden', timeout=600_000)
+                page.wait_for_function('document.body.dataset.phase === "PLACEPLAYERS"', timeout=120_000)
+                page.wait_for_function('!document.querySelector("#ok").disabled && !document.querySelector("#ok").hidden', timeout=120_000)
                 assert page.locator('#standings .result').all_text_contents() == ['On grid', 'On grid']
                 page.screenshot(path=str(out / 'computed-starts.png'), full_page=True)
                 page.locator('#ok').click()
-                page.wait_for_function('document.body.dataset.phase === "FINISHED"', timeout=3_600_000)
+                page.wait_for_function('document.body.dataset.phase === "FINISHED"', timeout=120_000)
                 with page.expect_download() as computed_download:
                     click_export(page)
                 computed_log = out / 'hairpin-informed-s1-2p.log'
@@ -226,7 +213,7 @@ def main():
                 for row in page.locator('.roster-row').all():
                     row.locator('select').select_option('HUMAN')
                 page.locator('#start').click()
-                page.wait_for_function('document.body.dataset.phase === "PLACEPLAYERS"', timeout=300_000)
+                page.wait_for_function('document.body.dataset.phase === "PLACEPLAYERS"', timeout=120_000)
                 page.locator('#first-start').click()
                 page.wait_for_function('document.querySelector("#driver").textContent === "B"')
                 page.locator('#undo').click()
@@ -237,7 +224,7 @@ def main():
                 page.wait_for_function('document.querySelector("#driver").textContent === "B"')
                 page.locator('#first-start').click()
                 page.wait_for_function('document.querySelector("#placement").hidden')
-                page.wait_for_function('!document.querySelector("#ok").disabled && !document.querySelector("#ok").hidden', timeout=600_000)
+                page.wait_for_function('!document.querySelector("#ok").disabled && !document.querySelector("#ok").hidden', timeout=120_000)
                 page.locator('#ok').click()
                 page.wait_for_function('document.body.dataset.phase === "PLAY"')
                 if mobile:
@@ -267,7 +254,7 @@ def main():
                 select_ai_start_policy(page, 'legacy')
                 page.once('dialog', lambda dialog: dialog.accept())
                 page.locator('#start').click()
-                page.wait_for_function('document.body.dataset.phase === "PLACEPLAYERS" && !document.body.classList.contains("loading")', timeout=600_000)
+                page.wait_for_function('document.body.dataset.phase === "PLACEPLAYERS" && !document.body.classList.contains("loading")', timeout=120_000)
                 page.locator('#first-start').click()
                 page.wait_for_function('!document.querySelector("#ok").disabled && !document.querySelector("#ok").hidden')
                 page.locator('#ok').click()
@@ -287,7 +274,7 @@ def main():
                 page.locator('#player-count').fill('1')
                 page.once('dialog', lambda dialog: dialog.accept())
                 page.locator('#start').click()
-                page.wait_for_function('document.body.dataset.phase === "START"', timeout=300_000)
+                page.wait_for_function('document.body.dataset.phase === "START"', timeout=120_000)
                 page.locator('#ok').click()
                 page.wait_for_function('document.body.dataset.phase === "DRAWTRACK"')
                 for x, y, points in [(5, 5, 1), (5, 5, 1), (30, 5, 2)]:
@@ -317,7 +304,7 @@ def main():
                     row.locator('select').select_option('HUMAN' if i == 0 else 'AI2')
                 page.once('dialog', lambda dialog: dialog.accept())
                 page.locator('#start').click()
-                page.wait_for_function('document.body.dataset.phase === "START"', timeout=300_000)
+                page.wait_for_function('document.body.dataset.phase === "START"', timeout=120_000)
                 page.locator('#ok').click()
                 page.wait_for_function('document.body.dataset.phase === "DRAWTRACK"')
                 for border in [[(7, 10), (6, 6)], [(6, 8), (5, 7)]]:
@@ -327,7 +314,7 @@ def main():
                         page.wait_for_function('!document.querySelector("#place").disabled')
                     page.locator('#ok').click()
                     page.wait_for_function('document.querySelector(".decision").getAttribute("aria-busy") === "false"')
-                page.wait_for_function('document.body.dataset.phase === "PLACEPLAYERS" && !document.body.classList.contains("loading")', timeout=300_000)
+                page.wait_for_function('document.body.dataset.phase === "PLACEPLAYERS" && !document.body.classList.contains("loading")', timeout=120_000)
                 page.locator('#place-x').fill('6'); page.locator('#place-y').fill('8')
                 page.locator('#place').click()
                 page.wait_for_function('!document.querySelector("#undo").disabled && document.querySelector("#notice-text").textContent.includes("couldn\'t find a start position")')
@@ -355,18 +342,17 @@ def main():
                     row.locator('select').select_option('AI2')
                 page.once('dialog', lambda dialog: dialog.accept())
                 page.locator('#start').click()
-                page.wait_for_function('document.body.dataset.phase === "PLACEPLAYERS"', timeout=300_000)
-                page.wait_for_function('!document.querySelector("#ok").disabled && !document.querySelector("#ok").hidden', timeout=900_000)
-                assert page.locator('[data-preparation-progress]').get_attribute('max') == '11'
-                assert page.locator('[data-preparation-progress]').get_attribute('value') == '11'
-                assert page.locator('[data-preparation-stages] li[data-state="complete"]').count() == 11
+                page.wait_for_function('document.body.dataset.phase === "PLACEPLAYERS"', timeout=120_000)
+                page.wait_for_function('!document.querySelector("#ok").disabled && !document.querySelector("#ok").hidden', timeout=120_000)
+                assert page.locator('[data-preparation-progress]').get_attribute('max') == '6'
+                assert page.locator('[data-preparation-progress]').get_attribute('value') == '6'
+                assert page.locator('[data-preparation-stages] li[data-state="complete"]').count() == 6
                 assert page.locator('#standings .result').all_text_contents() == ['On grid', 'On grid']
                 page.screenshot(path=str(out / 'exact-map-before-starts.png'), full_page=True)
                 print(f'{args.browser}: exact full-race potential completed before computed AI placement', flush=True)
-                # A lap race to the end, compared with the desktop's: the lap maps of
-                # rounds 355 and 357 are built in the browser here, not only on the desktop.
+                # A lap race to the end, compared with the desktop's.
                 page.locator('#ok').click()
-                page.wait_for_function('document.body.dataset.phase === "FINISHED"', timeout=3_600_000)
+                page.wait_for_function('document.body.dataset.phase === "FINISHED"', timeout=120_000)
                 with page.expect_download() as lap_download:
                     click_export(page)
                 lap_log = out / 'circle-informed-s1-2p.log'
@@ -375,15 +361,14 @@ def main():
                 lap_digest = hashlib.sha256(normalized_log(lap_log.read_text()).encode()).hexdigest()
                 assert lap_digest == lap_fixture['sha256'], f'Lap race in the browser diverged from native Java: {lap_digest}'
                 print(f'{args.browser}: lap race matched native Java {lap_digest}', flush=True)
-                # The largest board and the course with the most road cells. Until round 359 the
-                # browser's Java (1 GiB) refused the first; both race at three laps.
+                # The largest board and the course with the most road cells, both at three laps.
                 for course, laps in (('nordschleife', '3'), ('dspiral2', '3')):
                     if not page.evaluate('document.querySelector("#setup").open'):  # stopping the work opens it
                         page.locator('#new-race').click()
                     page.locator('#track').select_option(course)
                     page.locator('#laps').fill(laps)
                     page.locator('#start').click()
-                    page.wait_for_function('!document.querySelector("#notice").hidden || !document.querySelector("#ok").disabled && !document.querySelector("#ok").hidden', timeout=900_000)
+                    page.wait_for_function('!document.querySelector("#notice").hidden || !document.querySelector("#ok").disabled && !document.querySelector("#ok").hidden', timeout=120_000)
                     assert page.locator('#notice').is_hidden(), page.locator('#notice').inner_text()
                     assert page.locator('#standings .result').all_text_contents() == ['On grid', 'On grid']
                     page.once('dialog', lambda dialog: dialog.accept())  # a dismissed confirm stops nothing
@@ -395,8 +380,9 @@ def main():
         finally:
             (out / 'console.log').write_text('\n'.join(messages))
             (out / 'errors.json').write_text(json.dumps(errors, indent=2))
-            page.screenshot(path=str(out / 'last-state.png'), full_page=True)
-            (out / 'last-state.html').write_text(page.content())
+            for context in browser.contexts:
+                context.pages[0].screenshot(path=str(out / 'last-state.png'), full_page=True)
+                (out / 'last-state.html').write_text(context.pages[0].content())
             browser.close()
             if server:
                 server.shutdown()

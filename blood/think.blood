@@ -1,0 +1,1621 @@
+/// The racing AI (RaceAi in Java). A real decision's close calls are settled by forecasts, which play the whole field on for
+/// some rounds on a copy of the board; the cars of a forecast decide by the same function, a few of their moves by the full
+/// policy and the others by the score alone. So there are three kinds of decision, and a forecast lies at most inside one
+/// other forecast. Every car races for its own place first and its own time second.
+namespace race.ai
+
+/// Who decides: the car whose move it is; a car of its forecast by the full policy; a car of a forecast by the score alone,
+/// which starts no forecast.
+@derive(Copy, Eq)
+pub enum Kind { Real, Full, Score }
+
+/// What changes while the AI thinks.
+pub struct Ai {
+    /// Driven by a person: not bound by the speed cap.
+    pub person: [bool; 9]
+    /// The cars that the known moves are for: how many there are, and which of them persons drive.
+    cars: u64
+    persons: [bool; 9]
+    /// The rounds of a chooser's forecast in the running real decision, in the forecasts inside it too.
+    rounds: i32
+    duels: Duels
+    endgames: Games
+    nodes: i32
+    /// Known moves by the full policy and by the score.
+    full: Memo
+    score: Memo
+    outlooks: Vec<Outlook>
+    spaces: Table
+    pub decisions: u64
+    pub asked: u64
+}
+
+/// A mind is made for one course and one number of laps: what it has stored does not say for which. For others make a new one.
+pub fn Ai.new() -> Ai { Ai { person: [false; 9], cars: 0, persons: [false; 9], rounds: 12, duels: Duels.new(), endgames: Games.none(), nodes: 0, full: Memo.new(0, 0), score: Memo.new(0, 0), outlooks: Outlook.table(), spaces: Table.new(17), decisions: 0, asked: 0 } }
+
+/// Forgets the boards of other cars: a move depends on how many race and on which of them the speed cap binds.
+fn Ai.meet_cars(mut a: Ai, cars: u64) {
+    if a.score.pairs == (cars + 1) / 2 {
+        a.full.clear()
+        a.score.clear()
+    } else {
+        a.full = Memo.new(13, cars)
+        a.score = Memo.new(14, cars)
+    }
+    a.cars = cars
+    a.persons = a.person
+}
+
+/// The move of the car whose turn it is.
+pub fn Ai.real_move(mut a: Ai, w: World, now: Board, me: u64) -> u64 {
+    let b = now.clone()
+    for i in 0..b.n { b.note(w, i) }
+    if a.cars != b.n || a.persons != a.person { a.meet_cars(b.n) }
+    // With only two cars live a chooser looks further ahead.
+    a.rounds = if b.rivals(me) == 1 { 16 } else { 12 }
+    if a.sure_move(w, b, me, .Real) is .Some(d) { return d }
+    let pick = a.priced_move(w, b, me, .Real, 0, 4)
+    // The burden is on every car never to enter a state a rival can close. In a duel a pick after which the rival holds a
+    // proven win is closed: the car decides again among the landings that are not, and keeps its pick if none has a price.
+    if b.rivals(me) != 1 || !a.closed_after(w, b, me, pick) { return pick }
+    let closed: u32 = 0
+    for d in 0..9u64 { if a.closed_after(w, b, me, d) { closed |= 1u32 << d.to_u32() } }
+    a.priced_move(w, b, me, .Real, closed, pick)
+}
+
+/// The move of a car of a forecast that decides by the full policy or by the score, and what comes of it.
+fn Ai.decide(mut a: Ai, w: World, b: Board, me: u64, kind: Kind) -> Made {
+    a.asked += 1
+    // The count of moves matters only near the race's turn limit, and no forecast looks a thousand moves ahead. A board with
+    // a car that has no number has no key.
+    let nameless = b.strange != 0 || w.timed_out(b.turns + 1000, b.n)
+    let question = question(w, me, if kind == .Full { a.rounds } else { 0 })
+    let at = if kind == .Full { a.full.slot(b, question) } else { a.score.slot(b, question) }
+    if !nameless {
+        let known = if kind == .Full { a.full.look(at, b, question) } else { a.score.look(at, b, question) }
+        if known.known() { return known }
+    }
+    a.decisions += 1
+    let d = if kind == .Full { a.move_in_general(w, b, me, kind) } else { a.score_move(w, b, me) }
+    let m = a.comes_of(w, b, me, d)
+    if nameless { return m }
+    if kind == .Full { a.full.keep(at, b, question, m) } else { a.score.keep(at, b, question, m) }
+    m
+}
+
+/// What comes of a car's move on this board.
+@overflow(wrap)
+fn Ai.comes_of(mut a: Ai, w: World, b: Board, i: u64, d: u64) -> Made {
+    let vx = b.vx[i] + DX[d]
+    let vy = b.vy[i] + DY[d]
+    let x = b.x[i] + vx
+    let y = b.y[i] + vy
+    if w.projected() && b.strange >> i.to_u32() & 1 == 0 && !too_fast(vx, vy) {
+        let at = a.outlook_of(w, b, i)
+        if a.outlooks[at].ends >> d.to_u32() & 1 == 1 { return Made.of(d, true, true, b.lap[i], 0, NEVER) }
+        if a.outlooks[at].passes >> d.to_u32() & 1 == 0 || b.taken(i, x, y) { return Made.of(d, false, false, b.lap[i], b.gate[i], NEVER) }
+        let after = gates_after(w.g.lapped, b.lap[i], b.gate[i], (a.outlooks[at].events >> 2 * d.to_u32() & 3).to_i32())
+        return Made.of(d, true, false, after.0, after.1, a.outlooks[at].turns[d])
+    }
+    let r = w.ruling(b.lap[i], b.gate[i], b.x[i], b.y[i], vx, vy, b.taken(i, x, y))
+    let turns = if !r.legal || r.finishes { NEVER } else { a.turns_home_of(w, i, Runner { x: x, y: y, vx: vx, vy: vy, lap: r.lap, gate: r.gate }) }
+    Made.of(d, r.legal, r.finishes, r.lap, r.gate, turns)
+}
+
+fn Ai.move_in_general(mut a: Ai, w: World, b: Board, me: u64, kind: Kind) -> u64 {
+    let sure = a.sure_move(w, b, me, kind)
+    if sure is .Some(d) { d } else { a.priced_move(w, b, me, kind, 0, 4) }
+}
+
+fn first(mask: u32) -> Option<u64> { if mask == 0 { .None } else { .Some(mask.trailing_zeros().to_u64()) } }
+
+// ------------------------------------------------------------------------------------------ first: moves that need no price
+
+/// The owner's single-player rule: with no live rival within this many columns and rows the car drives the shortest way
+/// home, exactly as it drives alone. The chooser is asked inside this distance.
+const SOLO_DISTANCE: i32 = 20
+
+/// The solo move, a proven win, the finish, a move that leaves the decisive rival none; or None.
+fn Ai.sure_move(mut a: Ai, w: World, b: Board, me: u64, kind: Kind) -> Option<u64> {
+    if b.near(me, b.x[me], b.y[me], SOLO_DISTANCE) == 0 {
+        if w.solo_move(b, me) is .Some(d) { return .Some(d) }
+    }
+    if a.win_now(w, b, me, kind == .Real) is .Some(d) { return .Some(d) }
+    let rivals = b.rivals(me)
+    let places = w.place_rivals(b, me)
+    // A finish secures the place for good, so it comes before a seal that forgoes it.
+    if !w.lap_aware(b, me) && (rivals >= 1 && rivals <= 3 || places >= 1 && places <= 3) {
+        if first(w.finishing(b, me)) is .Some(d) { return .Some(d) }
+    }
+    if places >= 1 && places <= 3 {
+        if a.sealing_move(w, b, me) is .Some(d) { return .Some(d) }
+    }
+    if rivals == 1 && kind != .Score { a.endgame_move(w, b, me) } else { .None }
+}
+
+/// The shortest way home of a car alone, or None where no map says it.
+@overflow(wrap)
+fn World.solo_move(w: World, b: Board, me: u64) -> Option<u64> {
+    if w.g.lapped && !w.g.exact { return .None }
+    let x = b.x[me]
+    let y = b.y[me]
+    let owed = w.owed(b, me)
+    let home = w.finishing(b, me)
+    if home != 0 { return first(home) }
+    let legal = w.moves(x, y, b.vx[me], b.vy[me])
+    let best: Option<u64> = .None
+    let least = NEVER
+    for d in 0..9u64 {
+        if legal >> d.to_u32() & 1 == 0 { continue }
+        let vx = b.vx[me] + DX[d]
+        let vy = b.vy[me] + DY[d]
+        // A move that collects all it owes without a legal way up to the line is no move at all.
+        let left = if w.g.exact { owed - w.events(b.gate[me], x, y, x + vx, y + vy) } else { 1 }
+        if left == 0 { continue }
+        let turns = if w.g.exact { w.home(left, x + vx, y + vy, vx, vy) } else { w.turns_to_finish(x + vx, y + vy, vx, vy) }
+        if turns < least {
+            least = turns
+            best = .Some(d)
+        }
+    }
+    best
+}
+
+/// Has the car lapped this rival: does it owe three gate events or more beyond the car's own? It is then no rival for a place.
+fn World.lapped(w: World, b: Board, rival: u64, me: u64) -> bool { w.g.lapped && w.owed(b, rival) >= w.owed(b, me) + 3 }
+
+fn World.place_rivals(w: World, b: Board, me: u64) -> i32 {
+    let n: i32 = 0
+    for i in 0..b.n { if b.live[i] && i != me && !w.lapped(b, i, me) { n += 1 } }
+    n
+}
+
+/// A safe move that leaves the decisive rival, the one nearest the finish of those not lapped, without a legal move. Only a
+/// rival that still moves after the car in this round can be forced.
+@overflow(wrap)
+fn Ai.sealing_move(mut a: Ai, w: World, b: Board, me: u64) -> Option<u64> {
+    let target = NOBODY
+    for i in 0..b.n {
+        if b.live[i] && i != me && !w.lapped(b, i, me) && (if target == NOBODY { w.on_the_map(b, i) } else { w.nearer_home(b, i, target) }) { target = i }
+    }
+    if target == NOBODY || target < me || a.ways_out(w, b, me, target, b.x[me], b.y[me], false) == 0 { return .None }
+    let x = b.x[me]
+    let y = b.y[me]
+    let safe = w.live_moves(x, y, b.vx[me], b.vy[me]) & ~w.crossings(x, y, b.vx[me], b.vy[me]) & ~b.around(me, x + b.vx[me], y + b.vy[me])
+    for d in 0..9u64 {
+        if safe >> d.to_u32() & 1 == 0 { continue }
+        let vx = b.vx[me] + DX[d]
+        let vy = b.vy[me] + DY[d]
+        if !w.sealable(b, me, x + vx, y + vy, vx, vy) && a.ways_out(w, b, me, target, x + vx, y + vy, true) == 0 { return .Some(d) }
+    }
+    .None
+}
+
+/// The legal, free moves of a rival that has not moved in this round; `blocking`: with the car on (x, y), which has left its
+/// old cell. Any crossing of the line counts as a way out. Only an AI car is bound by the speed cap.
+@overflow(wrap)
+fn Ai.ways_out(a: Ai, w: World, b: Board, me: u64, rival: u64, x: i32, y: i32, blocking: bool) -> i32 {
+    let n: i32 = 0
+    for d in 0..9u64 {
+        let vx = b.vx[rival] + DX[d]
+        let vy = b.vy[rival] + DY[d]
+        if !a.person[rival] && too_fast(vx, vy) { continue }
+        if w.over(b.x[rival], b.y[rival], vx, vy) { return 99 }
+        let nx = b.x[rival] + vx
+        let ny = b.y[rival] + vy
+        if blocking && nx == x && ny == y || !w.legal(b.x[rival], b.y[rival], vx, vy) { continue }
+        let free = true
+        for i in 0..b.n { if b.live[i] && i != me && i != rival && b.x[i] == nx && b.y[i] == ny { free = false } }
+        if free { n += 1 }
+    }
+    n
+}
+
+// ------------------------------------------------------------------------------------------ the endgame of the last two cars
+
+/// Both cars at most this many turns from the finish; the rounds the search looks ahead; the positions it may visit.
+const ENDGAME_TURNS: i32 = 12
+const ENDGAME_ROUNDS: i32 = 10
+const ENDGAME_NODES: i32 = 50_000 // Duels.find never ends once its table of 131,072 places is full
+
+@derive(Copy, Eq, Hash)
+struct Endgame { mx: i32, my: i32, mvx: i32, mvy: i32, rx: i32, ry: i32, rvx: i32, rvy: i32, depth: i32, rival: bool }
+
+/// Two cars that owe nothing but the finish, near it: the fastest move after which every legal reply of the rival loses --
+/// the car crosses first, or the rival is out of moves while the car's state lives on. A search that runs out of positions
+/// claims nothing. The memo and the count belong together: a position met again counts once more but is not searched again.
+@overflow(wrap)
+fn Ai.endgame_move(mut a: Ai, w: World, b: Board, me: u64) -> Option<u64> {
+    let .Some(rival) = b.last_rival(me) else { return .None }
+    if !w.on_the_map(b, rival) || w.lap_aware(b, me) || w.lap_aware(b, rival) || w.timed_out(b.turns, b.n) || w.turns_home(b, me) > ENDGAME_TURNS || w.turns_home(b, rival) > ENDGAME_TURNS { return .None }
+    if a.no_endgame(w, b.runner(me), b.runner(rival), b.turns, b.n) { return .None }
+    if w.numbered(b, me, rival) {
+        a.duels.open()
+        let d = a.endgame_by_numbers(w, b, me, rival)
+        if !a.duels.lost { return d }
+    }
+    a.endgames.open()
+    a.nodes = 0
+    let x = b.x[me]
+    let y = b.y[me]
+    let best: Option<u64> = .None
+    let least = NEVER
+    for d in 0..9u64 {
+        let vx = b.vx[me] + DX[d]
+        let vy = b.vy[me] + DY[d]
+        if too_fast(vx, vy) { continue }
+        if w.over(x, y, vx, vy) { return .Some(d) }
+        if !w.legal(x, y, vx, vy) || x + vx == b.x[rival] && y + vy == b.y[rival] || !w.alive(x + vx, y + vy, vx, vy) { continue }
+        let turns = w.turns_at(b.lap[me], b.gate[me], x + vx, y + vy, vx, vy)
+        if best.is_some() && turns >= least { continue }
+        let p = Endgame { mx: x + vx, my: y + vy, mvx: vx, mvy: vy, rx: b.x[rival], ry: b.y[rival], rvx: b.vx[rival], rvy: b.vy[rival], depth: 2 * ENDGAME_ROUNDS - 1, rival: true }
+        if a.rival_loses(w, b, p) {
+            best = .Some(d)
+            least = turns
+        }
+        if a.nodes > ENDGAME_NODES { return .None }
+    }
+    best
+}
+
+/// The same by the search over numbers.
+@overflow(wrap)
+fn Ai.endgame_by_numbers(mut a: Ai, w: World, b: Board, me: u64, rival: u64) -> Option<u64> {
+    let theirs = number_of(w.place(b.x[rival], b.y[rival]), b.vx[rival], b.vy[rival])
+    let mine = number_of(w.place(b.x[me], b.y[me]), b.vx[me], b.vy[me])
+    let over = w.crossings(b.x[me], b.y[me], b.vx[me], b.vy[me])
+    let live = w.live_moves(b.x[me], b.y[me], b.vx[me], b.vy[me])
+    let best: Option<u64> = .None
+    let least = NEVER
+    for d in 0..9u64 {
+        if over >> d.to_u32() & 1 == 1 { return .Some(d) }
+        if live >> d.to_u32() & 1 == 0 { continue }
+        let next = w.moved_on(mine, d)
+        if next >> 10 == theirs >> 10 { continue }
+        let turns = w.turns_at(b.lap[me], b.gate[me], b.x[me] + b.vx[me] + DX[d], b.y[me] + b.vy[me] + DY[d], b.vx[me] + DX[d], b.vy[me] + DY[d])
+        if best.is_some() && turns >= least { continue }
+        if a.duels.rival_loses(w, next, theirs, 2 * ENDGAME_ROUNDS.to_u64() - 1) {
+            best = .Some(d)
+            least = turns
+        }
+        // A search that runs out of positions claims nothing, whatever it has found.
+        if a.duels.nodes > ENDGAME_NODES || a.duels.lost { return .None }
+    }
+    best
+}
+
+/// The rival to move: does every legal reply lose? Its replies are bound by the road and the car's body only.
+@overflow(wrap)
+fn Ai.rival_loses(mut a: Ai, w: World, b: Board, p: Endgame) -> bool {
+    a.nodes += 1
+    // The referee retires a rival out of time before its move.
+    if w.timed_out(b.turns + 2 * ENDGAME_ROUNDS - p.depth, b.n) { return true }
+    if p.depth <= 0 { return false }
+    let (at, known) = a.endgames.find(p)
+    if known { return a.endgames.second[at] & 1 == 1 }
+    let moved = false
+    let win = true
+    for d in 0..9u64 {
+        if a.nodes > ENDGAME_NODES {
+            win = false
+            break
+        }
+        let vx = p.rvx + DX[d]
+        let vy = p.rvy + DY[d]
+        if w.over(p.rx, p.ry, vx, vy) {
+            win = false
+            moved = true
+            break
+        }
+        if !w.legal(p.rx, p.ry, vx, vy) || p.rx + vx == p.mx && p.ry + vy == p.my { continue }
+        moved = true
+        if !a.car_wins(w, b, Endgame { rx: p.rx + vx, ry: p.ry + vy, rvx: vx, rvy: vy, depth: p.depth - 1, rival: false, ..p }) {
+            win = false
+            break
+        }
+    }
+    if !moved { win = w.alive(p.mx, p.my, p.mvx, p.mvy) }
+    a.endgames.keep(p, win)
+    win
+}
+
+/// The car to move: does some live or finishing move keep the win?
+@overflow(wrap)
+fn Ai.car_wins(mut a: Ai, w: World, b: Board, p: Endgame) -> bool {
+    a.nodes += 1
+    if w.timed_out(b.turns + 2 * ENDGAME_ROUNDS - p.depth, b.n) || p.depth <= 0 { return false }
+    let (at, known) = a.endgames.find(p)
+    if known { return a.endgames.second[at] & 1 == 1 }
+    let win = false
+    for d in 0..9u64 {
+        if a.nodes > ENDGAME_NODES { break }
+        let vx = p.mvx + DX[d]
+        let vy = p.mvy + DY[d]
+        if too_fast(vx, vy) { continue }
+        if w.over(p.mx, p.my, vx, vy) {
+            win = true
+            break
+        }
+        let nx = p.mx + vx
+        let ny = p.my + vy
+        if !w.legal(p.mx, p.my, vx, vy) || nx == p.rx && ny == p.ry || !w.alive(nx, ny, vx, vy) { continue }
+        if a.rival_loses(w, b, Endgame { mx: nx, my: ny, mvx: vx, mvy: vy, depth: p.depth - 1, rival: true, ..p }) {
+            win = true
+            break
+        }
+    }
+    a.endgames.keep(p, win)
+    win
+}
+
+// ------------------------------------------------------------------------------------------ the frame of a car: what it owes
+
+fn World.final_lap(w: World, b: Board, i: u64) -> bool { b.lap[i] + 1 >= w.g.laps }
+
+/// Does the car owe more than its final crossing?
+fn World.lap_aware(w: World, b: Board, i: u64) -> bool { !w.final_lap(b, i) || b.gate[i] != 0 }
+
+/// The gate events the car still owes.
+fn World.owed(w: World, b: Board, i: u64) -> i32 { w.owes(b.gate[i], b.lap[i]) }
+
+/// The turns a car alone needs from this state, with this many laps done and this gate next: home, or to that gate where
+/// only the gate maps are left.
+fn World.turns_at(w: World, lap: i32, gate: i32, x: i32, y: i32, vx: i32, vy: i32) -> i32 {
+    if w.g.exact { return w.home(w.owes(gate, lap), x, y, vx, vy) }
+    if lap + 1 >= w.g.laps && gate == 0 { w.turns_to_finish(x, y, vx, vy) } else { w.turns_to_gate(gate, x, y, vx, vy) }
+}
+
+fn World.turns_home(w: World, b: Board, i: u64) -> i32 { w.turns_at(b.lap[i], b.gate[i], b.x[i], b.y[i], b.vx[i], b.vy[i]) }
+
+/// The turns the car needs once it has moved to (x, y) with velocity (vx, vy). The exact map prices the landing with the
+/// gates of the move paid; a gate map still asks the way to the gate that was next.
+fn World.turns_after(w: World, b: Board, i: u64, x: i32, y: i32, vx: i32, vy: i32) -> i32 {
+    if !w.g.exact { return w.turns_at(b.lap[i], b.gate[i], x, y, vx, vy) }
+    w.home(w.owed(b, i) - w.events(b.gate[i], b.x[i], b.y[i], x, y), x, y, vx, vy)
+}
+
+/// The moves that end the car's race, a checkpoint touched on the way included.
+@overflow(wrap)
+fn World.finishing(w: World, b: Board, i: u64) -> u32 {
+    let over = w.crossings(b.x[i], b.y[i], b.vx[i], b.vy[i])
+    if over == 0 { return 0 }
+    let owed = w.owed(b, i)
+    let out: u32 = 0
+    for d in 0..9u64 {
+        if over >> d.to_u32() & 1 == 1 && w.events(b.gate[i], b.x[i], b.y[i], b.x[i] + b.vx[i] + DX[d], b.y[i] + b.vy[i] + DY[d]) >= owed { out |= 1u32 << d.to_u32() }
+    }
+    out
+}
+
+/// The moves from (x, y) over the line that count for a car with this frame: as its finish, or as a lap with nothing else
+/// owed, at a speed it can shed behind the line.
+@overflow(wrap)
+fn World.counting(w: World, b: Board, i: u64, x: i32, y: i32, vx: i32, vy: i32) -> u32 {
+    let over = w.crossings(x, y, vx, vy)
+    if over == 0 || !w.lap_aware(b, i) { return over }
+    if b.gate[i] != 0 { return 0 }
+    for d in 0..9u64 { if over >> d.to_u32() & 1 == 1 && !w.sheds(x, y, vx + DX[d], vy + DY[d]) { over &= ~(1u32 << d.to_u32()) } }
+    over
+}
+
+/// Does the car's legal move to this landing pass its next gate and go on to the one after it? The gate maps price a landing
+/// past the gate at a whole lap more, so where they are all there is such a move is taken at once.
+@overflow(wrap)
+fn World.passes_gate(w: World, b: Board, i: u64, x: i32, y: i32, vx: i32, vy: i32) -> bool {
+    let gate = b.gate[i]
+    // From a live state every gate can be reached.
+    if gate == 0 { w.over(b.x[i], b.y[i], vx, vy) && w.sheds(b.x[i], b.y[i], vx, vy) } else { w.alive(x, y, vx, vy) && w.touches(gate, b.x[i], b.y[i], x, y) }
+}
+
+fn World.touches(w: World, gate: i32, x: i32, y: i32, nx: i32, ny: i32) -> bool { w.g.lapped && race.meet(w.c.gates[gate.to_u64()], race.point(x, y), race.point(nx, ny)) }
+
+// ------------------------------------------------------------------------------------------ the road: who is ahead
+
+/// How many cells further on the road (rx, ry) lies than (x, y), negative behind. A point-to-point course runs one way, so
+/// its steps home say it; a lap course without a road map has nothing better.
+@overflow(wrap)
+fn World.cells_ahead(w: World, x: i32, y: i32, rx: i32, ry: i32) -> i32 {
+    if w.g.road.lap != 0 { return w.g.road.ahead(x, y, rx, ry) }
+    let mine = w.steps(x, y)
+    let other = w.steps(rx, ry)
+    if mine == NEVER || other == NEVER { UNKNOWN } else { mine - other }
+}
+
+@overflow(wrap)
+fn World.steps(w: World, x: i32, y: i32) -> i32 { if x < 0 || y < 0 || x >= w.c.w || y >= w.c.h { NEVER } else { w.m.steps[(x * w.c.h + y).to_u64()] } }
+
+fn World.on_the_map(w: World, b: Board, i: u64) -> bool { w.cells_ahead(b.x[i], b.y[i], b.x[i], b.y[i]) == 0 }
+
+/// Is car i nearer the finish than car j: fewer gate events to go, or as many and further on the road?
+fn World.nearer_home(w: World, b: Board, i: u64, j: u64) -> bool {
+    let cells = w.cells_ahead(b.x[j], b.y[j], b.x[i], b.y[i])
+    if cells == UNKNOWN { return false }
+    if w.g.lapped && w.owed(b, i) != w.owed(b, j) { w.owed(b, i) < w.owed(b, j) } else { cells > 0 }
+}
+
+/// Is rival i ahead of the car? By the side of the car's heading it is on; from rest on the grid, which has no heading, by
+/// the road.
+@overflow(wrap)
+fn World.ahead(w: World, b: Board, me: u64, i: u64) -> bool {
+    if b.vx[me] == 0 && b.vy[me] == 0 && w.c.on_grid(b.x[me], b.y[me]) { return w.cells_ahead(b.x[me], b.y[me], b.x[i], b.y[i]) > 0 }
+    (b.x[i] - b.x[me]) * b.vx[me] + (b.y[i] - b.y[me]) * b.vy[me] > 0
+}
+
+// ------------------------------------------------------------------------------------------ the main stage: every landing gets a price
+
+const NO_SCORE: f64 = std.f64.MAX
+
+/// What the landings cost: the score, the least wins; the trap, how thin the ways on are; the turns home. A landing without
+/// a price has the largest value.
+struct Prices { score: [f64; 9], trap: [f64; 9], turns: [i32; 9] }
+
+/// The room a landing must have for its pace alone to take it: any landing; one no rival can seal, with few rivals left.
+/// (Java has 0.78 for a slow one, which is eight moves of nine as well.)
+const ROOM: f64 = 0.88
+const ROOM_UNSEALED: f64 = 0.60
+
+/// The priced move. Every legal, free landing is scored by its exact way home, looked one move past it, with a price for a
+/// queue ahead and two small tie-breaks. Then the chooser settles close calls by forecasts, the fastest landing with room
+/// may take the pick's place, and the pace overrides, the confirm and the finish sprint may change it. `closed`: the
+/// landings a second pass leaves out; `closed_pick`: the first pass's pick, which stands if this pass prices no landing.
+@overflow(wrap)
+fn Ai.priced_move(mut a: Ai, w: World, b: Board, me: u64, kind: Kind, closed: u32, closed_pick: u64) -> u64 {
+    let x = b.x[me]
+    let y = b.y[me]
+    let cx = x + b.vx[me]
+    let cy = y + b.vy[me]
+    let next_gate = gate_after(b.gate[me], 1)
+    let careful = !w.g.exact && w.lap_aware(b, me) && w.rival_ahead_close(b, me)
+    let p = Prices { score: [NO_SCORE; 9], trap: [0.0; 9], turns: [NEVER; 9] }
+    let range = within(b.vx[me], b.vy[me])
+    let home = w.finishing(b, me)
+    let open = w.moves(x, y, b.vx[me], b.vy[me])
+    let taken = b.around(me, cx, cy)
+    let standing = a.rivals_standing(w, b, me)
+    let round: Option<Cells> = .None
+    let best: Option<u64> = .None
+    let legal: u32 = 0
+    let illegal: u32 = 0
+    let skipped = false
+    let charted = w.charted(b, me)
+    let beyond: [u64; 9] = [0; 9]
+    if charted {
+        let at = a.outlook(w, b, me)
+        beyond = a.outlooks[at].beyond
+    }
+    for d in 0..9u64 {
+        let bit = 1u32 << d.to_u32()
+        if range & bit == 0 { continue }
+        if home & bit != 0 { return d }
+        if closed & bit != 0 {
+            skipped = true
+            continue
+        }
+        if open & bit == 0 {
+            illegal |= bit
+            continue
+        }
+        if taken & bit != 0 { continue }
+        let vx = b.vx[me] + DX[d]
+        let vy = b.vy[me] + DY[d]
+        let nx = x + vx
+        let ny = y + vy
+        // The exact map prices a gate as part of the way: there a crossing or a touch is an ordinary landing.
+        if !w.g.exact && w.passes_gate(b, me, nx, ny, vx, vy) && w.headway(b, me, nx, ny, vx, vy) && (!careful || w.robust(next_gate, nx, ny, vx, vy)) { return d }
+        legal |= bit
+        let turns = w.turns_after(b, me, nx, ny, vx, vy)
+        if turns == NEVER { continue }
+        // The round is the same for every landing that no rival would take.
+        if round.is_none() { round = .Some(a.rivals_moved(w, b, me, x, y, false)) }
+        let moved = round ?? Cells.none()
+        if moved.around(nx, ny) >> 4 & 1 == 1 { moved = a.rivals_moved(w, b, me, nx, ny, true) }
+        let held = moved.around(nx + vx, ny + vy)
+        let (ahead, ways) = if charted { seen_beyond(beyond[d], held) } else { w.look_ahead(b, me, nx, ny, vx, vy, held) }
+        // Every way on blocked, but not the way home: a large price, not a refusal.
+        let cost = if ahead == NEVER { turns + 20 } else { ahead }
+        // The rivals where they stand now, or where they are one move later: the count that sees more ways on.
+        let on = std.num.max(w.ways_on(b, me, nx, ny, vx, vy, standing.around(nx + vx, ny + vy)), w.ways_on(b, me, nx, ny, vx, vy, held))
+        let speed = speed_of(vx, vy)
+        let score = w.score(style_of(me), cost, w.queue(b, me, nx, ny, vx, vy, speed, .Some(on)) ?? 0.0, speed, ways)
+        p.turns[d] = turns
+        p.score[d] = score
+        // The score alone asks for no trap.
+        if kind != .Score { p.trap[d] = w.trap(b, me, nx, ny, vx, vy, on) }
+        if best.is_none() || score < p.score[best ?? 0] { best = .Some(d) }
+    }
+    let .Some(pick) = best else { return if skipped { closed_pick } else { w.last_resort(b, me, legal, illegal) } }
+    // A car that decides by its score alone takes the pace landing only where it is faster than the pick.
+    let pace = a.pace_landing(w, b, me, p.turns, if kind == .Score { p.turns[pick] } else { NEVER })
+    let judged = false
+    if kind != .Score {
+        if b.near(me, x, y, SOLO_DISTANCE) > 0 {
+            let c = a.choose(w, b, me, kind, p, pick, pace)
+            pick = c.0
+            judged = c.1
+        } else { pick = a.faster_tie(w, b, me, p, pick) }
+    }
+    // The fastest landing with room takes the pick's place, unless the chooser has ranked it behind.
+    if pace is .Some(q) && p.turns[q] < p.turns[pick] && !judged { pick = q }
+    if kind == .Score { return pick }
+    pick = a.private_lane(w, b, me, kind, p, pick)
+    pick = a.staged_pace(w, b, me, kind, p, pick)
+    pick = a.field_pace(w, b, me, kind, p, pick)
+    pick = a.confirm(w, b, me, kind, p, pick, closed)
+    a.sprint(w, b, me, kind, p, pick)
+}
+
+/// The landing with the fewest turns, less than `limit`, among those with room; the first of equals.
+@overflow(wrap)
+fn Ai.pace_landing(mut a: Ai, w: World, b: Board, me: u64, turns: [i32; 9], limit: i32) -> Option<u64> {
+    let coming: Option<[Cells; 4]> = .None
+    let tried: u32 = 0
+    loop {
+        let next: Option<u64> = .None
+        let least = limit
+        for d in 0..9u64 {
+            if tried >> d.to_u32() & 1 == 0 && turns[d] < least {
+                least = turns[d]
+                next = .Some(d)
+            }
+        }
+        let .Some(d) = next else { return .None }
+        tried |= 1u32 << d.to_u32()
+        if coming.is_none() { coming = .Some(a.rivals_coming(w, b, me)) }
+        let vx = b.vx[me] + DX[d]
+        let vy = b.vy[me] + DY[d]
+        // Eight open moves of nine are ROOM, six are ROOM_UNSEALED (Ai.room_class).
+        let room = a.room_class(w, b, me, b.x[me] + vx, b.y[me] + vy, vx, vy, coming ?? [Cells.none(); 4])
+        if room == 2 || room == 1 && b.rivals(me) <= 3 && !w.sealable(b, me, b.x[me] + vx, b.y[me] + vy, vx, vy) { return next }
+    }
+}
+
+/// No landing has a price. On a lap still to be completed the car stays alive at the least speed until the way clears; else
+/// the landing nearest the finish.
+@overflow(wrap)
+fn World.last_resort(w: World, b: Board, me: u64, legal: u32, illegal: u32) -> u64 {
+    let slowest: Option<u64> = .None
+    let least = NEVER
+    let there = NEVER
+    if w.lap_aware(b, me) {
+        for d in 0..9u64 {
+            let vx = b.vx[me] + DX[d]
+            let vy = b.vy[me] + DY[d]
+            if legal >> d.to_u32() & 1 == 0 || !w.alive(b.x[me] + vx, b.y[me] + vy, vx, vy) { continue }
+            let turns = w.turns_to_finish(b.x[me] + vx, b.y[me] + vy, vx, vy)
+            let speed2 = vx * vx + vy * vy
+            if speed2 < least || speed2 == least && turns < there {
+                slowest = .Some(d)
+                least = speed2
+                there = turns
+            }
+        }
+    }
+    if slowest is .Some(d) { return d }
+    w.nearest_the_finish(b.x[me], b.y[me], b.vx[me], b.vy[me], legal, illegal, .Some(4)) ?? 4
+}
+
+/// Reachability.scorePos: the steps home, dearer beyond speed 5.
+@overflow(wrap)
+fn World.distance_score(w: World, x: i32, y: i32, vx: i32, vy: i32) -> f64 {
+    let steps = w.steps(x, y)
+    let score = if steps == NEVER { 1e6 } else { steps.to_f64() }
+    let speed = (vx * vx + vy * vy).to_f64().sqrt()
+    if speed > 5.0 { score + 2.0 * (speed - 5.0) } else { score }
+}
+
+/// Of the legal landings the one with the best distance score, on lap courses a live one first; without any the best illegal
+/// one; else `none`.
+@overflow(wrap)
+fn World.nearest_the_finish(w: World, x: i32, y: i32, vx: i32, vy: i32, legal: u32, illegal: u32, none: Option<u64>) -> Option<u64> {
+    let alive: Option<u64> = .None
+    let any: Option<u64> = .None
+    let last = none
+    let alive_score = NO_SCORE
+    let any_score = NO_SCORE
+    let last_score = NO_SCORE
+    for d in 0..9u64 {
+        if (legal | illegal) >> d.to_u32() & 1 == 0 { continue }
+        let nvx = vx + DX[d]
+        let nvy = vy + DY[d]
+        let score = w.distance_score(x + nvx, y + nvy, nvx, nvy)
+        if legal >> d.to_u32() & 1 == 0 {
+            if score < last_score {
+                last_score = score
+                last = .Some(d)
+            }
+            continue
+        }
+        if w.g.lapped && score < alive_score && w.alive(x + nvx, y + nvy, nvx, nvy) {
+            alive_score = score
+            alive = .Some(d)
+        }
+        if score < any_score {
+            any_score = score
+            any = .Some(d)
+        }
+    }
+    if alive.is_some() { alive } else if any.is_some() { any } else { last }
+}
+
+// ------------------------------------------------------------------------------------------ one move past a landing
+
+/// The fewest turns home over the moves on from a landing, and how many of them reach that number: one for the move, and
+/// three more where a rival will stand (`held`). A finish counts one turn, nine ways. The exact map reads the frame after the
+/// car's move to the landing; the gate maps the one before it.
+@overflow(wrap)
+fn World.look_ahead(w: World, b: Board, me: u64, x: i32, y: i32, vx: i32, vy: i32, held: u32) -> (i32, i32) {
+    let events = if w.g.exact { w.events(b.gate[me], b.x[me], b.y[me], x, y) } else { 0 }
+    let gate = gate_after(b.gate[me], events)
+    let owed = w.owed(b, me) - events
+    if w.g.exact {
+        let over = w.crossings(x, y, vx, vy)
+        for d in 0..9u64 { if over >> d.to_u32() & 1 == 1 && w.events(gate, x, y, x + vx + DX[d], y + vy + DY[d]) >= owed { return (1, 9) } }
+    } else if w.counting(b, me, x, y, vx, vy) != 0 { return (1, 9) }
+    let left = w.moves(x, y, vx, vy)
+    let best = NEVER
+    let ways: i32 = 0
+    while left != 0 {
+        let d = left.trailing_zeros().to_u64()
+        left &= left - 1
+        let nvx = vx + DX[d]
+        let nvy = vy + DY[d]
+        let nx = x + nvx
+        let ny = y + nvy
+        let turns = if w.g.exact { w.home(owed - w.events(gate, x, y, nx, ny), nx, ny, nvx, nvy) } else { w.turns_at(b.lap[me], b.gate[me], nx, ny, nvx, nvy) }
+        if turns == NEVER { continue }
+        turns += if held >> d.to_u32() & 1 == 1 { 4 } else { 1 }
+        if turns < best {
+            best = turns
+            ways = 1
+        } else if turns == best { ways += 1 }
+    }
+    (best, ways)
+}
+
+/// The legal, live ways on from a landing off the held cells; 9 where a crossing counts.
+fn World.ways_on(w: World, b: Board, me: u64, x: i32, y: i32, vx: i32, vy: i32, held: u32) -> i32 {
+    if w.counting(b, me, x, y, vx, vy) != 0 { return 9 }
+    (w.live_moves(x, y, vx, vy) & ~held).popcount().to_i32()
+}
+
+const TRAP_NONE: f64 = 50.0
+const TRAP_ONE: f64 = 2.0
+const TRAP_TWO: f64 = 0.5
+const TRAP_NEEDLE: f64 = 30.0
+
+/// How dangerous no, one and two ways on are.
+fn trap_of(ways: i32) -> f64 { if ways == 0 { TRAP_NONE } else if ways == 1 { TRAP_ONE } else if ways == 2 { TRAP_TWO } else { 0.0 } }
+
+/// The trap of a landing. It prices nothing; the overrides, the confirm and the sprint read it. A thin way on is safe where
+/// no rival is within 16 cells to contest it. A landing the car cannot stop from needs headway.
+fn World.trap(w: World, b: Board, me: u64, x: i32, y: i32, vx: i32, vy: i32, ways: i32) -> f64 {
+    if ways > 0 && w.lap_aware(b, me) && !w.headway(b, me, x, y, vx, vy) { return TRAP_NEEDLE }
+    if ways > 0 && b.near(me, x, y, 16) == 0 { 0.0 } else { trap_of(ways) }
+}
+
+/// May the car land here in traffic: can it stop next turn, is no rival within 8 cells, or are two live ways on free of cars
+/// now? Where the rivals will have moved away does not count: in a queue that stalls they do not.
+@overflow(wrap)
+fn World.headway(w: World, b: Board, i: u64, x: i32, y: i32, vx: i32, vy: i32) -> bool {
+    vx.abs() <= 1 && vy.abs() <= 1 || b.near(i, x, y, 8) == 0 || (w.live_moves(x, y, vx, vy) & ~b.around(i, x + vx, y + vy)).popcount() >= 2
+}
+
+/// Is a rival ahead or beside, as far as the car needs to stop (12 cells at least, 24 at most)? At rest any one is.
+@overflow(wrap)
+fn World.rival_ahead_close(w: World, b: Board, me: u64) -> bool {
+    let vx = b.vx[me]
+    let vy = b.vy[me]
+    let speed = std.num.max(vx.abs(), vy.abs())
+    let range = std.num.max(12, std.num.min(speed * (speed + 1) / 2, 24))
+    for i in 0..b.n {
+        let dx = b.x[i] - b.x[me]
+        let dy = b.y[i] - b.y[me]
+        if b.live[i] && i != me && dx.abs() <= range && dy.abs() <= range && (speed == 0 || dx * vx + dy * vy >= -2 * speed) { return true }
+    }
+    false
+}
+
+/// The price of running into a queue: from speed 4 on, where two stalled rivals or more stand close ahead of a landing with at
+/// most two ways on, or anywhere inside the distance the car needs to slow down. Not in a jam at a corner: at most one roomy
+/// way on and two rivals beside. None where it hangs on the ways on and they are not given.
+@overflow(wrap)
+fn World.queue(w: World, b: Board, me: u64, x: i32, y: i32, vx: i32, vy: i32, speed: f64, ways: Option<i32>) -> Option<f64> {
+    if speed <= 4.0 || b.rivals(me) < 2 { return .Some(0.0) }
+    let beside: u32 = 0
+    for i in 0..9u64 { if b.live[i] && i != me && (x - b.x[i]) * (x - b.x[i]) + (y - b.y[i]) * (y - b.y[i]) <= 36 { beside += 1 } }
+    if beside >= 2 && w.roomy_ways_on(b, me, x, y, vx, vy) <= 1 { return .Some(0.0) }
+    let stop = (speed * speed - 6.25) / 2.0
+    let price = (speed - 4.0) * 1.5
+    if w.stalled_ahead(b, me, x, y, stop, stop + 3.0) >= 2 { return .Some(price) }
+    if w.stalled_ahead(b, me, x, y, 6.0, 15.0) < 2 { return .Some(0.0) }
+    let .Some(n) = ways else { return .None }
+    .Some(if n <= 2 { price } else { 0.0 })
+}
+
+/// The same with the ways on worked out only where the price hangs on them.
+@overflow(wrap)
+fn Ai.queue(mut a: Ai, w: World, b: Board, me: u64, x: i32, y: i32, vx: i32, vy: i32, speed: f64, held: u32) -> f64 {
+    if w.queue(b, me, x, y, vx, vy, speed, .None) is .Some(price) { return price }
+    let on = std.num.max(w.ways_on(b, me, x, y, vx, vy, a.rivals_standing(w, b, me).around(x + vx, y + vy)), w.ways_on(b, me, x, y, vx, vy, held))
+    w.queue(b, me, x, y, vx, vy, speed, .Some(on)) ?? 0.0
+}
+
+/// The rivals at speed 2.5 or less within `reach` of the landing as the crow flies, level or ahead on the road by at most
+/// `furthest` cells (further on they are behind a wall). Past the flag nothing concerns a car on its way to it.
+@overflow(wrap)
+fn World.stalled_ahead(w: World, b: Board, me: u64, x: i32, y: i32, reach: f64, furthest: f64) -> i32 {
+    let finishing = w.g.lapped && !w.lap_aware(b, me)
+    let n: i32 = 0
+    for i in 0..b.n {
+        if !b.live[i] || i == me || b.vx[i] * b.vx[i] + b.vy[i] * b.vy[i] > STALLED || finishing && b.gate[i] != 0 { continue }
+        let far = (x - b.x[i]) * (x - b.x[i]) + (y - b.y[i]) * (y - b.y[i])
+        if far.to_f64() > reach * reach { continue }
+        let cells = w.cells_ahead(x, y, b.x[i], b.y[i])
+        if cells >= -3 && cells.to_f64() <= furthest { n += 1 }
+    }
+    n
+}
+
+/// The legal ways on from a landing onto open road: alive, with two ways on of their own; 9 where a crossing counts.
+@overflow(wrap)
+fn World.roomy_ways_on(w: World, b: Board, me: u64, x: i32, y: i32, vx: i32, vy: i32) -> i32 {
+    if w.counting(b, me, x, y, vx, vy) != 0 { return 9 }
+    let left = w.live_moves(x, y, vx, vy)
+    let n: i32 = 0
+    while left != 0 {
+        let d = left.trailing_zeros().to_u64()
+        left &= left - 1
+        if w.roomy(x + vx + DX[d], y + vy + DY[d], vx + DX[d], vy + DY[d]) { n += 1 }
+    }
+    n
+}
+
+/// Can the rivals close every live way on from this landing, each by a different car's next legal move? Never where a
+/// crossing counts.
+@overflow(wrap)
+fn World.sealable(w: World, b: Board, me: u64, x: i32, y: i32, vx: i32, vy: i32) -> bool {
+    if w.counting(b, me, x, y, vx, vy) != 0 { return false }
+    let left = w.live_moves(x, y, vx, vy)
+    if left.popcount().to_i32() > b.rivals(me) { return false }
+    // For each way on the rivals that can close it.
+    let closers: [u32; 9] = [0; 9]
+    let n: u64 = 0
+    while left != 0 {
+        let d = left.trailing_zeros().to_u64()
+        left &= left - 1
+        let nx = x + vx + DX[d]
+        let ny = y + vy + DY[d]
+        for i in 0..b.n {
+            if b.live[i] && i != me && (nx - b.x[i] - b.vx[i]).abs() <= 1 && (ny - b.y[i] - b.vy[i]).abs() <= 1 && w.legal(b.x[i], b.y[i], nx - b.x[i], ny - b.y[i]) { closers[n] |= 1u32 << i.to_u32() }
+        }
+        n += 1
+    }
+    all_closed(closers, n, 0, 0)
+}
+
+@overflow(wrap)
+fn all_closed(closers: [u32; 9], n: u64, from: u64, used: u32) -> bool {
+    if from == n { return true }
+    let left = closers[from] & ~used
+    while left != 0 {
+        let one = left & (0 - left)
+        left &= left - 1
+        if all_closed(closers, n, from + 1, used | one) { return true }
+    }
+    false
+}
+
+// ------------------------------------------------------------------------------------------ where the rivals will be
+
+/// Where the rivals stand, and for the slow ones, which may still be there, the cell of their next move too.
+@overflow(wrap)
+fn Ai.rivals_standing(a: Ai, w: World, b: Board, me: u64) -> Cells {
+    let cells = Cells.none()
+    for i in 0..b.n {
+        if !b.live[i] || i == me { continue }
+        cells.add(b.x[i], b.y[i])
+        if b.vx[i] * b.vx[i] + b.vy[i] * b.vy[i] >= 9 { continue }
+        let d = w.fastest_move(b, i, true) ?? 4
+        if w.finishing(b, i) >> d.to_u32() & 1 == 0 { cells.add(b.x[i] + b.vx[i] + DX[d], b.y[i] + b.vy[i] + DY[d]) }
+    }
+    cells
+}
+
+/// Where the rivals stand when the car moves again: every one makes its next move in turn order, the car standing on its
+/// landing (`there`) or nowhere. A move that is illegal or onto a car is not made; one that finishes takes the rival off the
+/// road.
+@overflow(wrap)
+fn Ai.rivals_moved(mut a: Ai, w: World, now: Board, me: u64, x: i32, y: i32, there: bool) -> Cells {
+    let b = now.clone()
+    b.x[me] = x
+    b.y[me] = y
+    b.live[me] = there
+    // In this round a car off the board, where part of the starting grid may lie, is in nobody's way.
+    for i in 0..b.n { b.live[i] = b.live[i] && w.on_board(b.x[i], b.y[i]) }
+    for k in 1..b.n {
+        let i = (me + k) % b.n
+        if !now.live[i] { continue }
+        let step = if a.above_cap(b, i) { w.slowing_move(b, i) } else { a.fastest_free(w, b, i) }
+        let .Some(d) = step else { continue }
+        let vx = b.vx[i] + DX[d]
+        let vy = b.vy[i] + DY[d]
+        let home = w.over(b.x[i], b.y[i], vx, vy) && w.events(b.gate[i], b.x[i], b.y[i], b.x[i] + vx, b.y[i] + vy) >= w.owed(b, i)
+        if !home && w.legal(b.x[i], b.y[i], vx, vy) && !b.taken(i, b.x[i] + vx, b.y[i] + vy) {
+            b.x[i] += vx
+            b.y[i] += vy
+        }
+        b.live[i] = !home && w.on_board(b.x[i], b.y[i])
+    }
+    let cells = Cells.none()
+    for i in 0..b.n { if b.live[i] && i != me { cells.add(b.x[i], b.y[i]) } }
+    cells
+}
+
+fn World.on_board(w: World, x: i32, y: i32) -> bool { x >= 0 && y >= 0 && x < w.c.w && y < w.c.h }
+
+/// The fastest free move of a car that thinks of nobody: the finish, else the fewest turns home, else the landing nearest the
+/// finish. `standing`: the older model of rivals_standing. It takes a gate at once wherever it is priced, if it has headway
+/// behind it, does not count the gates of the move as paid, and never has no move at all. Without it a gate is taken at once
+/// only where the gate maps are all there is, and the answer may be None.
+@overflow(wrap)
+fn World.fastest_move(w: World, b: Board, i: u64, standing: bool) -> Option<u64> {
+    let x = b.x[i]
+    let y = b.y[i]
+    let at_once = if !standing { w.finishing(b, i) } else if w.lap_aware(b, i) { 0 } else { w.crossings(x, y, b.vx[i], b.vy[i]) }
+    let open = w.moves(x, y, b.vx[i], b.vy[i])
+    let legal = open & ~b.around(i, x + b.vx[i], y + b.vy[i])
+    let place = w.place(x, y)
+    if (standing || !w.g.exact) && (place == NOWHERE || !w.plain(place)) {
+        for d in 0..9u64 {
+            let vx = b.vx[i] + DX[d]
+            let vy = b.vy[i] + DY[d]
+            if legal >> d.to_u32() & 1 == 1 && w.passes_gate(b, i, x + vx, y + vy, vx, vy) && (!standing || w.headway(b, i, x + vx, y + vy, vx, vy)) { at_once |= 1u32 << d.to_u32() }
+        }
+    }
+    if at_once != 0 { return first(at_once) }
+    let best: Option<u64> = .None
+    let least = NEVER
+    let left = legal
+    while left != 0 {
+        let d = left.trailing_zeros().to_u64()
+        left &= left - 1
+        let vx = b.vx[i] + DX[d]
+        let vy = b.vy[i] + DY[d]
+        let turns = if standing { w.turns_at(b.lap[i], b.gate[i], x + vx, y + vy, vx, vy) } else { w.turns_after(b, i, x + vx, y + vy, vx, vy) }
+        if turns < least {
+            least = turns
+            best = .Some(d)
+        }
+    }
+    if best.is_some() { return best }
+    if standing { w.nearest_the_finish(x, y, b.vx[i], b.vy[i], legal, within(b.vx[i], b.vy[i]) & ~open, .Some(4)) } else { w.nearest_the_finish(x, y, b.vx[i], b.vy[i], legal, 0, .None) }
+}
+
+/// fastest_move for a car that has not to be told where the others stood: by the order kept for it.
+@overflow(wrap)
+fn Ai.fastest_free(mut a: Ai, w: World, b: Board, i: u64) -> Option<u64> {
+    // Where only the gate maps are left a gate is taken at once.
+    if w.g.lapped && !w.g.exact { return w.fastest_move(b, i, false) }
+    let home = w.finishing(b, i)
+    if home != 0 { return first(home) }
+    let held = b.around(i, b.x[i] + b.vx[i], b.y[i] + b.vy[i])
+    let d = first_free(a.order(w, b, i), held)
+    if d.is_some() { return d }
+    w.nearest_the_finish(b.x[i], b.y[i], b.vx[i], b.vy[i], w.moves(b.x[i], b.y[i], b.vx[i], b.vy[i]) & ~held, 0, .None)
+}
+
+/// The room an escape has from this state, 0 to 1: over the legal, live, free moves of three plies the best share of the nine
+/// moves still open at the fourth; 1 where a crossing that counts lies on the way.
+@overflow(wrap)
+fn World.room(w: World, b: Board, me: u64, x: i32, y: i32, vx: i32, vy: i32, rivals: [Cells; 4], ply: u64) -> f64 {
+    let counting = w.counting(b, me, x, y, vx, vy)
+    if counting != 0 && ply < 4 { return 1.0 }
+    let ways = w.live_moves(x, y, vx, vy) & ~counting & ~rivals[ply - 1].around(x + vx, y + vy)
+    if ply == 4 { return (ways | counting).popcount().to_f64() / 9.0 }
+    let best: f64 = 0.0
+    while ways != 0 {
+        let d = ways.trailing_zeros().to_u64()
+        ways &= ways - 1
+        let room = w.room(b, me, x + vx + DX[d], y + vy + DY[d], vx + DX[d], vy + DY[d], rivals, ply + 1)
+        if room > best { best = room }
+        // Nothing is better.
+        if best == 1.0 { return best }
+    }
+    best
+}
+
+/// The cells the rivals may take on each of the next four plies: every rival drives on by the fastest legal, free move of its
+/// own remaining race and blocks its three fastest ones. Free means that no live car stands there now, but for the cell the
+/// driven one leaves.
+@overflow(wrap)
+fn Ai.rivals_coming(mut a: Ai, w: World, now: Board, me: u64) -> [Cells; 4] {
+    let cells: [Cells; 4] = [Cells.none(); 4]
+    let b = now.clone()
+    for i in 0..b.n {
+        if !b.live[i] || i == me { continue }
+        for ply in 0..4u64 {
+            if w.owed(b, i) <= 0 { break }
+            let x = b.x[i]
+            let y = b.y[i]
+            let held = now.around(NOBODY, x + b.vx[i], y + b.vy[i])
+            for d in 0..9u64 { if b.vx[i] + DX[d] == 0 && b.vy[i] + DY[d] == 0 { held &= ~(1u32 << d.to_u32()) } }
+            let order = if w.g.exact || !w.g.lapped { a.order(w, b, i) } else { w.order_left(b, i) }
+            let step: Option<u64> = .None
+            for _ in 0..3u64 {
+                let .Some(d) = first_free(order, held) else { break }
+                held |= 1u32 << d.to_u32()
+                cells[ply].add(x + b.vx[i] + DX[d], y + b.vy[i] + DY[d])
+                if step.is_none() { step = .Some(d) }
+            }
+            let .Some(d) = step else { break }
+            b.vx[i] += DX[d]
+            b.vy[i] += DY[d]
+            b.x[i] += b.vx[i]
+            b.y[i] += b.vy[i]
+            if w.g.lapped {
+                let events = w.events(b.gate[i], x, y, b.x[i], b.y[i])
+                // The line starts a new lap; past the last one nothing is owed.
+                if events == to_line(b.gate[i]) { b.lap[i] += 1 }
+                b.gate[i] = gate_after(b.gate[i], events)
+            }
+        }
+    }
+    cells
+}
+
+/// Ai.order where only the gate maps are left: the events owed after the move come first, then the way to the next gate.
+@overflow(wrap)
+fn World.order_left(w: World, b: Board, i: u64) -> u64 {
+    let turns: [i32; 9] = [NEVER; 9]
+    let legal = w.moves(b.x[i], b.y[i], b.vx[i], b.vy[i])
+    for d in 0..9u64 {
+        let vx = b.vx[i] + DX[d]
+        let vy = b.vy[i] + DY[d]
+        if legal >> d.to_u32() & 1 == 1 { turns[d] = w.turns_left(b, i, w.owed(b, i), b.x[i] + vx, b.y[i] + vy, vx, vy) }
+    }
+    let out: u64 = 0
+    let n: u64 = 0
+    loop {
+        let next: u64 = 9
+        let least = NEVER
+        for d in 0..9u64 { if turns[d] < least { least = turns[d]; next = d } }
+        if next == 9 { return out | n << 36 }
+        turns[next] = NEVER
+        out |= next << 4 * n
+        n += 1
+    }
+}
+
+/// The turns a car alone has left after this move: 0 past its finish. Without the exact map: the events owed, then the way to
+/// the next gate on its map.
+@overflow(wrap)
+fn World.turns_left(w: World, b: Board, i: u64, owed: i32, x: i32, y: i32, vx: i32, vy: i32) -> i32 {
+    if !w.g.lapped { return w.turns_to_finish(x, y, vx, vy) }
+    let events = w.events(b.gate[i], b.x[i], b.y[i], x, y)
+    let left = owed - events
+    if left <= 0 { return 0 }
+    if w.g.exact { return w.home(left, x, y, vx, vy) }
+    let turns = if left == 1 { w.turns_to_finish(x, y, vx, vy) } else { w.turns_to_gate(gate_after(b.gate[i], events), x, y, vx, vy) }
+    if turns < 1 << 16 { turns + (left << 16) } else { turns }
+}
+
+// ------------------------------------------------------------------------------------------ the chooser
+
+/// A close call is a landing within this much of the best score; at most so many are forecast.
+const CLOSE: f64 = 1.0
+const CLOSE_CALLS: u64 = 3
+
+/// Where the score cannot separate the landings, and for the pace landing too, the whole field is played on by its own policy
+/// and the best forecast wins: a live one before a dead one, place first, time second, then the margin where few rivals are
+/// near, then the score's order. Also: has the chooser judged the pace landing, added it itself or ranked it behind the pick?
+fn Ai.choose(mut a: Ai, w: World, b: Board, me: u64, kind: Kind, p: Prices, best: u64, pace: Option<u64>) -> (u64, bool) {
+    let close: Vec<u64> = []
+    for d in 0..9u64 {
+        if p.score[d] == NO_SCORE || p.score[d] > p.score[best] + CLOSE { continue }
+        close.push(d)
+        let at = close.len() - 1
+        while at > 0 && p.score[close[at - 1]] > p.score[d] {
+            close[at] = close[at - 1]
+            at -= 1
+        }
+        close[at] = d
+    }
+    close.truncate(CLOSE_CALLS)
+    let added = false
+    if pace is .Some(q) {
+        added = true
+        for d in close { if d == q { added = false } }
+        if added { close.push(q) }
+    }
+    if close.len() < 2 { return (best, false) }
+    let margins = w.projected() && b.near(me, b.x[me], b.y[me], MARGIN_DISTANCE) <= MARGIN_RIVALS
+    let cast = Cast { own_score: true, scored: NEVER, others: .PaceAndTrap, ranked: true, full: kind == .Real, beat: std.i64.MAX }
+    let pick = best
+    let picked: Option<Outcome> = .None
+    let paced: Option<Outcome> = .None
+    let rounds = a.rounds
+    for d in close {
+        // A forecast that must end behind the best one so far need not end; a tie has to.
+        if picked is .Some(q) && q.rank >= 0 && w.bounds() { cast.beat = q.rank }
+        let o = a.forecast(w, b, me, d, rounds, cast)
+        if pace == .Some(d) { paced = .Some(o) }
+        let better = match picked { .None => true, .Some(q) => o.rank >= 0 && (q.rank < 0 || o.rank < q.rank || margins && o.rank == q.rank && o.margin > q.margin) }
+        if better {
+            pick = d
+            picked = .Some(o)
+        }
+    }
+    let behind = match paced { .None => false, .Some(q) => match picked { .None => false, .Some(r) => q.rank != r.rank } }
+    (pick, added || behind)
+}
+
+// ------------------------------------------------------------------------------------------ the pace overrides
+
+/// A slip in the score that is none.
+const EQUAL: f64 = 1e-9
+
+/// Without a rival near and without an exact way home: a faster landing that the score ranks equal or better, with no trap,
+/// that no rival can seal and that lives through three rounds.
+fn Ai.faster_tie(mut a: Ai, w: World, b: Board, me: u64, p: Prices, best: u64) -> u64 {
+    let faster = best
+    for d in 0..9u64 {
+        if d == best || p.turns[d] >= p.turns[faster] || p.score[d] > p.score[best] + EQUAL || p.trap[d] != 0.0 || w.sealable_by(b, me, d) { continue }
+        if !lost(a.forecast(w, b, me, d, 3, Cast { own_score: false, scored: 0, others: .Greedy, ranked: false, full: false, beat: std.i64.MAX }).verdict) { faster = d }
+    }
+    faster
+}
+
+@overflow(wrap)
+fn World.sealable_by(w: World, b: Board, me: u64, d: u64) -> bool {
+    let vx = b.vx[me] + DX[d]
+    let vy = b.vy[me] + DY[d]
+    w.sealable(b, me, b.x[me] + vx, b.y[me] + vy, vx, vy)
+}
+
+/// Does this verdict lose the car: dead, or alive with no way home left?
+fn lost(verdict: i32) -> bool { verdict < 0 || verdict == NEVER }
+
+/// Never a dead forecast: it ranks behind every live one.
+fn dead_last(verdict: i32) -> i32 { if verdict < 0 { NEVER } else { verdict } }
+
+/// The world of the overrides' forecasts: the car takes room before pace, the `scored` nearest rivals drive by their own
+/// score, in a real decision all of them, and the others by pace and trap.
+fn Ai.field_forecast(mut a: Ai, w: World, b: Board, me: u64, kind: Kind, d: u64, rounds: i32, scored: i32) -> Outcome {
+    a.forecast(w, b, me, d, rounds, Cast { own_score: false, scored: if kind == .Real { NEVER } else { scored }, others: .PaceAndTrap, ranked: false, full: false, beat: std.i64.MAX })
+}
+
+/// A faster landing with a trap and no worse a score, if a proof keeps a way on private whatever the rivals do, and if its
+/// five-round forecast does not end behind more finishers than the pick's. In a fast compact pack it must rank strictly better.
+fn Ai.private_lane(mut a: Ai, w: World, b: Board, me: u64, kind: Kind, p: Prices, chosen: u64) -> u64 {
+    let lane = Lane.new(me)
+    let best: Option<u64> = .None
+    for d in 0..9u64 {
+        if p.turns[d] >= p.turns[chosen] || p.trap[d] == 0.0 || p.score[d] > p.score[chosen] + EQUAL { continue }
+        // A landing slower than the best one is not asked, as every proof takes from one budget.
+        if best is .Some(o) && p.turns[d] > p.turns[o] { continue }
+        if w.sealable_by(b, me, d) || !lane.certifies(w, b, d) { continue }
+        let better = match best { .None => true, .Some(o) => p.turns[d] < p.turns[o] || p.trap[d] < p.trap[o] || p.trap[d] == p.trap[o] && p.score[d] < p.score[o] }
+        if better { best = .Some(d) }
+    }
+    let .Some(d) = best else { return chosen }
+    let pack = fast_compact_pack(b, me, d)
+    let scored: i32 = if pack { 6 } else { 3 }
+    let lanes = a.field_forecast(w, b, me, kind, d, 5, scored).verdict
+    if lost(lanes) { return chosen }
+    if !pack && lanes < PLACE { return d }
+    let picks = a.field_forecast(w, b, me, kind, chosen, 5, scored).verdict
+    if !lost(picks) && (if pack { lanes >= picks } else { lanes / PLACE > picks / PLACE }) { chosen } else { d }
+}
+
+/// Does the car land at speed 7 or more among at least five rivals that all lie within 10 cells, or all along its line with at
+/// most one ahead?
+@overflow(wrap)
+fn fast_compact_pack(b: Board, me: u64, d: u64) -> bool {
+    let vx = b.vx[me] + DX[d]
+    let vy = b.vy[me] + DY[d]
+    let speed2 = vx * vx + vy * vy
+    let along = std.num.max(10, 2 * std.num.max(vx.abs(), vy.abs()))
+    let ahead: i32 = 0
+    let compact = true
+    let convoy = true
+    for i in 0..b.n {
+        if !b.live[i] || i == me { continue }
+        let dx = b.x[i] - b.x[me] - vx
+        let dy = b.y[i] - b.y[me] - vy
+        let far = std.num.max(dx.abs(), dy.abs())
+        let cross = (dx * vy - dy * vx).to_i64()
+        if far > 10 { compact = false }
+        if far > along || cross * cross > 16 * speed2.to_i64() { convoy = false }
+        if dx * vx + dy * vy > 0 { ahead += 1 }
+    }
+    speed2 >= 49 && b.rivals(me) >= 5 && (compact || convoy && ahead <= 1)
+}
+
+@overflow(wrap)
+fn speed2(b: Board, me: u64, d: u64) -> i32 { (b.vx[me] + DX[d]) * (b.vx[me] + DX[d]) + (b.vy[me] + DY[d]) * (b.vy[me] + DY[d]) }
+
+/// Far from home (35 turns), with three rivals ahead or more: a landing one turn faster, below speed 7, without a trap and at
+/// most one point behind in the score, if its eight-round forecast ranks strictly before the pick's.
+@overflow(wrap)
+fn Ai.staged_pace(mut a: Ai, w: World, b: Board, me: u64, kind: Kind, p: Prices, chosen: u64) -> u64 {
+    if p.turns[chosen] < 35 { return chosen }
+    let slow2 = speed2(b, me, chosen)
+    let ahead: i32 = 0
+    for i in 0..b.n { if b.live[i] && i != me && w.ahead(b, me, i) { ahead += 1 } }
+    if ahead < 3 || ahead == 3 && slow2 < 16 { return chosen }
+    let best: Option<u64> = .None
+    let least = NEVER
+    let picked: i32 = -1
+    for d in 0..9u64 {
+        let fast2 = speed2(b, me, d)
+        if p.turns[d] != p.turns[chosen] - 1 || p.trap[d] > 0.0 || p.score[d] - p.score[chosen] > 1.0 || fast2 >= 49 || fast2 - slow2 > 9 || w.sealable_by(b, me, d) { continue }
+        if picked < 0 { picked = dead_last(a.field_forecast(w, b, me, kind, chosen, 8, 6).verdict) }
+        let verdict = dead_last(a.field_forecast(w, b, me, kind, d, 8, 6).verdict)
+        if verdict >= picked { continue }
+        let better = match best { .None => true, .Some(o) => verdict < least || verdict == least && p.score[d] - p.score[chosen] < p.score[o] - p.score[chosen] }
+        if better {
+            best = .Some(d)
+            least = verdict
+        }
+    }
+    best ?? chosen
+}
+
+/// Between 22 and 90 turns from home, in a field of six or more with two to six rivals ahead: a landing one turn faster by a
+/// real acceleration, if its eight-round forecast ranks strictly before the pick's. Of equal ones the one that costs the
+/// rivals more.
+@overflow(wrap)
+fn Ai.field_pace(mut a: Ai, w: World, b: Board, me: u64, kind: Kind, p: Prices, chosen: u64) -> u64 {
+    let pick_turns = p.turns[chosen]
+    if pick_turns < 22 || pick_turns > 90 || b.rivals(me) < 5 { return chosen }
+    let slow2 = speed2(b, me, chosen)
+    let ahead: i32 = 0
+    let cells: i64 = 0
+    for i in 0..b.n {
+        if !b.live[i] || i == me || !w.ahead(b, me, i) { continue }
+        ahead += 1
+        let far = w.cells_ahead(b.x[me], b.y[me], b.x[i], b.y[i])
+        if far != UNKNOWN { cells += far.to_i64() }
+    }
+    if ahead < 2 || ahead > 6 || cells <= 0 { return chosen }
+    // The first two cars of a round may take a landing with two ways on near home.
+    let trap_allowed = if me <= 1 && pick_turns <= 45 && ahead <= 5 { TRAP_TWO } else { 0.0 }
+    let best: Option<u64> = .None
+    let picked: Option<i32> = .None
+    let least = NEVER
+    let dearest: i64 = 0
+    for d in 0..9u64 {
+        let fast2 = speed2(b, me, d)
+        let gain = fast2 - slow2
+        if d == 4 || p.turns[d] != pick_turns - 1 || p.trap[d] > trap_allowed { continue }
+        let moderate = chosen != 4 && slow2 < 49 && gain >= 9
+        // With six ahead only a moderate acceleration that crosses speed 7.
+        if if ahead == 6 { !moderate || fast2 < 49 || gain >= 16 } else { gain < 16 && !(moderate && pick_turns <= 45) } { continue }
+        if p.turns[d] <= 30 && fast2 < 49 || w.narrows(b, me, chosen, d, ahead, cells) || w.sealable_by(b, me, d) { continue }
+        if picked.is_none() { picked = .Some(dead_last(a.field_forecast(w, b, me, kind, chosen, 8, 6).verdict)) }
+        let o = a.field_forecast(w, b, me, kind, d, 8, 6)
+        if o.verdict < 0 || o.verdict >= (picked ?? NEVER) { continue }
+        if best.is_none() || o.verdict < least || o.verdict == least && o.field_cost > dearest {
+            best = .Some(d)
+            least = o.verdict
+            dearest = o.field_cost
+        }
+    }
+    best ?? chosen
+}
+
+/// Point-to-point courses only: does the road narrow below four cells within the landing's way to stop, without five rivals
+/// ahead that are together further on than both landings need to stop?
+@overflow(wrap)
+fn World.narrows(w: World, b: Board, me: u64, chosen: u64, d: u64, ahead: i32, cells: i64) -> bool {
+    if w.g.lapped { return false }
+    let span = stopping_span(b, me, d)
+    w.least_width(b.x[me] + b.vx[me] + DX[d], b.y[me] + b.vy[me] + DY[d], span) < 4 && (ahead < 5 || cells < (stopping_span(b, me, chosen) + span).to_i64())
+}
+
+@overflow(wrap)
+fn stopping_span(b: Board, me: u64, d: u64) -> i32 {
+    let speed = std.num.max((b.vx[me] + DX[d]).abs(), (b.vy[me] + DY[d]).abs())
+    speed * (speed + 1) / 2
+}
+
+/// The least number of cells with one count of steps home over the next `span` counts; the finish's own mouth never narrows.
+@overflow(wrap)
+fn World.least_width(w: World, x: i32, y: i32, span: i32) -> i32 {
+    let at = w.steps(x, y)
+    if at == NEVER { return NEVER }
+    let least = NEVER
+    for k in 1..=span {
+        if at - k < 3 { break }
+        let width = w.g.width[(at - k).to_u64()]
+        if width > 0 && width < least { least = width }
+    }
+    least
+}
+
+/// The last check of a pick with a trap beside a rival on a lap course: one forecast as long as the landing needs to stop,
+/// three to ten rounds. Where the car dies or ends without a way home, the live landing with the best forecast takes its place,
+/// but none of the closed ones.
+@overflow(wrap)
+fn Ai.confirm(mut a: Ai, w: World, b: Board, me: u64, kind: Kind, p: Prices, chosen: u64, closed: u32) -> u64 {
+    let vx = b.vx[me] + DX[chosen]
+    let vy = b.vy[me] + DY[chosen]
+    if !w.g.lapped || p.trap[chosen] < TRAP_TWO || p.trap[chosen] > TRAP_NEEDLE || b.near(me, b.x[me] + vx, b.y[me] + vy, 3) == 0 { return chosen }
+    let rounds = std.num.min(10, std.num.max(3, std.num.max(vx.abs(), vy.abs())))
+    let cast = Cast { own_score: true, scored: if kind == .Real { NEVER } else { 3 }, others: .PaceAndTrap, ranked: false, full: false, beat: std.i64.MAX }
+    if !lost(a.forecast(w, b, me, chosen, rounds, cast).verdict) { return chosen }
+    let free = w.live_moves(b.x[me], b.y[me], b.vx[me], b.vy[me]) & ~b.around(me, b.x[me] + b.vx[me], b.y[me] + b.vy[me]) & ~closed
+    let best: Option<u64> = .None
+    let least = NEVER
+    for d in 0..9u64 {
+        if d == chosen || free >> d.to_u32() & 1 == 0 { continue }
+        let verdict = dead_last(a.forecast(w, b, me, d, rounds, cast).verdict)
+        if verdict < least {
+            least = verdict
+            best = .Some(d)
+        }
+    }
+    best ?? chosen
+}
+
+/// On the final lap, at most 20 turns from home: a faster landing, if the car gets home in exactly its turns in two forecasts,
+/// against rivals that drive by pace and trap and against rivals that drive by their score, and is not placed behind the pick's
+/// place in either. Of several the better placed, then the faster.
+fn Ai.sprint(mut a: Ai, w: World, b: Board, me: u64, kind: Kind, p: Prices, chosen: u64) -> u64 {
+    if !w.final_lap(b, me) { return chosen }
+    let best: Option<u64> = .None
+    let best_places = std.i64.MAX
+    let picked: Option<(i32, i32)> = .None
+    for d in 0..9u64 {
+        let turns = p.turns[d]
+        if turns >= p.turns[chosen] || turns > 20 || turns > 15 && d == 4 || p.trap[d] > TRAP_ONE { continue }
+        if a.forecast(w, b, me, d, turns + 1, sprint_cast(kind, 0, false)).verdict % PLACE != 0 { continue }
+        if a.forecast(w, b, me, d, turns + 1, sprint_cast(kind, 1, false)).verdict % PLACE != 0 { continue }
+        if picked.is_none() { picked = .Some(a.places(w, b, me, kind, chosen, p.turns[chosen])) }
+        let than = picked ?? (NEVER, NEVER)
+        let mine = a.places(w, b, me, kind, d, turns)
+        let both = mine.0.to_i64() + mine.1.to_i64()
+        if std.num.min(mine.0, mine.1) == NEVER || mine.0 > than.0 || mine.1 > than.1 || both > best_places || both == best_places && turns >= p.turns[best ?? 4] { continue }
+        best_places = both
+        best = .Some(d)
+    }
+    best ?? chosen
+}
+
+fn sprint_cast(kind: Kind, world: i32, ranked: bool) -> Cast {
+    Cast { own_score: false, scored: if world == 0 { 0 } else if kind == .Real { NEVER } else { 6 }, others: .PaceAndTrap, ranked: ranked, full: false, beat: std.i64.MAX }
+}
+
+/// The car's places, counted from 0, in the sprint's two worlds, forecast until it can be home; NEVER where it is lost.
+fn Ai.places(mut a: Ai, w: World, b: Board, me: u64, kind: Kind, d: u64, turns: i32) -> (i32, i32) {
+    if turns == NEVER { return (NEVER, NEVER) }
+    let first = a.forecast(w, b, me, d, turns + 1, sprint_cast(kind, 0, true)).rank
+    let second = a.forecast(w, b, me, d, turns + 1, sprint_cast(kind, 1, true)).rank
+    (w.place_of_rank(b, first), w.place_of_rank(b, second))
+}
+
+fn World.place_of_rank(w: World, b: Board, rank: i64) -> i32 {
+    if rank < 0 || rank >= DOOMED { return NEVER }
+    let steps = rank / PLACE.to_i64()
+    (if w.projected() { steps / b.n.to_i64() + steps % b.n.to_i64() } else { steps }).to_i32()
+}
+
+// ------------------------------------------------------------------------------------------ forecasts
+
+/// One place outranks any time: a verdict is places * PLACE + turns, and so is a rank.
+const PLACE: i32 = 1_000_000
+/// Above the rank of every live forecast: that of a car without a way home.
+const DOOMED: i64 = 4611686018427387903
+/// What a crashed rival counts in the field's cost.
+const CRASH_COST: i64 = 1_000_000
+/// The rivals that drive by their own score stand at most this far from the landing, unless all do.
+const SCORED_DISTANCE: i32 = 10
+/// The first moves of a forecast by the full policy: the car's own, the most relevant rival's, every other rival's.
+const FULL_OWN: i32 = 8
+const FULL_RELEVANT: i32 = 3
+const FULL_OTHERS: i32 = 2
+/// Equal ranks are ordered by the margin where at most so many live rivals stand so near; one rival counts at most two rounds
+/// and a half.
+const MARGIN_RIVALS: i32 = 3
+const MARGIN_DISTANCE: i32 = 20
+const MARGIN_CLIP: i64 = 5
+
+/// What a car looks at that does not decide by its score: the fewest turns home; the ways on, up to three, then the turns; the
+/// turns plus the trap of the ways on, then the speed.
+@derive(Copy, Eq)
+enum Shape { Greedy, RoomFirst, PaceAndTrap }
+
+/// How a forecast is played. `own_score`: the car drives by its own score, else by room before pace. `scored`: so many of the
+/// nearest rivals drive by their own score; NEVER: all of them, at any distance. `others`: how the other rivals drive.
+/// `ranked`: the forecast ranks the car's place; a rival's crash, a model's and no fact, is then no win and ends no race.
+/// `full`: the first moves are made by the full policy. `beat`: once the car's rank must be larger than this, the forecast
+/// may stop.
+@derive(Copy)
+struct Cast { own_score: bool, scored: i32, others: Shape, ranked: bool, full: bool, beat: i64 }
+
+/// `verdict`: -1 the car dies; NEVER it lives without a way home; else PLACE for every rival home before it, plus its turns
+/// home, 0 when its race is over. `rank`: -1 the car dies; else its projected place first, then the round it is home, or DOOMED
+/// and more. `margin`: how far the rivals' projected finishes lie behind the car's. `field_cost`: the turns home of all live
+/// rivals, a crash counting CRASH_COST.
+@derive(Copy)
+struct Outcome { verdict: i32, rank: i64, margin: i64, field_cost: i64 }
+
+const DEAD: Outcome = Outcome { verdict: -1, rank: -1, margin: 0, field_cost: 0 }
+/// Stopped: its rank would be larger than the one it had to beat.
+const BEATEN: Outcome = Outcome { verdict: NEVER, rank: std.i64.MAX, margin: 0, field_cost: 0 }
+
+/// Is a car's round and its turns home after a move, together, no more than the round in which it can be home? So it is where
+/// every legal move is a move of the maps (Ground.every_way): on the grid's pocket a car that has passed a gate may be faster
+/// than they say.
+fn World.bounds(w: World) -> bool { w.projected() && w.g.every_way && (!w.grid || !w.g.lapped || w.m.pocket.is_empty()) }
+
+/// Whether a rank reads the rivals' projected finishes: wherever the way home is known.
+fn World.projected(w: World) -> bool { w.g.exact || !w.g.lapped }
+
+/// Plays the race on from the car's move `d`, for `rounds` rounds: the first of them holds only the cars that still move in this
+/// round, each later one is a move of every car.
+@overflow(wrap)
+fn Ai.forecast(mut a: Ai, w: World, now: Board, me: u64, d: u64, rounds: i32, cast: Cast) -> Outcome {
+    if w.timed_out(now.turns, now.n) { return DEAD }
+    let b = now.clone()
+    let n = b.n
+    let last_move = a.comes_of(w, b, me, d)
+    // A move on open ground can still be none for the referee: over the line, with no legal way up to it.
+    if !last_move.legal() { return DEAD }
+    b.step(w, me, last_move)
+    b.turns += 1
+    if last_move.turns() != NEVER && last_move.turns().to_i64() > cast.beat { return BEATEN }
+    // The round of each rival's finishing move, projected from its way home after its last move; NEVER where unknown. A crashed
+    // rival keeps its projection, one that is home has none.
+    let home: [i32; 9] = [NEVER; 9]
+    for i in 0..n {
+        if !b.live[i] || i == me { continue }
+        let turns = a.turns_home_of(w, i, b.runner(i))
+        home[i] = if turns != NEVER && i > me { turns - 1 } else { turns }
+    }
+    let scored = scored_rivals(b, me, cast.scored)
+    let full: [i32; 9] = [0; 9]
+    if cast.full {
+        full = [FULL_OTHERS; 9]
+        if w.relevant_rival(b, me) is .Some(r) { full[r] = FULL_RELEVANT }
+        full[me] = FULL_OWN
+    }
+    let finished: i32 = 0
+    let crashed: i32 = 0
+    let last_round: i32 = 0
+    // The last car left is classified without another move; a car that started alone must get home.
+    let last: i32 = if n == 1 { 0 } else { 1 }
+    let over = b.rivals(me) + 1 <= last
+    for round in 0..rounds {
+        if over { break }
+        let i = if round == 0 { me + 1 } else { 0 }
+        while i < n && !over {
+            let k = i
+            i += 1
+            if !b.live[k] { continue }
+            let fast = a.above_cap(b, k)
+            // A person above the cap slows down first; that is no move by the policy.
+            let by_policy = full[k] > 0 && !fast
+            let made = if fast { a.simple_move(w, b, k, w.slowing_move(b, k)) } else if by_policy { a.decide(w, b, k, .Full) } else if (if k == me { cast.own_score } else { scored[k] }) { a.decide(w, b, k, .Score) } else {
+                a.simple_move(w, b, k, w.shaped_move(b, k, if k == me { .RoomFirst } else { cast.others }))
+            }
+            if by_policy { full[k] -= 1 }
+            let out = !made.legal() || w.timed_out(b.turns, n)
+            b.turns += 1
+            if !out && !made.finishes() {
+                b.step(w, k, made)
+                if k != me {
+                    if made.turns() != NEVER { home[k] = round + made.turns() }
+                } else {
+                    last_move = made
+                    last_round = round
+                    if made.turns() != NEVER && place_part(b, finished, 0) + (round + made.turns()).to_i64() > cast.beat { return BEATEN }
+                }
+                continue
+            }
+            if k == me {
+                if out { return DEAD }
+                let rank = if w.projected() { place_rank(b, me, finished, home, round.to_i64(), true) + round.to_i64() } else { finished.to_i64() * PLACE.to_i64() + round.to_i64() }
+                return Outcome { verdict: finished * PLACE, rank: rank, margin: 0, field_cost: 0 }
+            }
+            b.live[k] = false
+            b.note(w, k)
+            if out { crashed += 1 } else {
+                home[k] = NEVER
+                finished += 1
+            }
+            over = b.rivals(me) + 1 <= last && !(out && cast.ranked)
+        }
+    }
+    let field_cost = crashed.to_i64() * CRASH_COST
+    for i in 0..n {
+        if !b.live[i] || i == me { continue }
+        let turns = w.turns_home(b, i)
+        field_cost += if turns == NEVER { CRASH_COST } else { turns.to_i64() }
+    }
+    let turns = w.turns_home(b, me)
+    let time = if over { 0 } else { turns }
+    let verdict = if time == NEVER { NEVER } else if finished == 0 { time } else { finished * PLACE + std.num.min(time, PLACE - 1) }
+    // The car is still on the road, at the horizon or the last one left. Its time is that of its last move plus its way home.
+    // Without a way home known, the last one left counts one turn, and no margin or projected place.
+    let known = (if over && w.projected() { last_round } else { rounds - 1 }).to_i64()
+    let rest = std.num.min(turns, PLACE / 2).to_i64()
+    if !w.projected() {
+        return Outcome { verdict: verdict, rank: if turns == NEVER { DOOMED } else { finished.to_i64() * PLACE.to_i64() + known + (if over { 1 } else { rest }) }, margin: 0, field_cost: field_cost }
+    }
+    let my_round = if turns == NEVER { std.i64.MAX } else { known + turns.to_i64() }
+    let rank = place_rank(b, me, finished, home, my_round, false) + known + rest
+    Outcome { verdict: verdict, rank: if turns == NEVER { DOOMED + rank } else { rank }, margin: if over || turns == NEVER { 0 } else { margin(n, me, home, my_round) }, field_cost: field_cost }
+}
+
+/// The place part of a rank: n steps of PLACE for a rival that is home, one for a rival projected home before the car; in the
+/// same round the lower slot is home first. Once the car is home itself, a rival still on the road is behind.
+fn place_rank(b: Board, me: u64, finished: i32, home: [i32; 9], my_round: i64, done: bool) -> i64 {
+    let before: i64 = 0
+    for i in 0..b.n {
+        if i != me && home[i] != NEVER && !(done && b.live[i]) && (home[i].to_i64() < my_round || home[i].to_i64() == my_round && i < me) { before += 1 }
+    }
+    place_part(b, finished, before)
+}
+
+fn place_part(b: Board, finished: i32, before: i64) -> i64 { (finished.to_i64() * b.n.to_i64() + before) * PLACE.to_i64() }
+
+/// Over every rival with a projected finish, how many half rounds it lies behind the car's in the turn order, each clipped.
+fn margin(n: u64, me: u64, home: [i32; 9], my_round: i64) -> i64 {
+    let sum: i64 = 0
+    for i in 0..n {
+        if i == me || home[i] == NEVER { continue }
+        sum += std.num.clamp(2 * (home[i].to_i64() - my_round) + (if i < me { -1 } else { 1 }), 0 - MARGIN_CLIP, MARGIN_CLIP)
+    }
+    sum
+}
+
+fn scored_rivals(b: Board, me: u64, most: i32) -> [bool; 9] {
+    let out: [bool; 9] = [false; 9]
+    for _ in 0..std.num.min(most, b.n.to_i32()) {
+        let nearest = NOBODY
+        let least = if most == NEVER { NEVER } else { SCORED_DISTANCE + 1 }
+        for i in 0..b.n {
+            let far = std.num.max((b.x[i] - b.x[me]).abs(), (b.y[i] - b.y[me]).abs())
+            if b.live[i] && i != me && !out[i] && far < least {
+                least = far
+                nearest = i
+            }
+        }
+        if nearest != NOBODY { out[nearest] = true }
+    }
+    out
+}
+
+/// The referee's answer to a car's move on this board.
+@overflow(wrap)
+fn World.ruling_on(w: World, b: Board, i: u64, d: u64) -> Ruling {
+    let vx = b.vx[i] + DX[d]
+    let vy = b.vy[i] + DY[d]
+    w.ruling(b.lap[i], b.gate[i], b.x[i], b.y[i], vx, vy, b.taken(i, b.x[i] + vx, b.y[i] + vy))
+}
+
+@overflow(wrap)
+fn Board.step(mut b: Board, w: World, i: u64, m: Made) {
+    b.vx[i] += DX[m.d()]
+    b.vy[i] += DY[m.d()]
+    b.x[i] += b.vx[i]
+    b.y[i] += b.vy[i]
+    b.lap[i] = m.lap()
+    b.gate[i] = m.gate()
+    b.note(w, i)
+}
+
+/// What comes of a model's move. A car whose model has none makes the first legal one, a finish before all: the model's
+/// abstention is no crash.
+fn Ai.simple_move(mut a: Ai, w: World, b: Board, i: u64, d: Option<u64>) -> Made {
+    let step = if d.is_some() { d } else { w.any_move(b, i) }
+    match step { .Some(c) => a.comes_of(w, b, i, c), .None => Made.of(4, false, false, 0, 0, NEVER) }
+}
+
+fn World.any_move(w: World, b: Board, i: u64) -> Option<u64> {
+    let any: Option<u64> = .None
+    for d in 0..9u64 {
+        let r = w.ruling_on(b, i, d)
+        if r.finishes { return .Some(d) }
+        if r.legal && any.is_none() { any = .Some(d) }
+    }
+    any
+}
+
+// ------------------------------------------------------------------------------------------ the simple models of a forecast's cars
+
+@overflow(wrap)
+fn World.shaped_move(w: World, b: Board, i: u64, shape: Shape) -> Option<u64> {
+    let x = b.x[i]
+    let y = b.y[i]
+    let free = ~b.around(i, x + b.vx[i], y + b.vy[i])
+    let at_once = w.finishing(b, i) | w.moves(x, y, b.vx[i], b.vy[i]) & free & w.counting(b, i, x, y, b.vx[i], b.vy[i])
+    if at_once != 0 { return first(at_once) }
+    let left = w.live_moves(x, y, b.vx[i], b.vy[i]) & free
+    let best: Option<u64> = .None
+    let best_first: f64 = 0.0
+    let best_second: f64 = 0.0
+    while left != 0 {
+        let d = left.trailing_zeros().to_u64()
+        left &= left - 1
+        let vx = b.vx[i] + DX[d]
+        let vy = b.vy[i] + DY[d]
+        let turns = w.turns_after(b, i, x + vx, y + vy, vx, vy)
+        if shape == .Greedy && turns == NEVER { continue }
+        let ways = if shape == .Greedy { 0 } else { w.free_ways_on(b, i, x + vx, y + vy, vx, vy) }
+        let one = match shape { .Greedy => turns.to_f64(), .RoomFirst => (0 - ways).to_f64(), .PaceAndTrap => turns.to_f64() + trap_of(ways) }
+        let two = match shape { .Greedy => 0.0, .RoomFirst => turns.to_f64(), .PaceAndTrap => (0 - (vx * vx + vy * vy)).to_f64() }
+        if best.is_none() || one < best_first || one == best_first && two < best_second {
+            best = .Some(d)
+            best_first = one
+            best_second = two
+        }
+    }
+    best
+}
+
+/// The legal, live, free ways on from a landing, no more than three; three where a crossing counts that is free.
+@overflow(wrap)
+fn World.free_ways_on(w: World, b: Board, i: u64, x: i32, y: i32, vx: i32, vy: i32) -> i32 {
+    let free = ~b.around(i, x + vx, y + vy)
+    let counting = w.counting(b, i, x, y, vx, vy)
+    if counting != 0 && (!w.lap_aware(b, i) || counting & free & w.moves(x, y, vx, vy) != 0) { return 3 }
+    std.num.min((w.live_moves(x, y, vx, vy) & free).popcount().to_i32(), 3)
+}
+
+// ------------------------------------------------------------------------------------------ a person faster than the AI's speed cap
+
+/// Only an AI car is bound by the cap. No map holds a faster state, so in a forecast a person above it first slows down; back
+/// within it, it drives like every car.
+fn Ai.above_cap(a: Ai, b: Board, i: u64) -> bool { a.person[i] && too_fast(b.vx[i], b.vy[i]) }
+
+/// Does the move slow every axis above the cap by one and keep the other within it?
+fn slows(vx: i32, vy: i32, d: u64) -> bool { slows_axis(vx, DX[d]) && slows_axis(vy, DY[d]) }
+
+@overflow(wrap)
+fn slows_axis(v: i32, dv: i32) -> bool { if v > CAP { dv == -1 } else if v < 0 - CAP { dv == 1 } else { (v + dv).abs() <= CAP } }
+
+/// A person's move above the cap: a finish, else the slowing move to a legal, free landing with the fewest turns home.
+fn World.slowing_move(w: World, b: Board, i: u64) -> Option<u64> {
+    let known: Map<Runner, i32> = Map.new()
+    let best: Option<u64> = .None
+    let least = NEVER
+    for d in 0..9u64 {
+        let r = w.ruling_on(b, i, d)
+        if r.finishes { return .Some(d) }
+        if !r.legal || !slows(b.vx[i], b.vy[i], d) { continue }
+        let turns = w.slowing_turns(b.runner(i).after(d, r), mut known)
+        if best.is_none() || turns < least {
+            best = .Some(d)
+            least = turns
+        }
+    }
+    best
+}
+
+/// The turns home of car i from this state, of a person above the cap too.
+fn Ai.turns_home_of(a: Ai, w: World, i: u64, r: Runner) -> i32 {
+    if !a.person[i] || !too_fast(r.vx, r.vy) { return w.turns_at(r.lap, r.gate, r.x, r.y, r.vx, r.vy) }
+    let known: Map<Runner, i32> = Map.new()
+    w.slowing_turns(r, mut known)
+}
+
+/// The fewest turns home over every way of slowing down on the free road; a finish on the way ends it. `known`: the answers of
+/// this search, for the ways meet again.
+fn World.slowing_turns(w: World, r: Runner, mut known: Map<Runner, i32>) -> i32 {
+    if !too_fast(r.vx, r.vy) { return w.turns_at(r.lap, r.gate, r.x, r.y, r.vx, r.vy) }
+    if known.lookup(r) is .Some(t) { return t }
+    let best = NEVER
+    for d in 0..9u64 {
+        // Only a move over the line can be a finish. Java asks the referee about no other either.
+        if !slows(r.vx, r.vy, d) && !w.c.crosses(r.x, r.y, r.x + r.vx + DX[d], r.y + r.vy + DY[d]) { continue }
+        let m = w.free_ruling(r, d)
+        if m.finishes { best = 1 } else if m.legal && slows(r.vx, r.vy, d) {
+            let rest = w.slowing_turns(r.after(d, m), mut known)
+            if rest != NEVER { best = std.num.min(best, rest + 1) }
+        }
+    }
+    known.insert(r, best)
+    best
+}

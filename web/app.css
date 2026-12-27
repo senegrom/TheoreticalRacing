@@ -42,6 +42,8 @@ button:hover:not(:disabled) {
 button:disabled {
   opacity: .42;
   cursor: default;
+  /* The engine answers within milliseconds: a control that is off for so short a time keeps its look. */
+  transition: opacity 0s .15s;
 }
 input,select {
   width: 100%;
@@ -900,6 +902,10 @@ dialog {
 .work-spinner { width:18px; height:18px; flex:none; border:2px solid #c8c6ae; border-top-color:var(--felt); border-radius:50%; animation:work-spin .8s linear infinite; }
 .work-status[data-active="false"] .work-spinner, .work-status[data-active="false"] [data-work-progress] { visibility:hidden; }
 .work-status[data-active="false"] .work-spinner { animation-play-state:paused; }
+/* Nor does work show that is done before anyone could see it, nor what is said of it before a race. */
+body:not([data-phase="PLAY"]) .work-status[data-active="true"] .work-main { animation:work-appear .01s .3s backwards; }
+.work-status[data-active="true"] .work-spinner { animation:work-spin .8s linear infinite, work-appear .01s .3s backwards; }
+.work-status[data-active="true"] [data-work-progress] { animation:work-appear .01s .3s backwards; }
 .preparation-status { grid-column:1 / -1; border-top:1px solid #ded6ba; padding-top:10px; }
 .preparation-heading { display:flex; justify-content:space-between; gap:8px; font-size:.78rem; margin-bottom:8px; }
 [data-preparation-stages] { list-style:none; padding:0; margin:8px 0; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px 10px; font-size:.74rem; }
@@ -910,7 +916,8 @@ dialog {
 [data-preparation-stages] li[data-state="current"]::before { content:'▸'; }
 .preparation-status p { margin:0; font-size:.72rem; color:var(--muted); }
 @keyframes work-spin { to { transform:rotate(360deg); } }
-@media(prefers-reduced-motion:reduce) { .work-spinner { animation:none; } }
+@keyframes work-appear { from { opacity:0; } }
+@media(prefers-reduced-motion:reduce) { .work-status[data-active] .work-spinner { animation:none; } }
 
 /* Fixed race geometry: labels wrap inside slots, never push the board or pad. */
 html { scrollbar-gutter:stable; }

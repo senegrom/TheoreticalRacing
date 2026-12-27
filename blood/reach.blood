@@ -1,0 +1,160 @@
+/// Cheap reasons why a search must come out empty. Where the other car can drive on over cells that this one cannot reach in
+/// time, nothing this one does retires it, so no proof of it exists and none has to be looked for.
+namespace race.ai
+
+/// A car's turns to its finish by the map that knows all the moves of this world. The exact map closes the grid to every car past
+/// its first checkpoint; a world that sees the grid as legal ground does not, so there the finish map answers.
+fn World.home_by_the_map(w: World, owed: i32, x: i32, y: i32, vx: i32, vy: i32) -> i32 {
+    if w.grid || !w.g.exact { w.turns_to_finish(x, y, vx, vy) } else { w.home(owed, x, y, vx, vy) }
+}
+
+/// The fewest turns a car can need to its finish in a search of this world, or fewer: as the crow flies where no map holds its
+/// state, as beyond the speed cap, and where it can come upon ways the maps do not know before it is home or the search ends.
+fn World.home_at_best(w: World, owed: i32, x: i32, y: i32, vx: i32, vy: i32) -> i32 {
+    let turns = w.home_by_the_map(owed, x, y, vx, vy)
+    if too_fast(vx, vy) || w.place(x, y) == NOWHERE || w.may_leave_the_maps(x, y, vx, vy, std.num.min(turns, ENDGAME_ROUNDS)) { w.as_the_crow_flies(x, y, vx, vy) } else { turns }
+}
+
+/// The fewest moves in which a car that nothing stops can meet the finish line, 12 at most: no search asks for more.
+@overflow(wrap)
+fn World.as_the_crow_flies(w: World, x: i32, y: i32, vx: i32, vy: i32) -> i32 {
+    let l = w.c.line
+    let n: i32 = 1
+    while n < 12 && !(spans(x, vx, n, l.a.x, l.b.x) && spans(y, vy, n, l.a.y, l.b.y)) { n += 1 }
+    n
+}
+
+/// Can the n-th move of a car reach over some of the numbers from p to q? Its accelerations shift it by n * (n + 1) / 2 at most.
+@overflow(wrap)
+fn spans(x: i32, v: i32, n: i32, p: f64, q: f64) -> bool {
+    let from = x + (n - 1) * v
+    let to = x + n * v
+    let less = n * (n - 1) / 2
+    let more = n * (n + 1) / 2
+    std.num.min(from - less, to - more).to_f64() <= std.num.max(p, q) + 0.01 && std.num.max(from + less, to + more).to_f64() >= std.num.min(p, q) - 0.01
+}
+
+/// A car that may come into another's way: where it starts, its turns home at best, and what it owes. `lives`: it only takes
+/// landings from which it can still get home; else it may also block with its last move, for it wins if the other one retires
+/// first.
+@derive(Copy)
+struct Hunter { r: Runner, turns: i32, owed: i32, lives: bool }
+
+/// So many accelerations that change the speed of an axis by `dv` in all shift the car by this much at most: the speeding up
+/// comes first, the slowing down last.
+@overflow(wrap)
+fn farthest(moves: i32, dv: i32) -> i32 {
+    let up = moves + dv >> 1
+    let down = up - dv
+    up * moves - up * (up - 1) / 2 - down * (down + 1) / 2
+}
+
+/// Could the hunter stand on this cell after so many of its moves? Its accelerations have to reach it, and if it is to live,
+/// at a speed it can have there and from which it gets home, no sooner than it can be home from where it is.
+@overflow(wrap)
+fn World.could_stand(w: World, h: Hunter, x: i32, y: i32, moves: i32) -> bool {
+    if !could_reach(h.r, moves, x, y) { return false }
+    if !h.lives { return true }
+    let east = x - h.r.x - moves * h.r.vx
+    let south = y - h.r.y - moves * h.r.vy
+    for dvx in 0 - moves..=moves {
+        if east > farthest(moves, dvx) || 0 - east > farthest(moves, 0 - dvx) { continue }
+        for dvy in 0 - moves..=moves {
+            if south > farthest(moves, dvy) || 0 - south > farthest(moves, 0 - dvy) { continue }
+            let vx = h.r.vx + dvx
+            let vy = h.r.vy + dvy
+            if w.alive(x, y, vx, vy) && w.home_by_the_map(h.owed, x, y, vx, vy) >= h.turns - moves { return true }
+        }
+    }
+    false
+}
+
+/// Can this runner make so many more legal moves, its next one being the `step`-th, on cells the hunter cannot stand on then,
+/// or finish on the way? With `home` it has to finish. A search that has looked at enough gives up.
+@overflow(wrap)
+fn Ai.slips_away(mut a: Ai, w: World, h: Hunter, r: Runner, step: i32, last: i32, home: bool, mut looks: i32) -> bool {
+    if step > last { return !home }
+    let row = w.row(r)
+    if row.finishes != 0 { return true }
+    let left = row.legal & within(r.vx, r.vy)
+    while left != 0 {
+        let d = left.trailing_zeros().to_u64()
+        left &= left - 1
+        looks -= 1
+        if looks < 0 { return false }
+        let to = w.next(r, row, d)
+        if home && w.turns_at(to.lap, to.gate, to.x, to.y, to.vx, to.vy) > last - step { continue }
+        if w.could_stand(h, to.x, to.y, step) { continue }
+        if a.slips_away(w, h, to, step + 1, last, home, mut looks) { return true }
+    }
+    false
+}
+
+fn World.hunter(w: World, r: Runner, lives: bool) -> Hunter {
+    let owed = w.owes(r.gate, r.lap)
+    Hunter { r: r, turns: w.home_at_best(owed, r.x, r.y, r.vx, r.vy), owed: owed, lives: lives }
+}
+
+/// Is there surely no proven win for `mine`, which moves first, within so many of its own moves?
+@overflow(wrap)
+fn Ai.no_win(mut a: Ai, w: World, mine: Runner, theirs: Runner, turns: i32, n: u64, own: i32) -> bool {
+    if w.g.lapped && !w.g.exact || w.timed_out(turns + 60, n) { return false }
+    let h = w.hunter(mine, false)
+    if h.turns <= own { return false }
+    let looks: i32 = 60
+    a.slips_away(w, h, theirs, 1, own, false, mut looks)
+}
+
+/// The same for the endgame search, which looks ten rounds ahead: the rival gets home before the car can, or drives on through
+/// all of them.
+@overflow(wrap)
+fn Ai.no_endgame(mut a: Ai, w: World, mine: Runner, theirs: Runner, turns: i32, n: u64) -> bool {
+    if w.g.lapped && !w.g.exact || w.timed_out(turns + 60, n) { return false }
+    let h = w.hunter(mine, true)
+    let looks: i32 = 300
+    if h.turns > ENDGAME_ROUNDS && a.slips_away(w, h, theirs, 1, ENDGAME_ROUNDS, false, mut looks) { return true }
+    let most = std.num.min(h.turns - 1, ENDGAME_ROUNDS)
+    looks = 300
+    w.turns_at(theirs.lap, theirs.gate, theirs.x, theirs.y, theirs.vx, theirs.vy) <= most && a.slips_away(w, h, theirs, 1, most, true, mut looks)
+}
+
+/// The positions of one endgame search. A slot counts only with the search's own number.
+pub struct Games { round: u64, first: Vec<u64>, second: Vec<u64> }
+
+const GAMES: u64 = 17
+
+/// Most races never need the room.
+fn Games.none() -> Games { Games { round: 0, first: [], second: [] } }
+
+fn Games.open(mut g: Games) {
+    if g.first.is_empty() {
+        g.first = Vec.filled(1u64 << GAMES, 0u64)
+        g.second = Vec.filled(1u64 << GAMES, 0u64)
+    }
+    g.round += 1
+}
+
+@overflow(wrap)
+fn Endgame.key(p: Endgame) -> u64 {
+    p.mx.to_u64() | p.my.to_u64() << 12 | (p.rx + 64).to_u64() << 24 | (p.ry + 64).to_u64() << 36 | (p.mvx + CAP).to_u64() << 48 | (p.mvy + CAP).to_u64() << 53 | p.depth.to_u64() << 58 | (if p.rival { 1u64 << 63 } else { 0 })
+}
+
+/// The slot of a position, or of the free one it would take, and whether it is known.
+@overflow(wrap)
+fn Games.find(g: Games, p: Endgame) -> (u64, bool) {
+    let key = p.key()
+    let rest = g.round << 24 | (p.rvx + 100).to_u64() << 12 | (p.rvy + 100).to_u64() << 4
+    let at = (key ^ rest * 0xFF51_AFD7_ED55_8CCD) * 0x9E37_79B9_7F4A_7C15 >> 64 - GAMES
+    loop {
+        if g.second[at] >> 24 != g.round { return (at, false) }
+        if g.first[at] == key && g.second[at] & ~15u64 == rest { return (at, true) }
+        at = at + 1 & (1u64 << GAMES) - 1
+    }
+}
+
+@overflow(wrap)
+fn Games.keep(mut g: Games, p: Endgame, win: bool) {
+    let (at, _) = g.find(p)
+    g.first[at] = p.key()
+    g.second[at] = g.round << 24 | (p.rvx + 100).to_u64() << 12 | (p.rvy + 100).to_u64() << 4 | (if win { 1u64 } else { 0 })
+}

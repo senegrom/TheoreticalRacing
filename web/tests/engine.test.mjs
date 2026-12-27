@@ -1,6 +1,7 @@
-/** Deterministic watchdog regressions: no sleeps, no Java/AI stand-ins. */
+/** Deterministic watchdog regressions: no sleeps, no stand-ins for the engine. */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {gzipSync} from 'node:zlib';
 import {Engine} from '../engine.js';
 
 function harness(t) {
@@ -16,6 +17,7 @@ function harness(t) {
     send(message) { this.onmessage({data: {scope: 'theoretical-racing', ...message}}); }
   }
   globalThis.Worker = Worker;
+  globalThis.document = {getElementById: () => ({textContent: gzipSync('').toString('base64')})}; // The page's parts: an empty engine will do.
   const e = new Engine((s, p) => reports.push(p));
   t.after(() => { e.destroy(); Object.assign(globalThis, originals); });
   function tick(ms) {
@@ -47,14 +49,14 @@ test('boot silence warns, Keep waiting preserves startup, and late readiness suc
 
 test('an engine loaded ahead of its race reports to that race once it is adopted', async t => {
   const {e, reports, tick, worker} = harness(t);
-  worker.send({status: 'Downloading the Java runtime…'});
+  worker.send({status: 'Loading the race engine…'});
   tick(179999); assert.equal(e.stalled, false);
   const heard = [], before = reports.length;
   assert.equal(e.adopt((text, progress) => heard.push([text, progress])), e);
   tick(179999); assert.equal(e.stalled, false, 'the time before the race must not count against it');
-  assert.equal(heard.at(-1)[0], 'Downloading the Java runtime…');
-  worker.send({status: 'Starting Java in a background worker…'});
-  assert.equal(heard.at(-1)[0], 'Starting Java in a background worker…');
+  assert.equal(heard.at(-1)[0], 'Loading the race engine…');
+  worker.send({status: 'Nearly there…'});
+  assert.equal(heard.at(-1)[0], 'Nearly there…');
   assert.equal(reports.length, before, 'the first listener was still called');
   worker.send({ready: true}); await e.ready;
   tick(999999); assert.equal(e.dead, false); assert.equal(e.stalled, false);
@@ -62,13 +64,13 @@ test('an engine loaded ahead of its race reports to that race once it is adopted
 
 test('an engine that failed before its race is not adopted', async t => {
   const {e, worker} = harness(t);
-  worker.send({fatal: 'The Java runtime could not be downloaded'});
+  worker.send({fatal: 'The race engine could not be downloaded'});
   assert.equal(e.adopt(() => assert.fail('a dead engine must stay silent')), null);
 });
 
 test('an engine that hung before its race is replaced, not adopted', async t => {
   const {e, worker, tick} = harness(t);
-  worker.send({status: 'Downloading the Java runtime…'});
+  worker.send({status: 'Loading the race engine…'});
   tick(180000); assert.equal(e.stalled, true);
   assert.equal(e.adopt(() => assert.fail('a hung engine must stay silent')), null);
   assert.equal(e.dead, true); assert.equal(worker.terminated, true);
@@ -112,13 +114,23 @@ test('progress automatically dismisses warning and Stop still rejects every pend
   worker.send({id: a.id, result: 'stale'}); assert.equal(e.dead, true);
 });
 
-test('readiness replies do not extend an unrelated silent AI call', async t => {
+test('the maps are awaited for as long as asked, and at once when they are there', async t => {
   const {e, worker, tick} = harness(t);
-  worker.send({ready: true}); const a = await pending(e);
-  tick(299999); const probe = await pending(e, 'readiness');
-  worker.send({id: probe.id, result: {ready: false}}); await probe.result;
-  tick(1); assert.equal(e.stalled, true); assert.equal(e.dead, false);
-  const rejection = assert.rejects(a.result, {name: 'AbortError'}); e.destroy(); await rejection;
+  worker.send({ready: true});
+  const slow = e.soon(300);
+  worker.send({progress: {phase: 'Finding every way round the track', stage: 2, stages: 6}});
+  tick(300); assert.equal(await slow, false);
+  const soon = e.soon(300);
+  worker.send({progress: {phase: 'The track is ready', stage: 6, stages: 6, complete: true}});
+  assert.equal(await soon, true); assert.equal(await e.soon(300), true);
+});
+
+test('an engine that breaks down over the maps lets nobody wait for them, nor take the race for ready', async t => {
+  const {e, worker} = harness(t);
+  worker.send({ready: true});
+  const maps = assert.rejects(e.soon(300), /not enough memory/);
+  worker.send({fatal: 'There is not enough memory'});
+  await maps;
 });
 
 test('fatal worker errors still terminate and reject all queued requests', async t => {

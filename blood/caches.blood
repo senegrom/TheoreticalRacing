@@ -1,0 +1,106 @@
+/// What a decision asks again and again about a car alone, kept in small tables. A slot holds its whole key; a newer entry
+/// takes an older one's place, so nothing here can change an answer.
+namespace race.ai
+
+pub struct Table { shift: u64, keys: Vec<u64>, values: Vec<u64> }
+
+pub fn Table.new(bits: u64) -> Table { Table { shift: 64 - bits, keys: Vec.filled(1u64 << bits, 0u64), values: Vec.filled(1u64 << bits, 0u64) } }
+
+@overflow(wrap)
+fn Table.slot(t: Table, key: u64) -> u64 { key * 0x9E37_79B9_7F4A_7C15 >> t.shift }
+
+/// A car's legal moves in the order of its way home, bodies aside, as Outlook.order.
+@overflow(wrap)
+fn Ai.order(mut a: Ai, w: World, b: Board, i: u64) -> u64 {
+    if w.charted(b, i) {
+        let at = a.outlook(w, b, i)
+        return a.outlooks[at].order
+    }
+    let turns: [i32; 9] = [NEVER; 9]
+    let left = w.moves(b.x[i], b.y[i], b.vx[i], b.vy[i])
+    while left != 0 {
+        let d = left.trailing_zeros().to_u64()
+        left &= left - 1
+        let vx = b.vx[i] + DX[d]
+        let vy = b.vy[i] + DY[d]
+        turns[d] = w.turns_after(b, i, b.x[i] + vx, b.y[i] + vy, vx, vy)
+    }
+    order_by(turns)
+}
+
+/// The line is near: what a crossing counts depends on the car.
+const LINE: i32 = 100
+
+/// The most moves still open at the fourth ply over all live ways from this state, no rival about; LINE where one of them may
+/// cross the line before.
+@overflow(wrap)
+fn Ai.space(mut a: Ai, w: World, x: i32, y: i32, vx: i32, vy: i32, ply: u64) -> i32 {
+    let place = w.place(x, y)
+    if place == NOWHERE { return 0 }
+    let key = (slot(place, vx, vy) << 3 | (ply - 1) << 1 | (if w.grid { 1u64 } else { 0 })) + 1
+    let at = a.spaces.slot(key)
+    if a.spaces.keys[at] == key { return a.spaces.values[at].to_i32() }
+    let out: i32 = 0
+    if w.crossings(x, y, vx, vy) != 0 { out = LINE } else {
+        let ways = w.live_moves(x, y, vx, vy)
+        if ply == 4 { out = ways.popcount().to_i32() } else {
+            while ways != 0 && out < 9 {
+                let d = ways.trailing_zeros().to_u64()
+                ways &= ways - 1
+                let nvx = vx + DX[d]
+                let nvy = vy + DY[d]
+                out = std.num.max(out, a.space(w, x + nvx, y + nvy, nvx, nvy, ply + 1))
+            }
+        }
+    }
+    a.spaces.keys[at] = key
+    a.spaces.values[at] = out.to_u64()
+    out
+}
+
+/// Is there room for an escape from this landing (the thresholds are all that is asked of it): 2 for eight open moves of nine
+/// or more, 1 for six or seven, 0 for less?
+@overflow(wrap)
+fn Ai.room_class(mut a: Ai, w: World, b: Board, me: u64, x: i32, y: i32, vx: i32, vy: i32, rivals: [Cells; 4]) -> i32 {
+    let most = a.space(w, x, y, vx, vy, 1)
+    if most >= 9 {
+        // LINE, or nine open moves found before the search could meet the line.
+        let room = w.room(b, me, x, y, vx, vy, rivals, 1)
+        return if room >= ROOM { 2 } else if room >= ROOM_UNSEALED { 1 } else { 0 }
+    }
+    if most >= 6 {
+        let close = in_the_way(x, y, vx, vy, rivals)
+        if close[0].n + close[1].n + close[2].n + close[3].n > 0 { most = a.space_left(w, x, y, vx, vy, close, 1, 5) }
+    }
+    if most >= 8 { 2 } else if most >= 6 { 1 } else { 0 }
+}
+
+/// Those of the cells that the car can meet on its next four plies at all.
+@overflow(wrap)
+fn in_the_way(x: i32, y: i32, vx: i32, vy: i32, rivals: [Cells; 4]) -> [Cells; 4] {
+    let out: [Cells; 4] = [Cells.none(); 4]
+    for ply in 0..4u64 {
+        let n = ply.to_i32() + 1
+        let shift = n * (n + 1) / 2
+        for i in 0..rivals[ply].n {
+            if (rivals[ply].xs[i] - x - n * vx).abs() <= shift && (rivals[ply].ys[i] - y - n * vy).abs() <= shift { out[ply].add(rivals[ply].xs[i], rivals[ply].ys[i]) }
+        }
+    }
+    out
+}
+
+/// The same as `space` with the rivals' cells closed, from `best` on: what is not better is not looked at.
+@overflow(wrap)
+fn Ai.space_left(mut a: Ai, w: World, x: i32, y: i32, vx: i32, vy: i32, rivals: [Cells; 4], ply: u64, best: i32) -> i32 {
+    let ways = w.live_moves(x, y, vx, vy) & ~rivals[ply - 1].around(x + vx, y + vy)
+    if ply == 4 { return std.num.max(best, ways.popcount().to_i32()) }
+    let most = best
+    while ways != 0 && most < 8 {
+        let d = ways.trailing_zeros().to_u64()
+        ways &= ways - 1
+        let nvx = vx + DX[d]
+        let nvy = vy + DY[d]
+        if a.space(w, x + nvx, y + nvy, nvx, nvy, ply + 1) > most { most = a.space_left(w, x + nvx, y + nvy, nvx, nvy, rivals, ply + 1, most) }
+    }
+    most
+}

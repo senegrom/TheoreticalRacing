@@ -1,0 +1,151 @@
+/// played SESSION.txt ...   plays the sessions again that java/tr/logic/SessionProbe.java has written down, and holds every answer of the
+/// bridge against Java's, field by field. Only the drawn shape may be described otherwise: it is compared as a region.
+namespace race.played
+
+struct Tally { calls: u64, answers: u64, why: Vec<str> }
+
+/// The least distance of a sample point from an edge: Java draws the course a two hundredth of a cell wider.
+const CLOSE: f64 = 0.02
+
+/// The state of a comparison: the bridge, its last answer, and the last shape of Java's that was looked at.
+struct Table { b: race.bridge.Bridge, asked: str, mine: std.bytes.Bytes, shape: str }
+
+fn played(text: str) -> Tally {
+    let w = Table { b: race.bridge.Bridge.new(), asked: "", mine: std.bytes.Bytes.new(), shape: "" }
+    let t = Tally { calls: 0, answers: 0, why: [] }
+    for line in text.split("\n") {
+        if line.len() < 2 || !t.why.is_empty() { continue }
+        let rest = line[2..].clone()
+        match line.byte(0) {
+            '>' => {
+                t.calls += 1
+                w.mine = w.b.call(std.bytes.of_str(rest))
+                w.asked = "call ${t.calls} ${short(rest)}"
+            },
+            '=' => if rest.starts_with("facts ") { w.look_at_course(rest[6..], mut t) } else { w.arrange(rest) },
+            '!' => w.hold(rest, "error", mut t),
+            _ => w.hold(rest, "result", mut t),
+        }
+    }
+    t
+}
+
+/// What the probe did beside the calls: it waited for the maps, or set the count of moves.
+fn Table.arrange(mut w: Table, what: str) {
+    if what == "ready" { while !w.b.race[0].ready() { w.b.race[0].field[0].work() } } else { w.b.race[0].turns = race.replay.numbers(what)[0] }
+}
+
+/// Holds what Java's engine says about the course against the port's.
+fn Table.look_at_course(w: Table, there: str, mut t: Tally) {
+    for f in race.facts.of(w.b.race[0].plan, w.b.race[0].laps) { if !there.contains("\"${f.0}\":\"${f.1}\"") { t.why.push("the course: ${f.0} differs") } }
+}
+
+/// Holds Java's answer against the one here.
+fn Table.hold(mut w: Table, there: str, key: str, mut t: Tally) {
+    t.answers += 1
+    let here = parsed(w.mine)
+    let why: Vec<str> = []
+    if here.get_view(key) is .Some(v) { compare(v, parsed(std.bytes.of_str(there)), key, mut w.shape, mut why) } else { why.push("here ${short(here.encode())}, Java ${short(there)}") }
+    for x in why { t.why.push("${w.asked}: $x") }
+}
+
+fn parsed(text: [u8]) -> std.json.Value { try { std.json.Value.parse_bytes(text)? } catch { std.json.Bad { .. } => std.json.Value.Null } }
+
+fn short(text: str) -> str { if text.len() > 200 { std.text.from_utf8_lossy(std.bytes.of_str(text)[0..200]) } else { text.clone() } }
+
+/// Notes where the two differ. `shape` is the last one of Java's that was looked at.
+fn compare(here: std.json.Value, there: std.json.Value, path: str, mut shape: str, mut why: Vec<str>) {
+    if why.len() >= 8 { return }
+    if path.ends_with(".shape") {
+        let told = there.encode()
+        if told != shape && !same_region(ring_edges(here), ring_edges(there)) { why.push("$path is another region") }
+        shape = told
+        return
+    }
+    if there.is_object() && here.is_object() {
+        if there is .Object { keys, .. } {
+            for k in std.buf.view_of(keys) {
+                if there.get_view(k) is .Some(u) { if here.get_view(k) is .Some(v) { compare(v, u, "$path.$k", mut shape, mut why) } else { why.push("$path.$k is missing here") } }
+            }
+        }
+        if here is .Object { keys, .. } { for k in std.buf.view_of(keys) { if there.get_view(k).is_none() && k != "progress" { why.push("$path.$k is new here") } } }
+        return
+    }
+    if there.is_array() && here.is_array() {
+        if there.len() != here.len() { why.push("$path has ${here.len()} entries here, ${there.len()} in Java: ${short(here.encode())} | ${short(there.encode())}") }
+        for i in 0..std.num.min(there.len(), here.len()) { if there.at_view(i) is .Some(u) { if here.at_view(i) is .Some(v) { compare(v, u, "$path[$i]", mut shape, mut why) } } }
+        return
+    }
+    let same = if there.is_number() && here.is_number() { here.as_f64() == there.as_f64() } else if there.is_str() && here.is_str() { here.as_str() == .Some(without_file(there.as_str() ?? "")) } else { here == there }
+    if !same { why.push("$path is ${short(here.encode())} here, ${short(there.encode())} in Java") }
+}
+
+/// Java's last message says where it wrote the log; the page has no files.
+fn without_file(text: str) -> str { text.split("\n\nLog written to ")[0].clone() }
+
+/// A path of [0, x, y], [1, x, y] and [4] as edges.
+fn ring_edges(path: std.json.Value) -> Vec<race.Line> {
+    let out: Vec<race.Line> = []
+    let start = race.point(0, 0)
+    let last = start
+    for i in 0..path.len() {
+        let .Some(step) = path.at_view(i) else { continue }
+        let kind = entry(step, 0)
+        let to = if kind == 4.0 { start } else { race.Point { x: entry(step, 1), y: entry(step, 2) } }
+        if kind == 0.0 { start = to } else { out.push(race.Line { a: last, b: to }) }
+        last = to
+    }
+    out
+}
+
+fn entry(list: std.json.Value, i: u64) -> f64 { if list.at_view(i) is .Some(n) { n.as_f64() ?? 0.0 } else { 0.0 } }
+
+/// Are the same points inside? Asked on both sides of the middle of every edge and all over the board, but never near an edge.
+fn same_region(here: Vec<race.Line>, there: Vec<race.Line>) -> bool {
+    if here.is_empty() || there.is_empty() { return here.is_empty() && there.is_empty() }
+    let east: f64 = 0.0
+    let south: f64 = 0.0
+    for e in here {
+        east = std.num.max(east, e.a.x)
+        south = std.num.max(south, e.a.y)
+        let long = race.hypot(e.b.x - e.a.x, e.b.y - e.a.y)
+        for side in [-0.03f64, 0.03] {
+            if long > 0.0 && !agree(here, there, (e.a.x + e.b.x) / 2.0 - side * (e.b.y - e.a.y) / long, (e.a.y + e.b.y) / 2.0 + side * (e.b.x - e.a.x) / long) { return false }
+        }
+    }
+    for i in 0..60u64 { for j in 0..60u64 {
+        if !agree(here, there, (east + 2.0) * (i.to_f64() + 0.37) / 60.0 - 1.0, (south + 2.0) * (j.to_f64() + 0.61) / 60.0 - 1.0) { return false }
+    } }
+    true
+}
+
+/// Here a point is inside when a ray from it passes an odd number of edges, in Java's path when it passes more one way than the
+/// other.
+fn agree(here: Vec<race.Line>, there: Vec<race.Line>, x: f64, y: f64) -> bool {
+    for e in here { if race.off(e, x, y) < CLOSE * CLOSE { return true } }
+    let passed: u64 = 0
+    for e in here { if race.passes(e, x, y) { passed += 1 } }
+    (passed % 2 == 1) == (windings(there, x, y) != 0)
+}
+
+fn windings(edges: Vec<race.Line>, x: f64, y: f64) -> i32 {
+    let turns: i32 = 0
+    for e in edges { if race.passes(e, x, y) { turns += if e.a.y < e.b.y { 1 } else { -1 } } }
+    turns
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args = std.os.args()
+    let same: u64 = 0
+    let calls: u64 = 0
+    for file in args {
+        let text = try { std.sys.Fs.read_text(file)? } catch { std.sys.IoError { .. } => return 3, std.Malformed { .. } => return 3 }
+        let t = played(text)
+        calls += t.calls
+        if t.why.is_empty() { same += 1 }
+        let told = if t.why.is_empty() { "SAME $file calls ${t.calls}\n" } else { "DIFFERENT $file\n    ${std.text.join(t.why, "\n    ")}\n" }
+        let _ = try std.sys.Stdio.write_out(std.bytes.of_str(told))
+    }
+    let _ = try std.sys.Stdio.write_out(std.bytes.of_str("ALL ${args.len()} sessions, $same the same, $calls calls\n"))
+    if same == args.len() { 0 } else { 1 }
+}

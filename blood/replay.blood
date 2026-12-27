@@ -1,0 +1,109 @@
+/// replay COURSE.track LOG ...   drives the moves of finished races again and holds every verdict of the
+/// referee against the log Java wrote: whose turn it was, where the move led, what it was worth, who came where.
+namespace race.replay
+
+struct Broken { why: str }
+
+/// The numbers of a text like `v(5,-5)→(4,-6)`, in order.
+pub fn numbers(text: str) -> Vec<i32> {
+    let out: Vec<i32> = []
+    let n: i32 = 0
+    let any = false
+    let minus = false
+    for b in std.bytes.of_str(text) {
+        if b >= 48u8 && b <= 57u8 {
+            n = n * 10 + (b - 48u8).to_i32()
+            any = true
+        } else {
+            if any { out.push(if minus { 0 - n } else { n }) }
+            n = 0
+            any = false
+            minus = b == 45u8
+        }
+    }
+    if any { out.push(if minus { 0 - n } else { n }) }
+    out
+}
+
+fn told(o: race.Outcome, laps: u64) -> str {
+    match o {
+        race.Outcome.Moved { first, second } => "ok${if first { " cp1" } else { "" }}${if second { " cp2" } else { "" }}",
+        race.Outcome.Lap { done } => "LAP $done/$laps",
+        race.Outcome.Finished { place } => "FINISH place=$place",
+        race.Outcome.Crashed { place } => "CRASH place=$place",
+    }
+}
+
+fn replayed(c: race.Course, log: str) -> u64 fails { Broken } {
+    let cars: Vec<race.Car> = []
+    let names: Vec<str> = []
+    let laps: u64 = 1
+    let moves: u64 = 0
+    let results: Vec<str> = []
+    let r = race.Race.of(c, 1, move [])
+    let phase: u64 = 0
+    for line in log.split("\n") {
+        if line.starts_with("# laps ") { laps = numbers(line)[0].to_u64() }
+        if phase == 0 && line.starts_with("player") {
+            let at = numbers(line.split(" start=")[1])
+            let words = line.split(" ")
+            names.push(words[1].split("=")[1].clone())
+            let scattered = at.len() > 3
+            cars.push(race.Car {
+                x: at[0], y: at[1], vx: if scattered { at[2] } else { 0 }, vy: if scattered { at[3] } else { 0 }, lap: 0,
+                gate: if scattered { at[4].to_u64() } else { 1 }, left_grid: false, place: 0
+            })
+        }
+        if line.starts_with("# turns:") {
+            phase = 1
+            r = race.Race.of(c, laps, move cars.clone())
+            continue
+        }
+        if line.starts_with("# results") {
+            phase = 2
+            continue
+        }
+        if phase == 1 && !line.is_empty() {
+            let words = line.split(" ")
+            let at = numbers("${words[4]} ${words[5]}")
+            let k = numbers(words[1])[0].to_u64() - 1
+            if r.over() || k != r.mover { fail Broken { why: "the turn is not that car's: $line" } }
+            let car = r.cars[k]
+            if car.vx != at[0] || car.vy != at[1] || car.x != at[4] || car.y != at[5] { fail Broken { why: "the car is elsewhere: $line" } }
+            let o = r.move_by(c, at[2] - at[0], at[3] - at[1])
+            let parts = line.split(") ")
+            let tail = parts[parts.len() - 1]
+            let mine = told(o, r.laps)
+            if mine != tail { fail Broken { why: "the referee says $mine: $line" } }
+            moves += 1
+        }
+        if phase == 2 && !line.is_empty() { results.push(line.split(". ")[1].clone()) }
+    }
+    if !r.over() { fail Broken { why: "the race is not over" } }
+    for i in 0..names.len() {
+        let place = r.cars[i].place
+        if results[place - 1] != names[i] { fail Broken { why: "${names[i]} is place $place here" } }
+    }
+    moves
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.len() < 2 { return 2 }
+    let text = try { std.sys.Fs.read_text(args[0])? } catch { std.sys.IoError { .. } => return 3, std.Malformed { .. } => return 3 }
+    let course = try { race.Course.read(text)? } catch { race.Unreadable { .. } => return 4 }
+    let races: u64 = 0
+    let moves: u64 = 0
+    let broken: u64 = 0
+    for i in 1..args.len() {
+        let log = try { std.sys.Fs.read_text(args[i])? } catch { std.sys.IoError { .. } => return 3, std.Malformed { .. } => return 3 }
+        races += 1
+        moves += try { replayed(course, log)? } catch { Broken { why } => {
+            broken += 1
+            let _ = try std.sys.Stdio.write_out(std.bytes.of_str("BROKEN ${args[i]} $why\n"))
+            0
+        } }
+    }
+    let _ = try std.sys.Stdio.write_out(std.bytes.of_str("races $races moves $moves broken $broken\n"))
+    if broken == 0 { 0 } else { 1 }
+}
