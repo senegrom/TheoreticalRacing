@@ -1,5 +1,171 @@
 # racing-memory.md — full working state for continuing the AI campaign
 
+## Round 361 promoted (2026-12-28): every lap race has the exact race map
+
+The go, on 2026-12-28, came from the operator, under the owner's words "Try to answer yourself most questions"
+(2026-12-24) and "good keep going": "GO for round 361 ... Land it on master, which also publishes the web page, and
+check on the live page that a lap race really uses the new map. The half-sentence in CLAUDE.md and AGENTS.md may
+change with it, exactly as you propose, because the rule itself stays the same". The page's message (below) is the
+operator's wish: "In the page's message for very large self-drawn courses say in plain words how many laps still
+work."
+
+The exact race map holds, for every state of a car and every number of gates it still has to pass, the fewest moves
+home. A car alone descends it, the scores and the forecasts read it, and on lap courses some rules work only with it:
+the rank by projected places (rounds 316 and 326), a gate as an ordinary landing (336), the margin between equal
+forecasts (348 and 350). Until now a race went without it where it would have taken more than 1.5 GiB had it held the
+whole board: the Nordschleife from three laps on, ten courses at ten laps (the Nordschleife, Monaco, Le Mans, the
+Nürburgring, both large spirals and four fractals), 67 of the 73 lap courses at nineteen laps and all at 48. There
+the cars drove by the way to the next gate alone, and the owner's rule that a car alone races the single-player
+optimum was not kept. Now every lap race on the bundled courses has the map, on the desktop and on the web page.
+Races that had it before, all races of one and two laps on these courses among them, are the same as before, move for
+move. (On a drawn board of 500 by 500 cells the map is new from two laps on.)
+
+**What it is worth.** On the Nordschleife a car alone needs 831 moves for three laps instead of 838. Then new cars
+raced against cars of the engine before, every seed twice, with the new cars once in the odd seats and once in the
+even ones. The numbers are the mean place of the new cars minus that of the others, negative where the new ones are
+ahead, with one standard error over the pairs of races; in brackets the races that a new car won, half of them would
+be level. The difference can be at most 1 place with two cars, 2 with four and 4 with eight. No rule for reading
+these races was written down before them.
+
+| three laps, Nordschleife | random starts | computed starts | scattered starts |
+|---|---|---|---|
+| two cars, 40 races each | -1.000 (40) | -1.000 (40) | -0.150 +- 0.082 (23) |
+| four cars, 40 races each | -1.900 +- 0.100 (39) | -2.000 (40) | -0.225 +- 0.068 (24) |
+| eight cars, 20 races each | -1.750 +- 0.204 (19) | -2.025 +- 0.262 (19) | -0.300 +- 0.073 (12) |
+
+| ten laps, 12 races each | two cars, random | two, computed | four cars, random | four, computed |
+|---|---|---|---|---|
+| Monaco | -1.000 (12) | -1.000 (12) | -0.417 +- 0.327 (8) | -0.250 +- 0.171 (7) |
+| Le Mans | -0.167 +- 0.167 (7) | 0.000 (6) | -0.583 +- 0.239 (8) | -0.333 +- 0.105 (6) |
+| Nürburgring | -0.833 +- 0.167 (11) | -1.000 (12) | -1.833 +- 0.167 (12) | -2.000 (12) |
+| Fractal23 | 0.000 (6) | 0.000 (6) | -1.833 +- 0.167 (11) | -1.667 +- 0.211 (10) |
+
+| nineteen laps, two seeds | courses | places, error over the courses | races won by a new car | courses ahead, level, behind | crashed, new and old |
+|---|---|---|---|---|---|
+| two cars, random starts | 67 | -0.679 +- 0.059 | 225 of 268 | 49, 17, 1 (Rand19) | 12, 8 |
+| four cars, random | 67 | -1.433 +- 0.090 | 231 of 268 | 62, 3, 2 (Hybrid9, Weave8) | 12, 8 |
+| four cars, computed | 67 | -1.444 +- 0.086 | 232 of 268 | 63, 2, 2 (Fractal17, Hybrid9) | 11, 13 |
+| eight cars, random | 67 | -3.077 +- 0.133 | 239 of 268 | 66, 0, 1 (Weave8) | 36, 53 |
+
+Crashes with eight cars are read from places and moves, not from logs; where a race allows two readings the one with
+fewer stands here.
+
+Many races end alike. The nine cells of the Nordschleife's grid are equally good, so the 40 duels from random starts
+have four different results and those from computed starts two; the six pairs of duels on Monaco have one. The errors
+do not correct for that. With eight cars and computed starts on the Nordschleife the seats decide: -3.90 with the new
+cars in the odd ones, -0.15 in the even ones. One new car alone in a field of old ones, in every seat in turn over
+six seeds, against the same seat of the race without it, gains 0.500, 0.500 and 0.083 +- 0.083 places with two cars
+(random, computed, scattered starts; 0.5 is the most possible), 0.208 +- 0.042, 0.250 and 0.167 +- 0.124 with four
+(of 1.5), 0.625 +- 0.133, 0.354 +- 0.060 and 0.271 +- 0.075 with eight (of 3.5). From the grid with four and eight
+cars that is much less than the table's cars gain together.
+
+A reviewer's races of 25 laps from random starts, errors over the courses: -0.484 +- 0.120 with two cars (26 courses,
+122 of 164 won), -1.102 +- 0.259 with four (11 courses, 44 of 60). Behind are the new cars on Rand2, Hybrid15 and
+Silverstone with two cars, and on Silverstone with four.
+
+With cars of one kind alone, over the same nineteen laps from random starts, none of the 804 new cars crashes and 17
+of the 804 old ones do. In 257 pairs of races both fields go the distance: the winner needs 2.1 per cent fewer moves
+with four cars and 2.3 with two, fewer in 249 pairs and more in one.
+
+**What goes against the new cars.** They do not always pass a slower car. On Silverstone over 25 laps the new car
+wins two of six duels from random starts, one of six from computed ones and two of four races of four cars. Where it
+starts behind it mostly follows the old car home, 2,377 moves to 2,376; in front it needs 2,328.
+
+And where a new car crashes against old ones, it is often at one cell of a corner with another car just ahead. Over
+nineteen laps that is seven on Hybrid2 at (65,131), five on Hybrid1 at (111,147), and in all four duels on Rand19 at
+(23,29); over 25 laps the new car loses all six duels on Rand2, at (15,119), and all six on Hybrid15, at (95,127). Of
+the 35 new cars that crash in the nineteen-lap races of two and four cars twelve are lapping an old one. Equal cars
+hardly crash there: one in the fleet's 550 races of three laps on these five courses, within two cells of those
+places, and one over nineteen laps, of four old cars on Rand19. In the duels on Rand19, Rand2 and Hybrid15 every line
+of the new car was searched against the old one's real answers: three or four moves before the crash none survives,
+one decision earlier one does. Both are matters for a round of their own.
+
+Not raced against old cars: one new car alone over more than three laps, scattered starts over more than three, eight
+cars at ten laps, two and eight cars from computed starts at nineteen, the other six courses at ten laps, anything
+beyond 25 laps.
+
+**How the mixed races were run.** By the port of the engine to Blood, made into a program that lets both versions
+race in one race. Of the races of three and ten laps 1,772,439 decisions were taken again in Java, of eight races of
+nineteen laps 36,793, each car by the engine of its version: none different.
+
+**What changes.**
+
+- OptimalPotential works the map out stage by stage, a stage being the number of gates still owed: a breadth-first
+  search backward from the moves through the next gate, whose worth the stages before it know. Where these moves are
+  those of an earlier stage at the same gate, all of them farther by one number, the stage shares that one's table
+  and adds the number. The bundled lap courses take three tables at one lap and four to eight at three laps and at
+  99, the Nordschleife 41 MiB. A loop whose best average lap is no whole number of moves repeats only every few laps:
+  at 99 laps at most 21 tables on some three thousand made-up and drawn ones.
+- In Java the limit by the board's size is gone. The map may take what the heap leaves when the greatest of three
+  reserves stays free: 512 MiB, a quarter of the heap, eight tables on a very wide course. So the same heap always
+  gives the same race. Below about 650 MiB the bundled course with the most road goes over three laps without the
+  map, so that code stays; only tests that take the map away go through it.
+- In blood/ the laps shared their tables from the start. There the limit goes, and with it what the port had for lap
+  races without the map; with some dead code, the repairs of this round and the map made lap by lap about 160 lines
+  of the engine go and 100 come.
+- In both engines the bound that ends a forecast early counts the way home as the forecast's rank does, at most
+  500,000 moves. Beyond that, over 99 laps of a drawn labyrinth, the engines parted, and both cut forecasts short
+  that they should not have.
+
+**What it costs.** In Java the Nordschleife's map is worked out in 0.2 s before a race of three laps (on the loaded
+server in 0.4 to 1.4). With eight cars there the program takes 553 to 577 MiB instead of 540 to 559, and a move 6.7
+to 7.0 ms of processor time instead of 8.5 to 8.7 (three seeds). Ten laps of Monaco with four cars take 16.8 s as
+before, and 500 MiB instead of 479. On the page, measured in Node and not in a browser, the Nordschleife's maps take
+0.15 s for three laps as before; a race with four cars there takes 2.5 s instead of 12.2, with two 1.0 to 1.5 instead
+of 2.4 to 3.3 (one race each). The price falls on drawn courses that are nearly all road: one of 400 by 400 cells
+took the page 2.0 GiB for three laps instead of 1.0, one of 500 by 500 3.1 instead of 1.7. Another of that size,
+which took 1.7 GiB over five laps before, now fails over five and over 99, because a module may have no more than
+four; two others like it still race over 99. The page then says how many laps still work, on that course four. For
+this the port adds the map lap by lap, and a lap counts only if there is room after it for the race itself, 16 MiB up
+to eight laps and 128 beyond 56, and for one table more where a race over just these laps would need it. Nine cars
+took 65 MiB besides their maps over 99 laps of the Nordschleife, for Undo and the log. Where persons race into the
+turn limit, 750 moves a car and lap, the page works out the ways to the gates within that last move, on such a course
+29 s. The desktop refuses the map on the widest courses only after the work, and races without.
+
+**Checks.** The same maps: every table the AI reads, hashed over all cells on the 84 courses (lap courses at three
+laps), is that of the engine before but for the Nordschleife's race map. At seven laps the maps of the 70 courses
+that had one are the same, and 11,207 maps of one to nine laps on 1,280 made-up and drawn loops. In 17.9 billion
+states of 2,960 maps of up to 99 laps the distance is one more than the least that the referee's legal moves leave.
+The 70 maps took the engine before 66 s and up to 570 MiB each, this one 8 s and up to 135.
+
+The same races: of the fleet's 9,240 in Java 9,130 are those of round 359 byte for byte, the other 110 are the
+Nordschleife's. (They were raced before the bound was mended, which none of them can feel: no car takes more than 838
+moves.) On the Nordschleife the winner from the grid takes 831 moves instead of 835, and 13 of 440 cars crash instead
+of 15. The port writes the same 9,240 logs. In both engines the 391 recorded races go as before but for the nine that
+had no map, and the 45 recorded sessions go the same. Everything Java had answered before was asked of the port
+again, but for what concerned races without the map: 1,104,661 made-up positions, 250,593 starting grids and 2,885
+sessions, none different, and 61,434 of 61,439 lines of tables; of the other five two are the Nordschleife's race map
+over three laps, and three are courses that Java refuses and the port races. On 18 courses and distances that have
+the map only now 162,000 new positions, 2,214 starting grids and all tables are the same in both engines, and 9,000
+positions from logged races of the Nordschleife. On labyrinths over 99 laps the port answered 38 of 12,000 positions
+otherwise than Java before the bound was mended, and none since.
+
+On GitHub's machines, on a branch that publishes nothing, every job is green: the tests and the build under JDK 25
+and 26, smoke, query replay, lap progress, the golden races and all 32 pins, the tools' tests, the module built again
+byte for byte, the recorded races and sessions, 19 races on the desktop, in the native program and on the page (one
+of them new: three laps of the Nordschleife), and the browser suites in Chromium and WebKit. Three new tests hold the
+tables of loops nobody can lap and, in each engine on the same two positions, the bound; each fails when its repair
+is taken back. Seven more hold the page's message: two in the port, five on drawn courses with little memory.
+
+The number of laps that the page names was tried with 23 amounts of memory on seven drawn courses: so many laps got
+ready each time. The number is a safe one: where memory is short and part of the grid lies beside the road, more laps
+may work. Made lap by lap the map is the same, every number in it: on the 73 lap courses at one, three and nineteen
+laps and on 39 drawn ones at 99.
+
+**The reviews.** Eleven agents that had not seen the work read it in turn, code and texts. They found, among other
+things, drawn loops on which a finish could cross the starting grid's outer part and a car stood before the line, too
+little heap kept free on very wide courses, tables in the port that filled the memory on loops nobody can lap, the
+bound above, and in every version of this entry sentences or numbers that were not so. The last two read only the
+page's new message and showed that the numbers it named at first did not always work. The faults of the code are
+mended. Open are the memory of the widest drawn courses, the work at the turn limit, and two gaps in the tests: a
+planted bug that would show only on roads wider than any test's, and one of the three places of Java's bound, which
+is not missed when it alone is taken back. The computed-start rule in CLAUDE.md and AGENTS.md named the Nordschleife
+as the course whose exact map is over budget; with the operator's word it says "where the heap has no room for the
+exact map" now. The rule itself is the same.
+
+**The way back.** One commit holds both engines, the page's module and the recorded races: undoing it takes the round
+back. No switch restores the old limit; `-Dtr.optimalBuildBytes=0` takes the map from every race of the desktop.
+
 ## Round 360 promoted (2026-12-27): the web page runs without Java, and without a network
 
 The go, on 2026-12-27, came from the operator: "Please carry on where the limit cut you off at about 01:00: the fleet

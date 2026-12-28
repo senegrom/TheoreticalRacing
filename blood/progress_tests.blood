@@ -1,7 +1,7 @@
 /// What the page's list of preparation stages (web/activity.js) relies on.
 namespace race.session
 
-/// The stages in the order of the work, and how many the list has.
+/// The stages in the order of the work, a lap of the race map being one step, and how many the list has.
 fn stages(p: race.Plan, laps: u64, minds: bool) -> (Vec<u64>, u64) {
     let f = Field.of(p, laps, minds, true)
     let seen: Vec<u64> = []
@@ -21,6 +21,33 @@ const LOOP: str = "gameX=50\ngameY=50\ntrackLeft=24,5;11,11;5,25;11,39;25,45;39,
 test "progress: every stage of the work comes in its turn" {
     assert stages(race.Plan.read(ROAD)?, 1, true) == ([2, 3, 4, 5], 5)
     assert stages(race.Plan.read(ROAD)?, 1, false) == ([2, 3], 3)
-    assert stages(race.Plan.read(LOOP)?, 2, true) == ([2, 3, 4, 5, 6], 6)
+    assert stages(race.Plan.read(LOOP)?, 3, true) == ([2, 3, 4, 4, 4, 5, 6], 6)
     assert stages(race.Plan.read(LOOP)?, 2, false) == ([2, 3], 3)
+}
+
+test "progress: the laps in the race map and those to come" {
+    let f = Field.of(race.Plan.read(LOOP)?, 3, true, true)
+    let told: Vec<(u64, u64)> = []
+    loop {
+        let now = f.progress()
+        told.push((now.laps, now.to_come))
+        if f.ready() { break }
+        f.work()
+    }
+    assert told == [(0, 0), (0, 0), (0, 3), (1, 2), (2, 1), (3, 0), (3, 0)]
+}
+
+/// Part of this loop's starting grid lies beside the road: so the first stage of a race has a list of its own.
+test "progress: when a race over the laps so far would take one list more" {
+    let c = race.Course.of(race.Plan.read(LOOP)?)
+    let m = race.Maps.of(c)
+    let long = race.RaceMap.begun(30)
+    let more: u64 = 0
+    for laps in 1..20u64 {
+        long.add_lap(m, c)
+        let lists = race.RaceMap.of(m, c, laps).lists.len() - long.lists.len()
+        assert lists == (if long.besides(m) == 0 { 0u64 } else { 1 }) && (lists == 0 || long.besides(m) > m.length * 2)
+        more += lists
+    }
+    assert more > 0
 }

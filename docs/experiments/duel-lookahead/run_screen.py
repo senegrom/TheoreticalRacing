@@ -46,7 +46,7 @@ def main(argv: list[str] | None = None) -> int:
                         help='base profile; its keys go into both cohorts')
     parser.add_argument('--seeds', default='1-2')
     parser.add_argument('--jobs', type=int, default=1)
-    # The Nordschleife's maps need 8 GiB; at 2 GiB a full slice never completed.
+    # The fleet's heap. Until round 359 the Nordschleife's maps needed it.
     parser.add_argument('--heap', default='-Xmx8g')
     parser.add_argument('--players', nargs='+', type=int, choices=(2, 4, 8), default=[2, 8])
     parser.add_argument('--modes', nargs='+', choices=('legacy', 'informed', 'scatter'),

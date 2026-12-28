@@ -30,10 +30,11 @@ public final class SimulationFollowupTests {
         if (args.length == 0 || args[0].equals("places")) testForecastPlaces();
         if (args.length == 0 || args[0].equals("room")) testRoomWorld();
         if (args.length == 0 || args[0].equals("road")) testRoadAhead();
+        if (args.length == 0 || args[0].equals("far")) testFarFromHome();
         System.out.println("SimulationFollowupTests: legal blockades, proxy continuations, mover progress,"
                 + " human rivals above the AI cap, the rival twin's gate rules and its finishes, the"
                 + " predictor's finishes, a lost forecast's time, the sprint's place forecasts and the"
-                + " room test's rivals and escapes, and who is ahead on the road OK");
+                + " room test's rivals and escapes, who is ahead on the road, and forecasts far from home OK");
     }
 
     private static void testLegalBlockade() throws Exception {
@@ -428,8 +429,8 @@ public final class SimulationFollowupTests {
                 + " moves), not the first permitted touch " + first + " (" + turnsAfter(g, rival, first) + ")";
     }
 
-    /** (c) The rivals of (a) and (b) on the Circle with the exact map capped, as over budget (the
-     *  Nordschleife): the lap gates stay, and the gate maps, which cannot price a crossing or a touch, would
+    /** (c) The rivals of (a) and (b) on the Circle with the exact map switched off, as where the heap has no
+     *  room for it: the lap gates stay, and the gate maps, which cannot price a crossing or a touch, would
      *  rank another landing first. The twin keeps round 224's precedences. */
     private static String twinUnpriced() throws Exception {
         final String cap = System.getProperty("tr.optimalBuildBytes");
@@ -1264,10 +1265,41 @@ public final class SimulationFollowupTests {
         return way;
     }
 
+    /** Round 361: a place key counts at most PLACE_KEY_TIME moves of the way home, and so does the bound that lets a forecast
+     *  stop early. The bound counted the whole way: half a million moves from home, here on a ring over 8,500 laps, every
+     *  landing after the first looked beaten, and the cars moved NE and NW. E and N are the AI's moves without the bound
+     *  (-Dai.perf.noBnb=true). The port has the same test (blood/course_tests.blood). */
+    private static void testFarFromHome() throws Exception {
+        final Properties p = new Properties();
+        p.setProperty("lastTrackDrawn", "true"); // its checkpoints lie by length
+        final RaceGame g = built(p, 157, 33, 8500, "29,3;154,3;154,19;154,30;3,30;3,18;3,3;26,3", "29,0;157,0;157,33;128,33;36,33;0,33;0,0;26,0");
+        g.reach.ensureReachabilityReady();
+        final int[][][] boards = {{{86, 31, 7, 1}, {87, 31, 6, 0}, {163, 0}}, {{116, 33, 8, 0}, {117, 32, 7, 1}, {162, 1}}};
+        final Direction[] moves = {Direction.E, Direction.N};
+        for (int k = 0; k < 2; k++) {
+            final int[][] b = boards[k];
+            g.players = new Player[]{car(1, b[0][0], b[0][1], b[0][2], b[0][3]), car(2, b[1][0], b[1][1], b[1][2], b[1][3])};
+            for (final Player q : g.players) q.restoreLapState(new int[]{b[2][0], 1, 0, 0, 0, 0, 1});
+            g.subgamestate = b[2][1];
+            final int[] me = b[b[2][1]];
+            check(g.optimalPotential().movesToFinish(OptimalPotential.remainingEvents(1, b[2][0], 8500), me[0], me[1], me[2], me[3]) > 500_000,
+                    "the far board is not far");
+            final Direction chosen = new RaceAi(g).computeAiMove();
+            check(chosen == moves[k], "half a million moves from home the AI moves " + chosen + ", expected " + moves[k]);
+        }
+    }
+
     /** A drawn lap course on the default board, two laps. */
     private static RaceGame drawn(final String left, final String right) throws Exception {
-        final RaceGame g = new RaceGame(new Properties());
-        g.totalLaps = 2; g.gameCols = 86; g.gameRows = 48;
+        final RaceGame g = built(new Properties(), 86, 48, 2, left, right);
+        g.reach.computeDistMap();
+        return g;
+    }
+
+    private static RaceGame built(final Properties p, final int cols, final int rows, final int laps, final String left, final String right)
+            throws Exception {
+        final RaceGame g = new RaceGame(p);
+        g.totalLaps = laps; g.gameCols = cols; g.gameRows = rows;
         g.track = new Track();
         for (final String xy : left.split(";"))
             g.track.addLeft(Integer.parseInt(xy.split(",")[0]), Integer.parseInt(xy.split(",")[1]));
@@ -1276,7 +1308,6 @@ public final class SimulationFollowupTests {
         set(g, "rui", new RaceUI(g.gameRows, g.gameCols));
         final Method build = RaceGame.class.getDeclaredMethod("buildTrackGeometry");
         build.setAccessible(true); build.invoke(g);
-        g.reach.computeDistMap();
         return g;
     }
 
@@ -1294,7 +1325,7 @@ public final class SimulationFollowupTests {
      *  where the old world turned it back to the nearest crossing; before a step in the wall its cells are legal
      *  landings, where the old world cut the corner. And a landing is an escape only if the move there is legal.
      *  Over the four moves the engine asks it runs on through the gates it passes, with the exact potential and
-     *  without it (the map over its budget, as on the Nordschleife), and leaves the board after its finish. */
+     *  without it (no room for the map), and leaves the board after its finish. */
     private static void testRoomWorld() throws Exception {
         final RaceGame lap = circle();
         final Player rival = twinField(lap, 56, 8, 0, 0, 0, 1);

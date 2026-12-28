@@ -21,7 +21,8 @@ commit (`blood/README.md` says which file is which class):
   changes of the AI, not all.
 - CI refuses a change in the code of one engine alone (`python3 blood/engines.py
   check`) and publishes nothing. A change that only makes one engine faster or
-  tidier, or a repair of the port, needs no twin: `renew --alone "why"`.
+  tidier, a repair of the port, or a change in Java of what the port does not
+  have (blood/README.md) needs no twin: `renew --alone "why"`.
 
 ## Racecraft evaluation rule (decided by the owner, 2026-09-07)
 
@@ -99,8 +100,8 @@ the order they then race in. Each car takes a best cell among those the cars
 before it have left free; a cell's value ignores those cars, since they move
 first. Best is the single-player optimum, the fewest moves to finish from rest
 on that cell: the exact full-race potential on lap races, the reachability
-map on point-to-point courses, and where the exact map is over budget (the
-Nordschleife) the next best map, the exact distance to the first checkpoint,
+map on point-to-point courses, and where the heap has no room for the exact
+map the next best map, the exact distance to the first checkpoint,
 which the cars then race by (`StartPlacement`). The first car's advantage is
 accepted.
 

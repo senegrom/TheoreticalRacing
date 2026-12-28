@@ -46,6 +46,7 @@ def cases(quick):
         dict(name='monza-two-laps', track='monza', seed=2, players=2, laps=2),
         *json.loads((ROOT / 'web/tests/informed_races.json').read_text())['cases'],
         dict(name='monza-informed-two-laps', track='monza', seed=2, players=2, laps=2, policy='informed'),
+        dict(name='nordschleife-three-laps', track='nordschleife', seed=1, players=2, laps=3, policy='informed'),
     ]
     for case in found:
         kinds = case.get('kind', 'AI2').split(',')

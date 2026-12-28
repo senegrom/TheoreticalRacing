@@ -68,8 +68,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Cloc
                 r = race.Race.of(c, laps, move cars.clone())
                 if grounds.is_empty() || grounds[0].laps.to_u64() != laps {
                     let ground = race.ai.Ground.of(c, m, laps)
-                    if !ground.exact && m.gates.is_empty() { m.measure_gates(c) }
-                    race_maps = [if ground.exact { race.RaceMap.of(m, c, laps) } else { race.RaceMap.none() }]
+                    race_maps = [if ground.lapped { race.RaceMap.of(m, c, laps) } else { race.RaceMap.none() }]
                     grounds = [ground]
                     let persons = a.person
                     let decisions = a.decisions

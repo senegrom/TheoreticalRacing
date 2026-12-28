@@ -16,10 +16,8 @@ const SPREAD: [u32; 8] = [0, 1, 8, 9, 64, 65, 72, 73]
 /// What a course and a number of laps give the AI beside the maps. Worked out once.
 pub struct Ground {
     pub laps: i32
+    /// Laps? Then the exact race map says the way home, on a point-to-point course the finish map.
     pub lapped: bool
-    /// Does the exact race map say the way home? It has none on point-to-point courses, where the finish map says it, and
-    /// on lap courses over its budget, where only the maps to the next gate are left.
-    pub exact: bool
     /// Does a number of 32 bits tell every state and every count of gate events owed (World.word)?
     words: bool
     /// Rows of moves as in Maps.legal, for two worlds: [0] the starting grid is closed ground, [1] it is legal.
@@ -56,11 +54,6 @@ pub struct World {
 pub fn World.of(c: race.Course, m: race.Maps, r: race.RaceMap, g: Ground, grid: bool) -> World {
     let side: u64 = if grid { 1 } else { 0 }
     World { c: c, m: m, r: r, g: g, open: g.open[side], ends: g.ends[side], good: g.good[side], grid: grid }
-}
-
-/// Java builds the exact race map only where it would fit 1.5 GiB if it held every cell of the board.
-pub fn has_race_map(c: race.Course, laps: u64) -> bool {
-    !c.gates.is_empty() && (c.w * c.h).to_u64() * 625 * 3 * laps * 2 <= 1536u64 << 20
 }
 
 pub fn Ground.of(c: race.Course, m: race.Maps, laps: u64) -> Ground {
@@ -100,7 +93,7 @@ pub fn Ground.of(c: race.Course, m: race.Maps, laps: u64) -> Ground {
     let road = Road.of(c, m, m.steps)
     let unknown = unknown_ways(c, m)
     Ground {
-        laps: if lapped { laps.to_i32() } else { 1 }, lapped: lapped, exact: has_race_map(c, laps),
+        laps: if lapped { laps.to_i32() } else { 1 }, lapped: lapped,
         words: m.xs.len() * 625 * (3 * (if lapped { laps } else { 1 }) + 1) < 1u64 << 32,
         calm: calm, open: [open, m.legal.clone()], ends: [ends, m.ends.clone()], good: [shut, good], alive: alive, every_way: unknown[0] > unknown[1], unknown: unknown, width: width, road: road
     }
@@ -270,17 +263,15 @@ fn World.can_stop(w: World, x: i32, y: i32, vx: i32, vy: i32) -> bool { w.alive(
 /// Does no move from this place pass a gate or the grid's pocket?
 pub fn World.plain(w: World, place: u32) -> bool { w.m.near_gate[place.to_u64()] == NOWHERE }
 
+/// Only on lap courses whose maps have these sets (Maps.measure_robust).
 pub fn World.robust(w: World, gate: i32, x: i32, y: i32, vx: i32, vy: i32) -> bool {
-    if !w.g.lapped { return true }
     match w.state(x, y, vx, vy) { .Some(s) => w.m.robust[gate.to_u64()][s / 25] >> (s % 25).to_u32() & 1 == 1, .None => false }
 }
 
 pub fn World.turns_to_finish(w: World, x: i32, y: i32, vx: i32, vy: i32) -> i32 { w.number(w.m.turns, x, y, vx, vy) }
 
-/// Only for races whose maps have the moves to the gates (Maps.measure_gates).
-pub fn World.turns_to_gate(w: World, gate: i32, x: i32, y: i32, vx: i32, vy: i32) -> i32 {
-    if w.g.lapped { w.number(w.m.gates[gate.to_u64()], x, y, vx, vy) } else { w.turns_to_finish(x, y, vx, vy) }
-}
+/// Only on lap courses whose maps have the moves to the gates (Maps.measure_gates).
+pub fn World.turns_to_gate(w: World, gate: i32, x: i32, y: i32, vx: i32, vy: i32) -> i32 { w.number(w.m.gates[gate.to_u64()], x, y, vx, vy) }
 
 /// A state's number in a list of the maps, or NEVER.
 @overflow(wrap)

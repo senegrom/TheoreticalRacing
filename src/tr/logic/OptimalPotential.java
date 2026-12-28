@@ -1,5 +1,7 @@
 package tr.logic;
 
+import java.util.Arrays;
+
 /**
  * Exact distance-to-finish for a car alone on the track: for every
  * (position, velocity) and every count of gate events still owed, the fewest
@@ -12,31 +14,44 @@ package tr.logic;
  * construction -- and safe, because a state with a finite value always has a
  * successor one closer.
  *
- * <p>Every move costs one turn and every seed costs one turn, so this is a
- * plain breadth-first search backward from the finish rather than a weighted
- * one. It obeys the referee: a non-final gate passage must be an ordinarily
- * legal move, only the post-line part of a race-ending crossing is exempt. Rivals are not
- * modelled at all, which is exactly why the policy that uses it must first
- * check that none is near.
+ * <p>Every move costs one turn, so this is a plain breadth-first search
+ * backward from the finish, one stage (count of events owed) after the other:
+ * a stage starts from the moves through its next gate, whose worth the stages
+ * before it know. It obeys the referee: a non-final gate passage must be an
+ * ordinarily legal move, only the post-line part of a race-ending crossing is
+ * exempt. Rivals are not modelled at all, which is exactly why the policy that
+ * uses it must first check that none is near.
+ *
+ * <p>Round 361: the best way round repeats itself, from lap to lap or, where
+ * the best average lap is no whole number of moves, every few laps. A stage
+ * entered by the same moves as one some laps nearer the finish, each of them
+ * the same number of moves farther from it, holds that stage's distances with
+ * this number added, and shares its table. So the number of tables, three to
+ * eight on the shipped courses, hardly depends on the number of laps.
  */
 final class OptimalPotential {
 
 	/** Gate order within a lap: CP1, CP2, then the S/F crossing that scores it. */
 	private static final int[] ORDER = {1, 2, 0 };
-	/** Unreachable; distances are stored as moves + 1 so zero means "no value". */
+	/** Unreachable: the distances in a table count from 1. */
 	private static final short NONE = 0;
 
 	private static final int VMAX = RoadMoves.VMAX, SPAN = RoadMoves.SPAN;
 
-	/** Round 359: the map counts the states of the course's places (RoadMoves), each once per gate event owed. */
+	/** Round 359: the map counts the states of the course's places (RoadMoves). */
 	private final RoadMoves road;
 	private final int stages;
-	private final short[] dist;
+	/** Per stage its table, by state, and what to add to the numbers in it. */
+	private final short[][] tables;
+	private final int[] later;
+	/** The number of different tables. */
+	private int distinct;
 
 	private OptimalPotential(final RoadMoves road, final int stages) {
 		this.road = road;
 		this.stages = stages;
-		dist = new short[road.count * RoadMoves.STATES * stages];
+		tables = new short[stages][];
+		later = new int[stages];
 	}
 
 	/** Gate events still owed by a car on {@code lapsDone} laps whose next gate
@@ -54,123 +69,138 @@ final class OptimalPotential {
 		if (remaining > stages || x < 0 || y < 0 || x >= road.width || y >= road.height
 				|| vx < -VMAX || vx > VMAX || vy < -VMAX || vy > VMAX)
 			return Integer.MAX_VALUE;
-		final short d = dist[road.state(x, y, vx, vy) * stages + remaining - 1];
-		return d == NONE ? Integer.MAX_VALUE : Short.toUnsignedInt(d) - 1;
+		return movesToFinish(remaining, road.state(x, y, vx, vy));
 	}
 
-	/** What the map would take if it held every board cell, as it did until round 359. The distance budget is still
-	 *  measured so: with its places alone the Nordschleife would fit at three laps too, and its cars would drive
-	 *  differently. That is a round of its own. (The heap is asked for what the map really takes, so on a heap below
-	 *  2 GB more courses get a map than before.) MAX where not even an int could count the states. */
-	static long boardBytes(final RaceGame game, final int totalLaps) {
-		if (game.lapGates == null || totalLaps <= 0) return 0;
-		final long entries = (game.gameCols + 1L) * (game.gameRows + 1L) * RoadMoves.STATES * 3 * totalLaps;
-		return entries > Integer.MAX_VALUE ? Long.MAX_VALUE : entries * Short.BYTES;
+	private int movesToFinish(final int remaining, final int state) {
+		final short d = tables[remaining - 1][state];
+		return d == NONE ? Integer.MAX_VALUE : Short.toUnsignedInt(d) + later[remaining - 1];
 	}
 
-	/** What the map takes. */
-	static long distanceBytes(final RaceGame game, final int totalLaps) {
-		return (long) game.reach.roadMoves().count * RoadMoves.STATES * 3 * totalLaps * Short.BYTES;
+	static long tableBytes(final RoadMoves road) {
+		return (long) road.count * RoadMoves.STATES * Short.BYTES;
 	}
 
-	/**
-	 * Build the potential, or return null when the board is too large for the
-	 * distance budget (the Nordschleife at three laps; boardBytes) or the total
-	 * budget has no room for the map and its pending FIFO.
-	 */
-	static OptimalPotential build(final RaceGame game, final int totalLaps,
-			final long distanceBudgetBytes, final long totalBudgetBytes) {
-		if (game.lapGates == null || boardBytes(game, totalLaps) > distanceBudgetBytes)
-			return null;
-		// The total budget also covers the live frontier. The circular queue
-		// retains only pending states and refuses to grow past this allowance.
-		final long queueBytes = totalBudgetBytes - distanceBytes(game, totalLaps);
-		if (queueBytes < 1024L * Integer.BYTES)
+	/** The map for a race of so many laps, or null when its tables take more than {@code room} bytes. The rows and lists the
+	 *  build works with take about one more. */
+	static OptimalPotential build(final RaceGame game, final int totalLaps, final long room) {
+		if (game.lapGates == null || tableBytes(game.reach.roadMoves()) > room)
 			return null;
 		final OptimalPotential map = new OptimalPotential(game.reach.roadMoves(), 3 * totalLaps);
-		try {
-			map.fill(game, new IntQueue((int) Math.min(Integer.MAX_VALUE, queueBytes / Integer.BYTES)));
-		} catch (final FrontierBudgetExceeded ignored) {
-			return null;
-		}
-		return map;
+		return map.fill(game, room) ? map : null;
 	}
 
-	private void fill(final RaceGame game, final IntQueue frontier) {
-		final int[] seen = new int[road.legal.length * stages];
-		// Seed every terminal predecessor, including a move that collects
-		// CP2 (or CP1 and CP2) before the finish and lands beyond the grid.
-		for (int row = SPAN; row < road.finishing.length; row++)
-			for (int left = road.finishing[row]; left != 0; left &= left - 1) {
-				final int bit = Integer.numberOfTrailingZeros(left), move = row * SPAN + bit;
-				final int x = road.xs[row / SPAN], y = road.ys[row / SPAN];
-				if (!Reachability.cellNearSegment(game.lapGates[0], x, y, 2 * VMAX + 5))
-					continue;
-				final int nx = x + row % SPAN - VMAX, ny = y + bit - VMAX;
-				for (int remaining = 1; remaining <= 3; remaining++) {
-					final int pending = ORDER[(stages - remaining) % 3];
-					if (game.gateEventsOnMove(pending, x, y, nx, ny) != remaining)
-						continue;
-					// Round 291: past CP1 a finish must not touch the pocket.
-					if (remaining < stages && game.touchesPocket(x, y, nx, ny, true))
-						continue;
-					arrive(move, remaining, 2, seen, frontier); // one move, stored as moves + 1
+	private boolean fill(final RaceGame game, final long room) {
+		final Moves[] byGate = new Moves[3];
+		for (int gate = 0; gate < 3; gate++)
+			byGate[gate] = new Moves(game, road, gate, false);
+		// The stages with a table of their own, and the moves they are entered by.
+		final int[] own = new int[stages];
+		final long[][] entries = new long[stages][];
+		for (int owed = 1; owed <= stages; owed++) {
+			// Round 291, the owner's grid rule: a car owing every event may use
+			// the grid; at every other stage it has left it.
+			final int gate = ORDER[(stages - owed) % 3];
+			final boolean fromGrid = owed == stages && byGate[gate].barred;
+			final Moves moves = fromGrid ? new Moves(game, road, gate, true) : byGate[gate];
+			final long[] now = entries(moves, owed);
+			int shift = -1;
+			for (int k = fromGrid ? -1 : distinct - 1; k >= 0 && shift < 0; k--)
+				if ((owed - own[k]) % 3 == 0 && (shift = shift(entries[k], now)) >= 0) {
+					tables[owed - 1] = tables[own[k] - 1];
+					later[owed - 1] = later[own[k] - 1] + shift;
 				}
-			}
-		// The places from which no move meets a gate or the pocket: nearly all.
-		final boolean[] plain = new boolean[road.count];
-		for (int place = 1; place < road.count; place++) {
-			if ((place & 0xFF) == 0)
-				game.checkPreparation();
-			plain[place] = game.meetsNoGate(road.xs[place], road.ys[place]) && !road.touchesPocketFrom(place);
-		}
-		// Backward breadth-first search: every edge and every seed costs one
-		// move, so FIFO order keeps the values exact.
-		game.checkPreparation();
-		int polls = 0;
-		while (!frontier.isEmpty()) {
-			if ((++polls & RaceGame.PREPARATION_POLL_MASK) == 0)
-				game.checkPreparation();
-			final int cur = frontier.remove();
-			final int next = Short.toUnsignedInt(dist[cur]) + 1;
-			final int state = cur / stages, rNow = cur % stages + 1;
-			final int from = road.cameFrom(state), move = from * RoadMoves.STATES + state % RoadMoves.STATES;
-			if (from == 0 || !RoadMoves.has(road.legal, move))
+			if (shift >= 0)
 				continue;
-			if (plain[from]) {
-				arrive(move, rNow, next, seen, frontier);
-				continue;
-			}
-			final int x = road.xs[from], y = road.ys[from];
-			final int nx = road.xs[state / RoadMoves.STATES], ny = road.ys[state / RoadMoves.STATES];
-			// Round 291, the owner's grid rule: a car owing every event (the first
-			// stage) may use the grid; at every later stage it has left it.
-			final boolean touches = game.touchesPocket(x, y, nx, ny, false);
-			for (int extra = 0; extra <= 3 && rNow + extra <= stages; extra++) {
-				final int rPred = rNow + extra;
-				if (touches && rPred < stages)
-					continue;
-				final int pending = ORDER[(stages - rPred) % 3];
-				if (game.gateEventsOnMove(pending, x, y, nx, ny) == extra)
-					arrive(move, rPred, next, seen, frontier);
-			}
+			if ((distinct + 1) * tableBytes(road) > room)
+				return false;
+			own[distinct] = owed;
+			entries[distinct++] = now;
+			final long[] order = now.clone();
+			Arrays.sort(order);
+			later[owed - 1] = order.length == 0 ? 0 : (int) (order[0] >>> 32) - 1;
+			tables[owed - 1] = flood(game, moves.free, order, later[owed - 1]);
 		}
+		return true;
 	}
 
-	/** The states that can make this move next, owing {@code remaining} events, reach the finish in {@code value} - 1. */
-	private void arrive(final int move, final int remaining, final int value, final int[] seen, final IntQueue frontier) {
-		if (value > 0xffff)
-			throw new IllegalStateException("optimal potential distance exceeds storage range");
+	/** The moves through the next gate from which the finish can be reached, in the lower half, each with the distance
+	 *  before it in the upper. */
+	private long[] entries(final Moves moves, final int owed) {
+		final int[] finishing = owed <= 3 ? moves.finishing : new int[0]; // on the last lap the line is the finish
+		final long[] found = new long[moves.passing.length + finishing.length];
+		int n = 0;
+		for (final long m : moves.passing) {
+			final int events = (int) (m >>> 32), move = (int) m, row = move / SPAN;
+			if (events >= owed)
+				continue;
+			final int rest = movesToFinish(owed - events, road.landing(row / SPAN, row % SPAN, move % SPAN));
+			if (rest != Integer.MAX_VALUE)
+				found[n++] = rest + 1L << 32 | move;
+		}
+		for (final int move : finishing)
+			found[n++] = 1L << 32 | move;
+		return Arrays.copyOf(found, n);
+	}
+
+	/** How much farther the second list's moves are, or -1 where they are not the same moves, all farther by one number. */
+	private static int shift(final long[] before, final long[] now) {
+		if (now.length != before.length)
+			return -1;
+		if (now.length == 0)
+			return 0;
+		final long shift = now[0] - before[0];
+		for (int i = 0; i < now.length; i++)
+			if (now[i] - before[i] != shift)
+				return -1;
+		return (int) shift == 0 ? (int) (shift >>> 32) : -1;
+	}
+
+	/** One stage: the distances, less {@code first}, of all states from which free moves lead to one of the entries, which come
+	 *  in the order of theirs. */
+	private short[] flood(final RaceGame game, final int[] free, final long[] entries, final int first) {
+		final short[] table = new short[road.count * RoadMoves.STATES];
+		final int[] seen = new int[road.legal.length];
+		// Every move costs one, so going level by level keeps the values exact.
+		Level level = new Level(seen.length), next = new Level(seen.length);
+		int distance = 0;
+		for (int i = 0; i < entries.length || level.size > 0;) {
+			game.checkPreparation();
+			distance = level.size > 0 ? distance + 1 : (int) (entries[i] >>> 32);
+			if (distance - first > 0xffff)
+				throw new IllegalStateException("optimal potential distance exceeds storage range");
+			final short value = (short) (distance - first);
+			for (int k = 0; k < level.size; k++) {
+				final int row = level.rows[k];
+				for (int left = level.states[row]; left != 0; left &= left - 1) {
+					final int state = row * SPAN + Integer.numberOfTrailingZeros(left);
+					final int move = road.cameFrom(state) * RoadMoves.STATES + state % RoadMoves.STATES;
+					if (RoadMoves.has(free, move))
+						arrive(move, value, table, seen, next);
+				}
+				level.states[row] = 0;
+			}
+			for (; i < entries.length && entries[i] >>> 32 == distance; i++)
+				arrive((int) entries[i], value, table, seen, next);
+			final Level done = level;
+			level = next;
+			next = done;
+			next.size = 0;
+		}
+		return table;
+	}
+
+	/** The states that can make this move next get their distance, those that have none yet. */
+	private static void arrive(final int move, final short value, final short[] table, final int[] seen, final Level next) {
 		final int row = move / SPAN, vx = row % SPAN, bits = 7 << move % SPAN >>> 1 & RoadMoves.ROW;
 		for (int r = vx == 0 ? row : row - 1; r <= (vx == SPAN - 1 ? row : row + 1); r++) {
-			final int k = r * stages + remaining - 1;
-			int fresh = bits & ~seen[k];
-			seen[k] |= fresh;
-			for (; fresh != 0; fresh &= fresh - 1) {
-				final int key = (r * SPAN + Integer.numberOfTrailingZeros(fresh)) * stages + remaining - 1;
-				dist[key] = (short) value;
-				frontier.add(key);
-			}
+			final int fresh = bits & ~seen[r];
+			if (fresh == 0)
+				continue;
+			seen[r] |= fresh;
+			next.add(r, fresh);
+			for (int left = fresh; left != 0; left &= left - 1)
+				table[r * SPAN + Integer.numberOfTrailingZeros(left)] = value;
 		}
 	}
 
@@ -211,48 +241,84 @@ final class OptimalPotential {
 		return best;
 	}
 
-	long retainedBytes() { return (long) dist.length * Short.BYTES; }
+	long retainedBytes() { return distinct * tableBytes(road); }
 
-	private static final class FrontierBudgetExceeded extends RuntimeException {
-		private static final long serialVersionUID = 1L;
+	/** A course's moves while one gate is the next. */
+	private static final class Moves {
+		/** The legal moves that meet no gate event, as rows like RoadMoves.legal. */
+		final int[] free;
+		/** The other legal moves, in the lower half of a number, and their events, in the upper. */
+		final long[] passing;
+		/** The moves that end the last lap: over the line, and on the way through every gate still open. */
+		final int[] finishing;
+		/** Is a move missing because it touches the pocket, the part of the grid beside the corridor? */
+		final boolean barred;
+
+		/** All of them with {@code grid}; without it none may touch the pocket. */
+		Moves(final RaceGame game, final RoadMoves road, final int gate, final boolean grid) {
+			final int toLine = gate == 0 ? 1 : 4 - gate;
+			free = road.legal.clone();
+			long[] passes = new long[1024];
+			int[] ends = new int[256];
+			int passed = 0, ended = 0;
+			boolean missing = false;
+			for (int place = 1; place < road.count; place++) {
+				if ((place & 0xFF) == 0)
+					game.checkPreparation();
+				final int x = road.xs[place], y = road.ys[place];
+				final boolean plain = game.meetsNoGate(x, y) && (grid || !road.touchesPocketFrom(place)); // nearly all
+				final boolean nearLine = Reachability.cellNearSegment(game.lapGates[0], x, y, 2 * VMAX + 5);
+				for (int row = place * SPAN; row < (place + 1) * SPAN; row++) {
+					final int nx = x + row % SPAN - VMAX;
+					for (int left = plain ? 0 : free[row]; left != 0; left &= left - 1) {
+						final int bit = Integer.numberOfTrailingZeros(left), ny = y + bit - VMAX;
+						final int events = game.gateEventsOnMove(gate, x, y, nx, ny);
+						final boolean touches = !grid && game.touchesPocket(x, y, nx, ny, false);
+						if (events == 0 && !touches)
+							continue;
+						free[row] &= ~(1 << bit);
+						missing |= touches;
+						if (touches)
+							continue;
+						if (passed == passes.length)
+							passes = Arrays.copyOf(passes, 2 * passed);
+						passes[passed++] = (long) events << 32 | row * SPAN + bit;
+					}
+					for (int left = nearLine ? road.finishing[row] : 0; left != 0; left &= left - 1) {
+						final int bit = Integer.numberOfTrailingZeros(left), ny = y + bit - VMAX;
+						if (game.gateEventsOnMove(gate, x, y, nx, ny) != toLine)
+							continue;
+						// A finish may land beyond the course: then the table of moves does not know it.
+						if (!grid && game.touchesPocket(x, y, nx, ny, true)) {
+							missing = true;
+							continue;
+						}
+						if (ended == ends.length)
+							ends = Arrays.copyOf(ends, 2 * ended);
+						ends[ended++] = row * SPAN + bit;
+					}
+				}
+			}
+			passing = Arrays.copyOf(passes, passed);
+			finishing = Arrays.copyOf(ends, ended);
+			barred = missing;
+		}
 	}
 
-	/** Circular FIFO: processed states are released immediately. The capacity
-	 * is bounded by the caller's construction-memory budget. */
-	private static final class IntQueue {
-		private int[] data;
-		private int head, size;
-		private final int maxCapacity;
+	/** The states of one distance, as rows of bits, and the rows that hold any. */
+	private static final class Level {
+		final int[] states, rows;
+		int size;
 
-		IntQueue(final int maxCapacity) {
-			this.maxCapacity = Math.max(1024, maxCapacity);
-			data = new int[Math.min(1 << 16, this.maxCapacity)];
+		Level(final int count) {
+			states = new int[count];
+			rows = new int[count];
 		}
 
-		boolean isEmpty() { return size == 0; }
-
-		void add(final int value) {
-			if (size == data.length) grow();
-			int tail = head + size;
-			if (tail >= data.length) tail -= data.length;
-			data[tail] = value; size++;
-		}
-
-		int remove() {
-			final int value = data[head];
-			if (++head == data.length) head = 0;
-			size--; return value;
-		}
-
-		private void grow() {
-			if (data.length >= maxCapacity)
-				throw new FrontierBudgetExceeded();
-			final int next = data.length <= maxCapacity / 2 ? data.length << 1 : maxCapacity;
-			final int[] larger = new int[next];
-			final int first = Math.min(size, data.length - head);
-			System.arraycopy(data, head, larger, 0, first);
-			System.arraycopy(data, 0, larger, first, size - first);
-			data = larger; head = 0;
+		void add(final int row, final int found) {
+			if (states[row] == 0)
+				rows[size++] = row;
+			states[row] |= found;
 		}
 	}
 }

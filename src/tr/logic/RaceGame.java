@@ -585,23 +585,20 @@ public final class RaceGame {
 
 	/** Round 214: exact distance-to-finish for a car with the track to itself.
 	 *  Built once per (geometry, laps) and shared by every race in this JVM;
-	 *  null when the board is too large for the budget. */
+	 *  null on a course without laps, and where the heap has no room for it. */
 	private static final long OPTIMAL_MEMO_MAX_BYTES = 768L << 20;
 	private static final int OPTIMAL_MEMO_MAX_ENTRIES = 16;
 	private static final java.util.LinkedHashMap<String, OptimalPotential> OPTIMAL_MEMO =
 			new java.util.LinkedHashMap<>(16, 0.75f, true);
 	private static long optimalMemoBytes;
-	/** The historical upper bound remains, but construction now also respects
-	 *  current free heap and includes its pending-state FIFO in the budget. */
-	private static final long OPTIMAL_BUDGET_BYTES = 1536L << 20;
 	private OptimalPotential optimalPotential;
 	private final Object optimalPotentialLock = new Object();
 	private boolean optimalPotentialStarted;
 	private boolean optimalPotentialReady;
 	private Throwable optimalPotentialFailure;
 	/** Restart cancels this game's map preparation (owner, 2026-09-27): the
-	 *  long builds call {@link #checkPreparation} every
-	 *  PREPARATION_POLL_MASK + 1 steps and abandon the work. Nothing partial is
+	 *  long builds call {@link #checkPreparation} again and again and abandon
+	 *  the work. Nothing partial is
 	 *  published: every memo entry follows a completed build. */
 	private volatile boolean preparationCancelled;
 	static final int PREPARATION_POLL_MASK = 0xFFFF;
@@ -669,24 +666,11 @@ public final class RaceGame {
 	static void clearOptimalMemoForTests() { synchronized (OPTIMAL_MEMO) { OPTIMAL_MEMO.clear(); optimalMemoBytes = 0; } }
 	static long optimalMemoBytesForTests() { synchronized (OPTIMAL_MEMO) { return optimalMemoBytes; } }
 
-	private static final long OPTIMAL_FRONTIER_BUDGET_BYTES = 64L << 20;
-
-	/** Deterministic per heap size: GC timing must never decide whether an exact
-	 * map exists, because that would change AI choices between identical races.
-	 * Keep the historical 1.5-GiB retained-map limit and reserve separate room
-	 * for the bounded FIFO plus the rest of the game. */
-	private static long optimalDistanceBudget() {
-		return Math.max(0, Math.min(OPTIMAL_BUDGET_BYTES,
-				Long.getLong("tr.optimalBuildBytes", OPTIMAL_BUDGET_BYTES)));
-	}
-
-	private static long optimalTotalBuildBudget(final long distanceBytes) {
-		if (distanceBytes < 0 || distanceBytes == Long.MAX_VALUE
-				|| distanceBytes > Long.MAX_VALUE - OPTIMAL_FRONTIER_BUDGET_BYTES) return 0;
-		final long heap = Runtime.getRuntime().maxMemory();
-		final long reserve = Math.max(512L << 20, heap / 4);
-		final long usable = Math.max(0, heap - reserve);
-		return Math.min(usable, distanceBytes + OPTIMAL_FRONTIER_BUDGET_BYTES);
+	/** The room for the exact map's tables. On the widest courses the maps before it hold as much as six tables and its own
+	 *  work takes one more: eight stay free, 512 MB at least and a quarter of a large heap. Deterministic per heap size: GC
+	 *  timing must never decide whether an exact map exists, because that would change AI choices between identical races. */
+	static long exactMapRoom(final long heap, final long tableBytes) {
+		return Math.max(0, heap - Math.max(Math.max(512L << 20, heap / 4), 8 * tableBytes));
 	}
 
 	private OptimalPotential computeOptimalPotentialNow() {
@@ -696,28 +680,17 @@ public final class RaceGame {
 		synchronized (OPTIMAL_MEMO) { prepared = OPTIMAL_MEMO.get(key); }
 		if (prepared != null) return prepared;
 		final long t0 = System.nanoTime();
-		final long distanceBudget = optimalDistanceBudget();
-		// Over the distance cap the potential is never built, at any heap (the
-		// Nordschleife); short of heap the champion races demoted, which the fleet
-		// runner refuses -- so the log says which (review, 2026-09-27).
-		final boolean capped = distanceBudget <= 0 || OptimalPotential.boardBytes(this, totalLaps) > distanceBudget;
-		final long distanceBytes = capped ? 0 : OptimalPotential.distanceBytes(this, totalLaps);
-		final long totalBudget = optimalTotalBuildBudget(distanceBytes);
-		// build refuses a frontier under 1024 ints. Past that, a null is the
-		// frontier running out: of its own 64 MiB -- which more heap does not
-		// cure -- or of less, when the heap cut the total budget short of the
-		// distance map plus that frontier (review, 2026-09-29).
-		final boolean shortOfHeap = totalBudget < distanceBytes + 1024L * Integer.BYTES;
-		prepared = capped || shortOfHeap
-				? null : OptimalPotential.build(this, totalLaps, distanceBudget, totalBudget);
-		final boolean heapCutFrontier = totalBudget < distanceBytes + OPTIMAL_FRONTIER_BUDGET_BYTES;
+		final long heapRoom = exactMapRoom(Runtime.getRuntime().maxMemory(), OptimalPotential.tableBytes(reach.roadMoves()));
+		final long room = Math.min(heapRoom, Long.getLong("tr.optimalBuildBytes", Long.MAX_VALUE));
+		prepared = OptimalPotential.build(this, totalLaps, room);
 		cacheOptimal(key, prepared);
+		// Without its map the champion races demoted, which the fleet runner
+		// refuses: so the log always says (review, 2026-09-27).
 		if (autoMode)
-			System.out.printf("[optimal] potential %s in %.1fs (distance %.0f MiB, total %.0f MiB)%n",
-					prepared != null ? "built" : capped ? "SKIPPED (over the distance cap)"
-							: shortOfHeap || heapCutFrontier ? "SKIPPED (heap too small)" : "SKIPPED (frontier budget)",
-					(System.nanoTime() - t0) / 1e9, distanceBudget / (double) (1 << 20),
-					totalBudget / (double) (1 << 20));
+			System.out.printf("[optimal] potential %s in %.1fs (%.0f of %.0f MiB)%n",
+					prepared != null ? "built" : room < heapRoom ? "SKIPPED (switched off)" : "SKIPPED (heap too small)",
+					(System.nanoTime() - t0) / 1e9, prepared == null ? 0 : prepared.retainedBytes() / (double) (1 << 20),
+					room / (double) (1 << 20));
 		return prepared;
 	}
 
@@ -1711,7 +1684,7 @@ public final class RaceGame {
 	private String placementFailure;
 	private OptimalPotential startPotential;
 	private StartPlacement.Analysis startPlacementAnalysis;
-	/** Set by the preparation daemon when the exact full-race map is over budget:
+	/** Set by the preparation daemon when the heap has no room for the exact full-race map:
 	 *  computed starts then read the next best map, the exact distance to the
 	 *  first checkpoint (the owner, 2026-10-02), and the log header says so.
 	 *  Published through reachability readiness. */
@@ -1752,8 +1725,8 @@ public final class RaceGame {
 	}
 
 	/** Runs once in the existing preparation daemon, before ready is published.
-	 * A board too large for the exact full-race map scores its starts on the next
-	 * best map, the exact distance to the first checkpoint, and says so in the log. */
+	 * Where the heap has no room for the exact full-race map the starts are scored on the next
+	 * best map, the exact distance to the first checkpoint, and the log says so. */
 	void prepareOptimalStartMap() {
 		checkPreparation();
 		if (lapGates != null) {
@@ -1761,7 +1734,7 @@ public final class RaceGame {
 			if (startPotential == null) {
 				startPlacementFallback = true;
 				if (autoMode)
-					System.out.println("[start] exact full-race map over budget; starts by the first-checkpoint map");
+					System.out.println("[start] no room in the heap for the exact full-race map; starts by the first-checkpoint map");
 			}
 		}
 		if (startPlacementAnalysis == null) startPlacementAnalysis = StartPlacement.prepare(this);
@@ -1965,7 +1938,7 @@ public final class RaceGame {
 			gameLog.append("# start-placement scatter\n");
 		if (informedStartPlacement())
 			gameLog.append(startPlacementFallback
-					? "# start-placement informed (first-checkpoint map: the exact full-race map is over budget)\n"
+					? "# start-placement informed (first-checkpoint map: no room in the heap for the exact full-race map)\n"
 					: "# start-placement informed\n");
 		gameLog.append("# Grid ").append(gameCols).append("x").append(gameRows).append("\n");
 		// Lap count alone does not identify checkpoint-based one-lap races.

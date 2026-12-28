@@ -395,14 +395,16 @@ def check_words(browser, host, builds, errors, told):
     host.copies.clear()
     page.reload()
     page.wait_for_function('document.body.dataset.started')
-    # WebAssembly switched off, as Lockdown Mode does; and an engine that runs out of memory over the maps.
-    head, prepare = '<head>\n', "engine.call('prepare')"
+    # WebAssembly switched off, as Lockdown Mode does; an engine that runs out of memory over the maps; one that does so over the second lap.
+    head, prepare = '<head>\n', "this.call('prepare')"
     text = (builds[1] / 'index.html').read_text(encoding='utf-8')
     for place, fault, words in [(head, head + '<script>delete window.WebAssembly;</script>\n', 'switched off'),
-                                (prepare, "(() => { throw new WebAssembly.RuntimeError('unreachable'); })()", 'for want of memory')]:
+                                (prepare, "(() => { throw new WebAssembly.RuntimeError('unreachable'); })()", 'for want of memory'),
+                                (prepare, f"(() => {{ if (fitting) throw new WebAssembly.RuntimeError('unreachable'); return {prepare}; }})()", 'One lap still works.')]:
         assert text.count(place) == 1
         host.copies['index.html'] = text.replace(place, fault).encode()
         page.reload()
+        page.locator('#laps').fill('3')
         page.locator('#start').click()
         page.wait_for_function(NOTICE + f'.includes("{words}")')
         page.wait_for_timeout(500)

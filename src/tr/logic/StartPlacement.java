@@ -14,8 +14,8 @@ import java.util.Set;
  * turn the cells the earlier cars took are refused, and a free cell's value
  * ignores those cars: they move first. A free cell scores its exact single-player
  * value from rest -- the cheapest legal first move plus the exact solo
- * continuation -- with no preselected positions. Where the exact full-race map is
- * over budget, the continuation is the next best map, the exact distance to the
+ * continuation -- with no preselected positions. Where the heap has no room for the
+ * exact full-race map, the continuation is the next best map, the exact distance to the
  * first checkpoint, which the cars then race by.
  *
  * Round 339 (the owner, 2026-11-01: "Cars should also consider where other cars
@@ -172,7 +172,7 @@ final class StartPlacement {
                     final int nx = x + d.dx, ny = y + d.dy;
                     final RaceGame.MoveResult move = game.evaluateMove(0, 1, true, x, y, nx, ny, false);
                     if (!move.legal()) continue;
-                    // Over budget (potential null on a lap race), the turns to the
+                    // Without the exact map (potential null on a lap race), the turns to the
                     // first checkpoint: a first move that collects it has none left.
                     final int rest = move.finishes() ? 0 : game.lapGates == null
                             ? game.reach.turnsToFinish(nx, ny, d.dx, d.dy)

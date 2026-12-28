@@ -44,8 +44,19 @@ public final class PreparationSafetyTests {
             // the build stopped at its first check
         }
         try {
-            OptimalPotential.build(direct, 1, 16L << 20, 16L << 20);
+            OptimalPotential.build(direct, 1, 16L << 20);
             throw new AssertionError("a cancelled exact-potential build completed");
+        } catch (final java.util.concurrent.CancellationException expected) {
+            // likewise
+        }
+
+        // Its table of moves is there already: the map's own work has to stop too.
+        final RaceGame halfway = corridor();
+        halfway.reach.roadMoves();
+        set(halfway, "preparationCancelled", true);
+        try {
+            OptimalPotential.build(halfway, 1, 16L << 20);
+            throw new AssertionError("an exact-potential build went on after the cancel");
         } catch (final java.util.concurrent.CancellationException expected) {
             // likewise
         }
@@ -65,7 +76,7 @@ public final class PreparationSafetyTests {
         final RaceGame fresh = corridor();
         fresh.reach.computeDistMap();
         prepareReach(fresh);
-        check(fresh.reach.isAlive(1, 1, 1, 0) && OptimalPotential.build(fresh, 1, 16L << 20, 16L << 20) != null,
+        check(fresh.reach.isAlive(1, 1, 1, 0) && OptimalPotential.build(fresh, 1, 16L << 20) != null,
                 "a game after a cancelled one did not prepare");
         Reachability.clearReachMemoForTests();
         RaceGame.clearOptimalMemoForTests();
@@ -182,15 +193,16 @@ public final class PreparationSafetyTests {
         final RaceGame serial = corridor();
         serial.reach.computeDistMap();
         prepareReach(serial);
-        final OptimalPotential expected = OptimalPotential.build(serial, 1, 16L << 20, 16L << 20);
+        final OptimalPotential expected = OptimalPotential.build(serial, 1, 16L << 20);
         check(expected != null, "small exact map missing");
         for (int iteration = 0; iteration < 3; iteration++) {
             final RaceGame parallel = corridor();
             parallel.reach.computeDistMap();
             final AtomicReference<OptimalPotential> actual = new AtomicReference<>();
-            together(() -> prepareReach(parallel), () -> actual.set(OptimalPotential.build(parallel, 1, 16L << 20, 16L << 20)));
+            together(() -> prepareReach(parallel), () -> actual.set(OptimalPotential.build(parallel, 1, 16L << 20)));
             check(actual.get() != null, "parallel exact map missing");
-            check(Arrays.equals((short[]) get(expected, "dist"), (short[]) get(actual.get(), "dist")),
+            check(Arrays.deepEquals((short[][]) get(expected, "tables"), (short[][]) get(actual.get(), "tables"))
+                    && Arrays.equals((int[]) get(expected, "later"), (int[]) get(actual.get(), "later")),
                     "parallel exact distances changed");
             for (final Field f : Reachability.class.getDeclaredFields()) {
                 if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;

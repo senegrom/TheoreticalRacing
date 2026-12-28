@@ -14,8 +14,8 @@ They are the kinds found in the 400 shortest of 830 one-lap races of eight cars
 a doomed landing of the private lane, refused nothing in a real decision, and no
 lost pick yielded in the field acceleration or the private lane; the finish
 sprint's places changed one decision through a forecast (Cog s1, turn 172). The
-pace tie-break's survival check runs in real decisions on the Nordschleife only,
-which the scan left out.
+pace tie-break's survival check runs in real decisions only of a race without its
+exact map: then the Nordschleife, which the scan left out.
 
 Round 356 moved the race of the staged override's decision, and no other was
 found: the pin holds three decisions now and awaits a fourth (below).

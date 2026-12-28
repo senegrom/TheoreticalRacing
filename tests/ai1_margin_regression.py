@@ -22,9 +22,10 @@ the only race of the corpus that told round 350 from round 349.
 Round 351 (2026-12-15): round 314's re-roll left the code. A top-level decision
 with two live cars now orders its equal forecasts by the margin in the
 chooser's loop, as a nested call does, where the call ranks by projected place
-(every course but the Nordschleife). The removal moved no golden and no pin
-either (the corpus job of 2026-12-15): the specimen's race is the same race,
-and the margin was shown in its decision again on round 351's code.
+(then every course but the Nordschleife, since round 361 that one too). The
+removal moved no golden and no pin either (the corpus job of 2026-12-15): the
+specimen's race is the same race, and the margin was shown in its decision again
+on round 351's code.
 
 Round 352 (2026-12-21): the mirror of the duel tactic asks no margin, but it
 changes the two-car specimen's race after the specimen's decision: at turn 54

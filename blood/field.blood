@@ -1,6 +1,6 @@
 /// A finished course and all that is worked out of it before an AI car can drive (Reachability's daemon in Java). The work is
-/// cut into a few steps, so that a page can show how far it is; on the largest course the longest takes a few tenths of a
-/// second.
+/// cut into steps, one for each lap of the race map, so that a page can show how far it is, and how many laps fit. On the
+/// bundled courses the longest takes less than a second, on a drawn field of 500 by 500 cells more than a minute.
 namespace race.session
 
 pub struct Field {
@@ -18,11 +18,13 @@ pub struct Field {
     step: Step
 }
 
-enum Step { Maps, View, RaceMap, Gates, Starts, Done }
+enum Step { Maps, View, RaceMap, Starts, Done }
 
 /// How far the work is: what is being done, its place in the page's list (activity.js) and how long the list is. The engine
-/// itself and the geometry stand there first.
-pub struct Progress { pub phase: str, pub stage: u64, pub stages: u64 }
+/// itself and the geometry stand there first. Of the race map, which alone grows with the laps, also how many laps are in it,
+/// how many are to come, and the bytes that a race over just these laps takes besides: where the memory runs out, the page
+/// tells how many laps work (web/race.js).
+pub struct Progress { pub phase: str, pub stage: u64, pub stages: u64, pub laps: u64, pub to_come: u64, pub besides: u64 }
 
 pub fn Field.of(p: race.Plan, laps: u64, minds: bool, computed: bool) -> Field {
     let c = race.Course.of(p)
@@ -41,15 +43,12 @@ pub fn Field.work(mut f: Field) {
         },
         .View => {
             f.ground.push(race.ai.Ground.of(f.course, f.maps[0], f.laps))
-            f.step = if f.ground[0].exact { .RaceMap } else if f.ground[0].lapped { .Gates } else { .Starts }
+            if f.ground[0].lapped { f.race_map = race.RaceMap.begun(f.laps) }
+            f.step = if f.ground[0].lapped { .RaceMap } else { .Starts }
         },
         .RaceMap => {
-            f.race_map = race.RaceMap.of(f.maps[0], f.course, f.laps)
-            f.step = .Starts
-        },
-        .Gates => {
-            f.measure_gates()
-            f.step = .Starts
+            f.race_map.add_lap(f.maps[0], f.course)
+            if f.race_map.laps() == f.laps { f.step = .Starts }
         },
         .Starts => {
             if f.computed { f.cells = f.world(true).start_cells() }
@@ -59,7 +58,7 @@ pub fn Field.work(mut f: Field) {
     }
 }
 
-/// The ways from gate to gate: where no race map says the way home, and to place the cars of a race that took too long.
+/// The ways from gate to gate, to place the cars of a race that took too long.
 fn Field.measure_gates(mut f: Field) { f.maps[0].measure_gates(f.course) }
 
 pub fn Field.progress(f: Field) -> Progress {
@@ -69,11 +68,11 @@ pub fn Field.progress(f: Field) -> Progress {
         .Maps => ("Finding every way round the track", 2),
         .View => ("Mapping the road for the AI cars", 3),
         .RaceMap => ("Working out the whole race", 4),
-        .Gates => ("Working out the ways to the checkpoints", 4),
         .Starts => ("Valuing the starting cells", 4 + laps),
         .Done => ("The track is ready", stages),
     }
-    Progress { phase: phase.clone(), stage: stage, stages: stages }
+    let done = f.race_map.laps()
+    Progress { phase: phase.clone(), stage: stage, stages: stages, laps: done, to_come: f.race_map.stages / 3 - done, besides: if done == 0 { 0 } else { f.race_map.besides(f.maps[0]) } }
 }
 
 /// The course as an AI car sees it: with the starting grid as legal ground, or without.

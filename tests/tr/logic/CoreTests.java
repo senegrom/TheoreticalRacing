@@ -366,6 +366,9 @@ public final class CoreTests {
             RaceGame.clearOptimalMemoForTests();
             final OptimalPotential one = ctor.newInstance(RoadMoves.blank(1, 1), 1);
             final OptimalPotential two = ctor.newInstance(RoadMoves.blank(1, 1), 1);
+            final java.lang.reflect.Field tables = OptimalPotential.class.getDeclaredField("distinct"); tables.setAccessible(true);
+            tables.setInt(one, 1);
+            tables.setInt(two, 1);
             final long optimalCap = one.retainedBytes() * 3 / 2;
             System.setProperty("tr.optimalMemoBytes", String.valueOf(optimalCap));
             cache.invoke(null, "one", one); cache.invoke(null, "two", two);

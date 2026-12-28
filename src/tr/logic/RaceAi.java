@@ -759,7 +759,7 @@ final class RaceAi {
 		// them is priced, as in a race's last moves when the rival's finish is certain, the first pick stands.
 		// Ahead of the rule, as before: the car's own wins (its tactic, the finish, the seal and the endgame solver
 		// above) and the solo descent with no rival within AI1_CHOOSER_MAXDIST cells (the owner's single-player rule);
-		// a lap course with no exact potential (the Nordschleife) has none, and there tactic and mirror are asked at
+		// a lap race with no exact potential (its heap has no room for it) has none, and there tactic and mirror are asked at
 		// any distance. A forecast's cars never ask the mirror, as they never run the longer proofs, and the move memos
 		// hold nested decisions only. The record: racing-memory.md, rounds 352 and 353.
 		// Round 352 asked all nine moves at every such decision, ahead of the pricing: 11 to 12 percent more CPU in duels
@@ -1515,7 +1515,7 @@ final class RaceAi {
 			lapAware = !game.onFinalLap(playerNum) || lapGate != 0;
 			exactPot = PERF_CHECK && simDepth != 0 ? checkedPotential(playerNum) : game.optimalPotential();
 			// Round 291 (round 287): the events owed need no potential; finishingMove
-			// reads them on the Nordschleife too.
+			// reads them without one too.
 			int lapsDone = 0;
 			for (final Player q : game.players)
 				if (q.getNumber() == playerNum)
@@ -1544,8 +1544,8 @@ final class RaceAi {
 	 *  continuation. Race-distance pricing itself stays opponent-independent. */
 	private boolean robustMode;
 	/** Round 216: the exact distance-to-finish map, and the gate events this
-	 *  mover still owes. Null on a board too large for the potential's budget
-	 *  and on a course without lap gates; the gate maps then serve as before.
+	 *  mover still owes. Null on a course without lap gates and where the heap
+	 *  has no room for it; the gate maps then serve as before.
 	 *  Round 222: like lapGate/lapAware/robustMode the events owed are the
 	 *  MOVER's: a nested rival compute reassigns them and scorerMoveOverState
 	 *  restores all four. The map is the race's: a nested compute keeps it
@@ -3878,6 +3878,9 @@ final class RaceAi {
 	 *  projected total turns as time -- its finishing round rather than 0 -- for
 	 *  the rollout started at simDepth == placeKeyDepth. */
 	private static final long PLACE_KEY_STRIDE = VERDICT_PLACE_STRIDE;
+	/** Round 361: the most a place key counts for the way home, so that it stays below the next place;
+	 *  the bound (bnbPot) counts no more, or it would pass a cutoff that the key does not reach. */
+	private static final long PLACE_KEY_TIME = PLACE_KEY_STRIDE / 2;
 	/** Round 285: the forecast depth whose mover and relevant rival make their
 	 *  first move with the full policy (rounds 305 and 328: the mover's first
 	 *  AI1_AWARE_SELF_MOVES, the rival's first AI1_AWARE_RIVAL_MOVES; round 329: a second
@@ -4179,13 +4182,14 @@ final class RaceAi {
 					arrival[i] = i > game.subgamestate ? t - 1 : t;
 			}
 		// perf_bnb: the base at the landing, in the frame after the candidate's move: no move
-		// made, P0 to go. A landing the potential cannot price gets no bound.
+		// made, P0 to go, or PLACE_KEY_TIME if that is less. A landing the potential cannot price
+		// gets no bound.
 		if (boundPot != null) {
 			final int startP = boundPot.movesToFinish(frameRemaining[myIdx], myX, myY, myVx, myVy);
 			if (startP == Integer.MAX_VALUE)
 				boundPot = null;
 			else
-				workspace.bnbBound = boundBase = startP;
+				workspace.bnbBound = boundBase = Math.min(startP, PLACE_KEY_TIME);
 		}
 		// Round 59: slow-class fires roll the nearest rivals with their REAL
 		// scorer (recursion-guarded); the rest keep the smom proxy.
@@ -4514,13 +4518,13 @@ final class RaceAi {
 				py[i] = move[1];
 				vx[i] = move[2];
 				vy[i] = move[3];
-				// perf_bnb: after the mover's move in this round, rf * S + round + P; where P has
-				// no value the base keeps its last value (the mover can then never finish).
+				// perf_bnb: after the mover's move in this round, rf * S + round + min(P, PLACE_KEY_TIME);
+				// where P has no value the base keeps its last value (the mover can then never finish).
 				if (boundPot != null && i == myIdx) {
 					boundMoves++;
 					final int boundP = boundPot.movesToFinish(frameRemaining[i], px[i], py[i], vx[i], vy[i]);
 					if (boundP != Integer.MAX_VALUE)
-						boundBase = (long) round + boundP;
+						boundBase = round + Math.min(boundP, PLACE_KEY_TIME);
 					if (bnbStop(workspace, rivalsFinished, boundBase, boundCut, boundMoves, awareSelfLeft))
 						return -1;
 				}
@@ -4574,7 +4578,7 @@ final class RaceAi {
 			if (myFinished && !pp && t != Integer.MAX_VALUE)
 				t = 1; // the distance to a gate, not home
 			final long lastRound = myFinished && pp ? lastMoveRound : rounds - 1L;
-			final long time = lastRound + Math.min(t, PLACE_KEY_STRIDE / 2);
+			final long time = lastRound + Math.min(t, PLACE_KEY_TIME);
 			placeKey = t == Integer.MAX_VALUE ? PP_DOOMED // Round 337 (round 293): below every live key
 					: rivalsFinished * PLACE_KEY_STRIDE + time;
 			if (pp) { // round 316: projected place; the key above is kept for PP_DEBUG
@@ -4778,7 +4782,7 @@ final class RaceAi {
 
 	/** Round 214: the exact optimal move for a car with the track to itself (round
 	 *  279: the reach-map descent on point-to-point courses), or null when a lap
-	 *  race's potential was not built (over budget) or no finite continuation. */
+	 *  race's potential was not built (no room for it) or no finite continuation. */
 	private Direction optimalAloneMove(final int[] pos, final int[] vel, final int playerNum) {
 		// perf_swap (exact): the map prepareDecisionFrame just took for this decision.
 		final OptimalPotential potential = PERF_CHECK ? checkedPotential(playerNum) : exactPot;
@@ -4999,8 +5003,9 @@ final class RaceAi {
 		// ahead first, then rivals projected to finish ahead, then the mover's time -- decided once, so
 		// every landing is on one scale. Nested choosers (aware upgraded moves, true confirms: the
 		// mover's own continuation and every model of a car) kept the round-270/274 key until round 326
-		// (below); a lap race over the exact potential's budget (the Nordschleife) keeps it (round 354: its
-		// live classified forecasts of a place tie). Against
+		// (below); a lap race without the exact potential keeps it (round 354: its live classified forecasts of a
+		// place tie). Until round 361 that was the Nordschleife's and most long ones, since then only one on a
+		// heap without room for the map. Against
 		// the round-314 champion: duels -0.079 +- 0.007 places on random starts, -0.079 +- 0.007
 		// held-out, -0.068 +- 0.006 computed (the two-car variant, which races as this in duels);
 		// eight-car fields -0.010 +- 0.021 held-out, -0.070 +- 0.020 computed, -0.014 +- 0.003
@@ -5065,7 +5070,7 @@ final class RaceAi {
 		// own move by the full policy where the loop's forecasts play eight (five until rounds 332-333), and took the
 		// best of those verdicts (since round 350 the larger loop margin among them). Now such a decision takes the
 		// loop's pick, as a nested call and a decision in a small group do: equal verdicts to the larger margin, equal
-		// margins to the score's order. A call that does not rank by projected place (the Nordschleife) asks no margin
+		// margins to the score's order. A call that does not rank by projected place (no exact potential) asks no margin
 		// and keeps the score's order, as before round 314. The record is racing-memory.md, round 351.
 		// Arm 384 (candidate cars without the re-roll against round 350), mirrored duels, 83 courses, in places,
 		// negative where the cars without it are ahead. Three laps: -0.0042 +- 0.0036 on random starts, -0.0114 +-
@@ -5101,7 +5106,7 @@ final class RaceAi {
 				return best;
 			// perf_bnb: the cutoff is the live incumbent's verdict (the pruned loop's: outside
 			// check mode the real one); P0, the landing's exact distance in the frame after its
-			// move, bounds its verdict from below before any rollout.
+			// move, counted up to PLACE_KEY_TIME, bounds its verdict from below before any rollout.
 			long boundCut = Long.MAX_VALUE;
 			int boundP0 = Integer.MAX_VALUE;
 			boolean boundSkip = false;
@@ -5113,7 +5118,7 @@ final class RaceAi {
 				if (boundCut != Long.MAX_VALUE || PERF_CHECK) {
 					boundP0 = boundPot.movesToFinish(exactRemaining
 							- game.gateEventsOnMove(lapGate, pos[0], pos[1], nx, ny), nx, ny, nvx, nvy);
-					boundSkip = boundP0 != Integer.MAX_VALUE && boundP0 > boundCut;
+					boundSkip = boundP0 != Integer.MAX_VALUE && Math.min(boundP0, PLACE_KEY_TIME) > boundCut;
 				}
 				if (PERF_BNB_STATS)
 					bnbLandingStats(boundTop, boundCut != Long.MAX_VALUE, boundSkip);
@@ -5227,7 +5232,8 @@ final class RaceAi {
 	 *  rivals finished, which only grows): the mover's finishing round; where a rival's finish left
 	 *  it alone, with that rival in rf, the round of its last move plus its exact distance (round
 	 *  354; that rival's finishing round before); or rounds - 1 plus its exact distance at
-	 *  the horizon (crashes never end this rollout). The exact potential obeys the rollout's
+	 *  the horizon (crashes never end this rollout). Of an exact distance the verdict counts no
+	 *  more than C = PLACE_KEY_TIME moves (round 361). The exact potential obeys the rollout's
 	 *  referee for the mover: every legal mover move is an edge or a seed of its backward
 	 *  search -- the same edge legality and gate events in the frame's remaining events, every
 	 *  velocity within AI_MAX_SPEED (each decision returns a direction in range, so the
@@ -5238,7 +5244,7 @@ final class RaceAi {
 	 *  without a pocket has none to touch. So the distance P falls by at most one per move,
 	 *  never returns from no value to a value, and a finish needs P = 1 first: after the
 	 *  mover's move in round r (before its first, r = 0 and P0 at the landing), every
-	 *  continuation is dead or at least rf * S + r + P, and a later rival finish adds a
+	 *  continuation is dead or at least rf * S + r + min(P, C), and a later rival finish adds a
 	 *  stride, more than any time part. A landing whose bound is STRICTLY greater than the
 	 *  live incumbent's verdict can neither take the pick nor tie it (the incumbent's verdict
 	 *  only falls), and its pace verdict differs from the final pick's either way; so it is
@@ -5384,7 +5390,7 @@ final class RaceAi {
 		}
 		if (!PERF_CHECK)
 			return verdict;
-		final long bound = Math.max(p0 == Integer.MAX_VALUE ? -1L : p0, w.bnbBound);
+		final long bound = Math.max(p0 == Integer.MAX_VALUE ? -1L : Math.min(p0, PLACE_KEY_TIME), w.bnbBound);
 		if (verdict >= 0 && verdict < bound)
 			System.err.println("PERF-AWARE BNB MISMATCH bound p=" + playerNum + " depth=" + simDepth
 					+ " d=" + d + " verdict=" + verdict + " bound=" + bound + " cutoff="
@@ -5945,8 +5951,8 @@ final class RaceAi {
 	private static final boolean PERF_NO_COUNT_ROW = Boolean.getBoolean("ai.perf.noCountRow");
 	/** perf_countrow: log2 of the table's slots. */
 	private static final int COUNT_ROW_BITS = 17;
-	/** perf_countrow: a row. tmin, the fewest turns among the legal landings with a value, in
-	 *  bits 36-51 (a distance is at most 65534 moves); below it, nine bits at 9 * k for k = 0..3:
+	/** perf_countrow: a row. tmin, the fewest turns among the legal landings with a value, from
+	 *  bit 36 up; below it, nine bits at 9 * k for k = 0..3:
 	 *  the directions whose landing has tmin + k turns. A landing at tmin + 4 or more is left
 	 *  out, as it can neither win nor tie: a landing at tmin prices at most tmin + 4, this one at
 	 *  least tmin + 5. This value marks a state with a finish, where the walk returns (1, 9)
@@ -6919,7 +6925,7 @@ final class RaceAi {
 					turns = 0;
 				else if (exactPot != null)
 					turns = exactPot.movesToFinish(owed, nx, ny, nvx, nvy);
-				else { // over its budget: the events owed, then the next gate's map (RaceAiPrivateLane.gateProgress)
+				else { // without the map: the events owed, then the next gate's map (RaceAiPrivateLane.gateProgress)
 					turns = owed == 1 ? reach.turnsToFinish(nx, ny, nvx, nvy)
 							: reach.turnsToGate(gateAfter(state[4], events), nx, ny, nvx, nvy);
 					if (turns < 1 << 16)

@@ -478,10 +478,7 @@ fn Session.take_back_move(mut s: Session) {
 fn Session.begin_log(mut s: Session) {
     let f = s.field[0]
     s.log.push_str("# Theoretical Racing 0.3.0 — game log\n")
-    if s.computed {
-        let by_checkpoint = f.minds && f.ground[0].lapped && !f.ground[0].exact
-        s.log.push_str(if by_checkpoint { "# start-placement informed (first-checkpoint map: the exact full-race map is over budget)\n" } else { "# start-placement informed\n" })
-    }
+    if s.computed { s.log.push_str("# start-placement informed\n") }
     s.log.push_str("# Grid ${s.plan.cols}x${s.plan.rows}\n# checkpoints ${if f.course.gates.is_empty() { "disabled" } else { "enabled" }}\n")
     if s.laps > 1 { s.log.push_str("# laps ${s.laps}\n") }
     s.log.push_str("trackLeft=${points(s.plan.left)}\ntrackRight=${points(s.plan.right)}\n")

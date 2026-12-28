@@ -1,7 +1,7 @@
 /// What a car finds from its state when it looks at nobody else: its moves, what the referee says to them, how far home it
 /// is after each, and what lies beyond each landing. The cars of a forecast come back to the same states again and again,
 /// so it is kept in a table. A slot holds its whole key and a newer entry takes an older one's place, so nothing here can
-/// change an answer. Only for states on the maps, in races whose way home is known.
+/// change an answer. Only for states on the maps.
 namespace race.ai
 
 pub struct Outlook {
@@ -36,8 +36,8 @@ fn Outlook.none() -> Outlook { Outlook { key: 0, open: 0, passes: 0, ends: 0, ev
 
 pub fn Outlook.table() -> Vec<Outlook> { Vec.filled(1u64 << OUTLOOKS, Outlook.none()) }
 
-/// Has this car's state an outlook: does it stand on the maps, no faster than the cap, and is its way home known?
-fn World.charted(w: World, b: Board, i: u64) -> bool { w.projected() && w.word(b, i) != 0 }
+/// Has this car's state an outlook: does it stand on the maps, no faster than the cap?
+fn World.charted(w: World, b: Board, i: u64) -> bool { w.word(b, i) != 0 }
 
 /// The slot of a charted car's outlook.
 fn Ai.outlook(mut a: Ai, w: World, b: Board, i: u64) -> u64 { a.outlook_by(w, b, i, w.word(b, i).to_u64()) }
@@ -75,8 +75,8 @@ fn World.look_out(w: World, b: Board, i: u64, key: u64) -> Outlook {
         let events = w.events(b.gate[i], x, y, x + vx, y + vy)
         o.events |= events.to_u32() << 2 * d.to_u32()
         if o.open & bit == 0 { continue }
-        let left = if w.g.exact { owed - events } else { 1 }
-        o.turns[d] = if w.g.exact { w.home(left, x + vx, y + vy, vx, vy) } else { w.turns_to_finish(x + vx, y + vy, vx, vy) }
+        let left = if w.g.lapped { owed - events } else { 1 }
+        o.turns[d] = if w.g.lapped { w.home(left, x + vx, y + vy, vx, vy) } else { w.turns_to_finish(x + vx, y + vy, vx, vy) }
         // A move that collects all the car owes without a legal way up to the line is no move of a car alone.
         if left != 0 && o.turns[d] < least {
             least = o.turns[d]
@@ -133,7 +133,7 @@ fn World.beyond(w: World, gate: i32, owed: i32, x: i32, y: i32, vx: i32, vy: i32
     while over != 0 {
         let d = over.trailing_zeros().to_u64()
         over &= over - 1
-        if !w.g.exact || w.events(gate, x, y, x + vx + DX[d], y + vy + DY[d]) >= owed { return FLAG }
+        if !w.g.lapped || w.events(gate, x, y, x + vx + DX[d], y + vy + DY[d]) >= owed { return FLAG }
     }
     let turns: [i32; 9] = [NEVER; 9]
     let least = NEVER
@@ -143,7 +143,7 @@ fn World.beyond(w: World, gate: i32, owed: i32, x: i32, y: i32, vx: i32, vy: i32
         left &= left - 1
         let nvx = vx + DX[d]
         let nvy = vy + DY[d]
-        turns[d] = if w.g.exact { w.home(owed - w.events(gate, x, y, x + nvx, y + nvy), x + nvx, y + nvy, nvx, nvy) } else { w.turns_to_finish(x + nvx, y + nvy, nvx, nvy) }
+        turns[d] = if w.g.lapped { w.home(owed - w.events(gate, x, y, x + nvx, y + nvy), x + nvx, y + nvy, nvx, nvy) } else { w.turns_to_finish(x + nvx, y + nvy, nvx, nvy) }
         least = std.num.min(least, turns[d])
     }
     if least == NEVER { return 0 }

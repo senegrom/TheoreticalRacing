@@ -48,7 +48,8 @@ pub struct Maps {
     /// On lap courses the states that can go round for ever, which reach every gate, and the passages that lead them on.
     pub lasting: Vec<u32>
     passages: Vec<Vec<Passage>>
-    /// The moves to each gate, and the states that reach it even if one move is denied each time: Maps.measure_gates.
+    /// The moves to each gate, and the states that reach it even if one move is denied each time: Maps.measure_gates and
+    /// Maps.measure_robust.
     pub gates: Vec<Vec<u16>>
     pub robust: Vec<Vec<u32>>
 }
@@ -527,10 +528,15 @@ fn Flood.has_makers(f: Flood, move_at: u32) -> bool {
     (row % 25 == 0 || f.left[row - 1] & mask == 0) && f.left[row] & mask == 0 && (row % 25 == 24 || f.left[row + 1] & mask == 0)
 }
 
-/// Reachability's gate maps and robust sets, for races without an exact race map and for scattered starts.
+/// Reachability's gate maps, for scattered starts and to place the cars of a race that took too long.
 pub fn Maps.measure_gates(mut m: Maps, c: Course) {
     if c.gates.is_empty() || !m.gates.is_empty() { return }
     m.gates = [count_back(m, m.into, [Seed { number: 1, from: p.from } for p in used]) for used in m.passages]
+}
+
+/// Its robust sets, for scattered starts.
+pub fn Maps.measure_robust(mut m: Maps, c: Course) {
+    if c.gates.is_empty() || !m.robust.is_empty() { return }
     let all = [passages(m, c, 0), passages(m, c, 1), passages(m, c, 2)]
     let robust: Vec<Vec<u32>> = [[], [], []]
     let used: Vec<Vec<Passage>> = [[], [], []]

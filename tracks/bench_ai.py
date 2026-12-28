@@ -93,7 +93,7 @@ def parse_race_log(path, expected_players=None):
 
 def champion_raced(track, result):
     """False, with the reason on stderr, when this JVM skipped the exact
-    potential for want of heap or frontier: its champion raced demoted, so
+    potential for want of heap: its champion raced demoted, so
     its race says nothing about the champion (review, 2026-09-28)."""
     try:
         potential_status(track, result.stdout)

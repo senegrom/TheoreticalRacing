@@ -150,6 +150,9 @@ fn Bridge.readiness(b: Bridge, mut w: std.json.Writer) {
         w.field_str("phase", p.phase)
         w.field_u64("stage", p.stage)
         w.field_u64("stages", p.stages)
+        w.field_u64("laps", p.laps)
+        w.field_u64("toCome", p.to_come)
+        w.field_u64("besides", p.besides)
         w.field_bool("complete", s.ready())
         w.end_object()
     }

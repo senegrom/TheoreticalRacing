@@ -68,7 +68,8 @@ When a course is given or drawn, the worker works out its maps step by step and 
 about a tenth of a second, for the slowest a whole one, and an AI move a few milliseconds. The page therefore shows work only when it lasts: the
 finished grid appears in one go if it is there within 0.3 s, words about a call come after 0.15 s, and the list of stages after
 0.4 s. The list has three stages for people alone, five with AI cars, six on a course with laps. It says how much is done, never
-how long it will take.
+how long it will take. If the maps of a very large drawn course do not fit into the memory, the page says how many laps still
+work.
 
 The activity slot, the acceleration pad and the confirm button stay mounted during the whole race, with fixed sizes, so nothing
 jumps between turns. Watchdogs measure silence, not elapsed time: three minutes while loading, five during a call. They warn and
@@ -166,11 +167,12 @@ for browser in chromium webkit; do for suite in worker ui browser offline; do py
 python3 web/tests/browser_e2e.py --browser chromium --url https://senegrom.github.io/TheoreticalRacing/ --expected-sha "$(git rev-parse HEAD)"
 ```
 
-* `parity.py`: 18 whole races (the twelve golden ones with their hashes, AI1, a negative seed, several laps, computed starts) on
+* `parity.py`: 19 whole races (the twelve golden ones with their hashes, AI1, a negative seed, several laps, computed starts) on
   the desktop, in the program built from `blood/` and on the page's module, byte for byte; the races of `blood/races.txt` in that
   program, whose logs have the checksums that Java's had; the recorded sessions, played again by Java and by that program; the
   catalogue. It fails first of all when the code of one engine was changed without the other's (`blood/engines.py`).
 * `sessions.test.mjs`: the module plays the 45 recorded sessions of `blood/sessions` and gives Java's answers.
+* `memory.test.mjs`: with little memory left the page names a number of laps, and a race over so many has all the memory it needs.
 * `test_engine_module.py`: the module belongs to its sources. The workflow also builds it again and compares it byte for byte.
 * `test_engines.py`: both engines are the ones that raced the same; and what `blood/engines.py` refuses.
 * `browser_e2e.py`: golden races, placement, previews, undo, drawing and the largest courses in Chromium and in phone-sized touch

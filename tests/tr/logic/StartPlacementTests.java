@@ -30,10 +30,10 @@ final class StartPlacementTests {
         for (final boolean gated : new boolean[]{false, true}) testEarlierLaunches(gated);
         testFinishingLaunch();
         testTerminalOccupancy();
-        testOverBudget();
+        testWithoutTheExactMap();
         testDraw();
         System.out.println("StartPlacementTests: the computed-start rule (exact solo value from rest, taken cells"
-                + " refused, x-then-y and seeded ties, the first-checkpoint map over budget), shared"
+                + " refused, x-then-y and seeded ties, the first-checkpoint map without room for the exact one), shared"
                 + " analysis, live occupancy and barriers, and the least exposed launch with the earlier cars'"
                 + " launches held OK");
     }
@@ -538,17 +538,17 @@ final class StartPlacementTests {
         ai.setVelocity(new int[]{0,0});
     }
 
-    /** Over budget the start is still computed (the owner, 2026-10-02): by the
+    /** Without room for the exact map the start is still computed (the owner, 2026-10-02): by the
      *  next best map, the exact distance to the first checkpoint, which the
      *  cars then race by -- on the two-lap Circle with the exact map capped. */
-    private static void testOverBudget() {
+    private static void testWithoutTheExactMap() {
         final String cap = System.getProperty("tr.optimalBuildBytes");
         RaceGame.clearOptimalMemoForTests();
         System.setProperty("tr.optimalBuildBytes", "0");
         try {
             final RaceGame g = circle();
             check(g.preparedStartPotential() == null, "The capped fixture built the exact map");
-            check(g.preparedStartAnalysis() != null, "Over budget no start was computed");
+            check(g.preparedStartAnalysis() != null, "Without the exact map no start was computed");
             final Player ai = g.players[0];
             final Rectangle2D bounds = g.startZoneA.getBounds2D();
             int best = Integer.MAX_VALUE, cells = 0;
@@ -559,7 +559,7 @@ final class StartPlacementTests {
                     cells++;
                     final int value = g.reach.turnsToGate(1, x, y, 0, 0);
                     check(StartPlacement.score(g, ai, x, y) == value,
-                            "Over budget a cell's score is not its distance to the first checkpoint from rest");
+                            "Without the exact map a cell's score is not its distance to the first checkpoint from rest");
                     if (value < best) { best = value; first = new int[]{x, y}; }
                 }
             check(cells > 1 && best != Integer.MAX_VALUE && first != null, "The Circle's grid does not reach its first checkpoint");
@@ -584,7 +584,7 @@ final class StartPlacementTests {
                     }
                     final int expected = exposed == 0 ? 0 : exposed < moves ? 1 : 2;
                     check(StartPlacement.exposure(g, ai, x, y) == expected,
-                            "Over budget a launch's exposure is not the first-checkpoint map's");
+                            "Without the exact map a launch's exposure is not the first-checkpoint map's");
                     if (expected > 0) exposedCells++;
                     if (value == best && expected < leastExposure) { leastExposure = expected; firstLeast = new int[]{x, y}; }
                 }
@@ -593,7 +593,7 @@ final class StartPlacementTests {
             // not the first best cell, the rule's pick before round 339.
             check(!Arrays.equals(firstLeast, first), "The Circle's first best cell is already its least exposed");
             check(Arrays.equals(StartPlacement.choose(g, ai, null), firstLeast),
-                    "Over budget the AI did not take its first least exposed best cell");
+                    "Without the exact map the AI did not take its first least exposed best cell");
             final Method log = RaceGame.class.getDeclaredMethod("initGameLog");
             log.setAccessible(true); log.invoke(g);
             check(get(g, "gameLog").toString().contains("# start-placement informed (first-checkpoint map"),

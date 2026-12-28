@@ -80,8 +80,8 @@ the order they then race in. Each car takes a best cell among those the cars
 before it have left free; a cell's value ignores those cars, since they move
 first. Best is the single-player optimum, the fewest moves to finish from rest
 on that cell: the exact full-race potential on lap races, the reachability
-map on point-to-point courses, and where the exact map is over budget (the
-Nordschleife) the next best map, the exact distance to the first checkpoint,
+map on point-to-point courses, and where the heap has no room for the exact
+map the next best map, the exact distance to the first checkpoint,
 which the cars then race by (`StartPlacement`). The first car's advantage is
 accepted.
 

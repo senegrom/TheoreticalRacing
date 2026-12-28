@@ -77,7 +77,7 @@ Use a separate output directory for each experiment, for example `sh tracks/flee
 
 `RACING_JAR`, `RACING_JAVA`, `RACING_PROPS` and `RACING_HEAP` select the build, JVM, race shape and heap. `RACING_TRACKS` selects a comma/space-separated subset from the tracks beside the selected JAR. `RACING_TIMEOUT` bounds each track batch in seconds (default 3600). Choose concurrency to fit available memory: the default heap is 8 GB **per JVM**, not for the entire work queue.
 
-The maps of a course (its cells' legal moves, the turns to the finish and to each checkpoint, the exact race map) are computed at the start of every run, in 0.2 to 0.6 seconds on most courses and 3 to 4 on the two double spirals. Nothing is kept on disk since round 359; the folder of earlier versions, `%LOCALAPPDATA%/theoreticRacing/reach_cache` or `~/.theoreticRacing/reach_cache`, can be deleted.
+The maps of a course (its cells' legal moves, the turns to the finish and to each checkpoint, the exact race map) are computed at the start of every run, in 0.2 to 0.6 seconds on most courses and 2 to 3 on the two double spirals. Nothing is kept on disk since round 359; the folder of earlier versions, `%LOCALAPPDATA%/theoreticRacing/reach_cache` or `~/.theoreticRacing/reach_cache`, can be deleted.
 
 An experiment runs behind `candidateSlots`: the named slots race the candidate
 branch, every other car the champion (the AI1/AI2 labels alone select nothing --
@@ -149,8 +149,8 @@ varied starts and the pinned corpus is frozen on them. A properties file
 selects the other two modes:
 
 * `aiStartPlacement=informed` benchmarks computed starts (a seed breaks ties
-  among equally good cells only). Where the exact full-race map is over its
-  budget (the Nordschleife) the start is scored on the next best map, the
+  among equally good cells only). On a heap without room for the exact
+  full-race map the start is scored on the next best map, the
   distance to the first checkpoint, and the log header says
   `start-placement informed (first-checkpoint map: ...)`.
 * `aiStartPlacement=scatter` is a racecraft instrument: every AI starts at a

@@ -67,7 +67,7 @@ public final class RoadTests {
             "58924a3640a541dc", "aafde53e7e44f66", "853f30f247b536fa",
             "df057f5fda0170cb");
         testGateWithOneWayOn();
-        testRaceMapBudget();
+        testRaceMaps();
         System.out.println("RoadTests: the arithmetic road, every move of an AI car on " + drawn + " made-up courses (" + laps
                 + " with laps, " + moves + " legal moves) and the maps of five courses are those of the referee's shapes OK");
     }
@@ -224,22 +224,94 @@ public final class RoadTests {
         }
     }
 
-    /** The exact race map is still granted as if it held the whole board: the Nordschleife has none at three laps. Its
-     *  cars would drive differently with one. */
-    private static void testRaceMapBudget() throws Exception {
-        final RaceGame large = new RaceGame(new Properties());
-        large.gameCols = 500;
-        large.gameRows = 402;
-        large.lapGates = new java.awt.geom.Line2D[3];
-        final Method budget = RaceGame.class.getDeclaredMethod("optimalDistanceBudget");
-        budget.setAccessible(true);
-        check(OptimalPotential.boardBytes(large, 3) == 501L * 403 * 625 * 9 * Short.BYTES
-                && OptimalPotential.boardBytes(large, 3) > (long) budget.invoke(null)
-                && OptimalPotential.boardBytes(large, 1) < (long) budget.invoke(null), "the Nordschleife's exact race map is no longer over the budget");
-        final RaceGame g = course("gear");
-        final long board = OptimalPotential.boardBytes(g, 1), places = OptimalPotential.distanceBytes(g, 1), room = 64L << 20;
-        check(places < board && OptimalPotential.build(g, 1, board - 1, board + room) == null
-                && OptimalPotential.build(g, 1, board, places + room) != null, "the budget is not measured on the board");
+    /** Round 361: every lap race has its exact race map, and a long race takes hardly more room for it than a short one. */
+    private static void testRaceMaps() throws Exception {
+        final RaceGame large = course("nordschleife");
+        check(tables(large, 99) <= tables(large, 3), "99 laps of the Nordschleife take more tables than three");
+        // Where the best average lap is no whole number of moves the laps repeat every few laps only.
+        for (final int seed : new int[]{14, 880, 924})
+            check(tables(madeUp(seed), 99) <= 24, "99 laps on made-up course " + seed + " take " + tables(madeUp(seed), 99) + " tables");
+        final Method shift = OptimalPotential.class.getDeclaredMethod("shift", long[].class, long[].class);
+        shift.setAccessible(true);
+        final long one = 1L << 32;
+        final long[] moves = {3 * one | 7, 5 * one | 9, 4 * one | 12 };
+        check((int) shift.invoke(null, moves, new long[]{20 * one | 7, 22 * one | 9, 21 * one | 12 }) == 17, "a lap 17 moves longer is not seen");
+        for (final long[] other : new long[][]{{20 * one | 7, 22 * one | 9, 22 * one | 12 }, {20 * one | 7, 22 * one | 9, 21 * one | 13 }, {20 * one | 7, 22 * one | 9 },
+                {20 * one | 7, 22 * one | 9, 21 * one | 12, 23 * one | 14 }})
+            check((int) shift.invoke(null, moves, other) < 0, "other moves pass for the same");
+        check((int) shift.invoke(null, new long[0], new long[0]) == 0, "two stages that nothing can reach are not the same");
+        // What the heap leaves: a fixed share, and room for the other maps of a very large course.
+        check(RaceGame.exactMapRoom(1L << 30, 10L << 20) == 512L << 20 && RaceGame.exactMapRoom(8L << 30, 10L << 20) == 6L << 30
+                && RaceGame.exactMapRoom(1L << 30, 100L << 20) == 224L << 20 && RaceGame.exactMapRoom(512L << 20, 1L << 20) == 0, "the heap's share has changed");
+        final RaceGame six = course("gear");
+        six.totalLaps = 6;
+        check(course("gear").optimalPotential() != six.optimalPotential(), "a race of six laps has the map of one lap");
+        testDistances(six, "gear", 3, 11);
+        for (final String name : new String[]{"hybrid12", "hybrid6" }) { // a pocket under legal moves, and one that finishes cross
+            final RaceGame g = course(name);
+            g.totalLaps = 3;
+            testDistances(g, name, 3, 11);
+        }
+        // Here only finishes that land beside the road cross the pocket, so no legal move tells of it.
+        final RaceGame ring = drawn(27, 27, "18,17;18,13;18,9;14,9;9,9;9,13;9,18;14,17;18,18", "25,22;25,12;24,3;14,3;3,3;3,13;3,24;14,24;22,25");
+        ring.totalLaps = 2;
+        testDistances(ring, "the ring", 1, 3);
+        // Its laps repeat, however many there are.
+        final int[] races = new int[3];
+        for (int k = 0; k < 3; k++)
+            races[k] = fromTheGrid(ring, new int[]{40, 52, 6040 }[k]);
+        check(races[2] > 0xffff && races[2] == races[0] + 500 * (races[1] - races[0]), "6,040 laps of the ring take " + races[2] + " moves, 40 "
+                + races[0] + " and 52 " + races[1]);
+        // A table begun more moves from the finish than a short can count: its numbers start at the nearest entry.
+        final RaceGame far = course("hybrid12");
+        check(tables(far, 1500) <= 24 && fromTheGrid(far, 1500) > 0xffff, "1,500 laps of Hybrid12 take " + fromTheGrid(far, 1500) + " moves and "
+                + tables(far, 1500) + " tables");
+    }
+
+    /** The fewest moves for so many laps from rest on the course's best cell. */
+    private static int fromTheGrid(final RaceGame g, final int laps) {
+        final OptimalPotential map = OptimalPotential.build(g, laps, 128L << 20);
+        int least = Integer.MAX_VALUE;
+        for (int x = 0; x <= g.gameCols; x++)
+            for (int y = 0; y <= g.gameRows; y++)
+                least = Math.min(least, map.movesToFinish(3 * laps, x, y, 0, 0));
+        return least;
+    }
+
+    private static int tables(final RaceGame g, final int laps) throws Exception {
+        final OptimalPotential map = OptimalPotential.build(g, laps, 128L << 20);
+        check(map != null, laps + " laps have no exact race map in 128 MiB");
+        return (int) (map.retainedBytes() / OptimalPotential.tableBytes(g.reach.roadMoves()));
+    }
+
+    /** Every distance asked is one more than the least that the referee's nine moves leave. With 3 and 11 it asks every third
+     *  column of the board and every eleventh velocity, with 1 and 1 all of them. */
+    static void testDistances(final RaceGame g, final String name, final int columns, final int velocities) {
+        final OptimalPotential race = OptimalPotential.build(g, g.totalLaps, 128L << 20);
+        int live = 0;
+        for (int x = 0; x <= g.gameCols; x += columns)
+            for (int y = 0; y <= g.gameRows; y++)
+                for (int v = x % velocities; v < RoadMoves.STATES; v += velocities)
+                    for (int owed = 1; owed <= 3 * g.totalLaps; owed++) {
+                        final int vx = v / RoadMoves.SPAN - RoadMoves.VMAX, vy = v % RoadMoves.SPAN - RoadMoves.VMAX;
+                        final int lap = g.totalLaps - 1 - (owed - 1) / 3, gate = (3 - (owed - 1) % 3) % 3;
+                        int least = Integer.MAX_VALUE;
+                        for (final Direction d : Direction.values()) {
+                            final int nvx = vx + d.dx, nvy = vy + d.dy;
+                            if (Math.abs(nvx) > RoadMoves.VMAX || Math.abs(nvy) > RoadMoves.VMAX)
+                                continue;
+                            final RaceGame.MoveResult move = g.evaluateMove(lap, gate, owed == 3 * g.totalLaps, x, y, x + nvx, y + nvy, false);
+                            if (move.legal())
+                                least = Math.min(least, move.finishes() ? 0 : race.movesToFinish(OptimalPotential.remainingEvents(
+                                        move.gateAfter(), move.lapAfter(), g.totalLaps), x + nvx, y + nvy, nvx, nvy));
+                        }
+                        final int told = race.movesToFinish(owed, x, y, vx, vy);
+                        check(told == (least == Integer.MAX_VALUE ? least : least + 1), name + ": " + told + " moves from (" + x + "," + y
+                                + ") v(" + vx + "," + vy + ") owing " + owed + ", but the best move leaves " + least);
+                        if (told != Integer.MAX_VALUE)
+                            live++;
+                    }
+        check(live > 1_000, name + ": only " + live + " live states asked");
     }
 
     private static void testMaps(final String name, final String... expected) throws Exception {

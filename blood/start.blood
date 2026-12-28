@@ -57,8 +57,7 @@ fn grid_cells(c: race.Course) -> Vec<(i32, i32)> {
     out
 }
 
-/// Values every cell of the grid from rest: by the exact race map, on point-to-point courses by the finish map, and where the
-/// race map is over its budget by the way to the first checkpoint.
+/// Values every cell of the grid from rest: by the exact race map, on point-to-point courses by the finish map.
 fn World.start_cells(w: World) -> Vec<Cell> {
     let out: Vec<Cell> = []
     for at in grid_cells(w.c) {
@@ -68,7 +67,7 @@ fn World.start_cells(w: World) -> Vec<Cell> {
             if !r.legal { continue }
             let nx = cell.x + DX[d]
             let ny = cell.y + DY[d]
-            let rest = if r.finishes { 0 } else if !w.g.lapped { w.turns_to_finish(nx, ny, DX[d], DY[d]) } else if w.g.exact { w.home(w.owes(r.gate, r.lap), nx, ny, DX[d], DY[d]) } else if r.gate != 1 { 0 } else { w.turns_to_gate(1, nx, ny, DX[d], DY[d]) }
+            let rest = if r.finishes { 0 } else if !w.g.lapped { w.turns_to_finish(nx, ny, DX[d], DY[d]) } else { w.home(w.owes(r.gate, r.lap), nx, ny, DX[d], DY[d]) }
             if rest == NEVER { continue }
             let bit = if r.finishes || d == 4 { 0u32 } else { 1u32 << d.to_u32() }
             if rest + 1 < cell.turns {

@@ -5,7 +5,7 @@ namespace race.ai
 /// A car's turns to its finish by the map that knows all the moves of this world. The exact map closes the grid to every car past
 /// its first checkpoint; a world that sees the grid as legal ground does not, so there the finish map answers.
 fn World.home_by_the_map(w: World, owed: i32, x: i32, y: i32, vx: i32, vy: i32) -> i32 {
-    if w.grid || !w.g.exact { w.turns_to_finish(x, y, vx, vy) } else { w.home(owed, x, y, vx, vy) }
+    if w.grid || !w.g.lapped { w.turns_to_finish(x, y, vx, vy) } else { w.home(owed, x, y, vx, vy) }
 }
 
 /// The fewest turns a car can need to its finish in a search of this world, or fewer: as the crow flies where no map holds its
@@ -98,7 +98,7 @@ fn World.hunter(w: World, r: Runner, lives: bool) -> Hunter {
 /// Is there surely no proven win for `mine`, which moves first, within so many of its own moves?
 @overflow(wrap)
 fn Ai.no_win(mut a: Ai, w: World, mine: Runner, theirs: Runner, turns: i32, n: u64, own: i32) -> bool {
-    if w.g.lapped && !w.g.exact || w.timed_out(turns + 60, n) { return false }
+    if w.timed_out(turns + 60, n) { return false }
     let h = w.hunter(mine, false)
     if h.turns <= own { return false }
     let looks: i32 = 60
@@ -109,7 +109,7 @@ fn Ai.no_win(mut a: Ai, w: World, mine: Runner, theirs: Runner, turns: i32, n: u
 /// all of them.
 @overflow(wrap)
 fn Ai.no_endgame(mut a: Ai, w: World, mine: Runner, theirs: Runner, turns: i32, n: u64) -> bool {
-    if w.g.lapped && !w.g.exact || w.timed_out(turns + 60, n) { return false }
+    if w.timed_out(turns + 60, n) { return false }
     let h = w.hunter(mine, true)
     let looks: i32 = 300
     if h.turns > ENDGAME_ROUNDS && a.slips_away(w, h, theirs, 1, ENDGAME_ROUNDS, false, mut looks) { return true }

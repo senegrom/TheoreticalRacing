@@ -9,7 +9,7 @@ few hundred races that both have raced, each with the checksum of its log.
     python3 blood/engines.py fleet LOGS    races all logs of a fleet, which the changed Java engine wrote, with the port
 
 So a change of one engine alone is refused. If it cannot alter a decision, because it only makes the code faster or tidier, or if it
-repairs the port where it was wrong, say so:
+repairs the port where it was wrong, or changes in Java what the port does not have (README.md), say so:
 
     python3 blood/engines.py renew --alone "the memo's keys are shorter"
 
@@ -93,7 +93,7 @@ def check():
         old = PORT if new == [DESKTOP] else DESKTOP
         raise SystemExit(f'{new[0]} has changed since the engines raced the same (blood/races.txt), {old} has not: the page may race otherwise than the desktop.\n'
                          f'Make the change in {old} too, then: python3 blood/engines.py renew\n'
-                         'If it can alter no decision, or repairs the port: python3 blood/engines.py renew --alone "why". See blood/README.md.')
+                         'If it can alter no decision, repairs the port or changes what only Java has: python3 blood/engines.py renew --alone "why". See blood/README.md.')
 
 
 def desktop(folder):

@@ -27,7 +27,7 @@ edge or from the grid beside the corridor have their points tested one by one.
 courses, and the maps of five courses against hashes from the engine before.
 
 All maps of all 84 courses take 20 s on the bench box, one after another in one
-JVM, and their exact race maps at three laps another 20 s; the old engine needed
+JVM, and their exact race maps at three laps another 10 s (round 361); the old engine needed
 335 s cold for the maps of 80 of them. That is no more than loading them from a
 file took, so no file is kept. (The web page has an engine of its own, `blood/`,
 with the same maps.)
@@ -50,21 +50,23 @@ and capped at 384 MiB.
 
 ## Exact full-race potential
 
-The exact reverse BFS now uses a circular FIFO. Processed states no longer stay
-in a grow-only array until the search ends. FIFO order is unchanged.
+The exact map is worked out stage by stage (a stage is the number of gate events
+still owed), each by a breadth-first search backward from the moves through its next
+gate. Since round 361 a stage entered by the same moves as one some laps nearer the
+finish, all of them farther by one number, shares its table. The 73 lap courses take
+three tables at one lap and four to eight at three laps and at 99, the Nordschleife
+41 MiB; a loop whose best average lap is no whole number of moves repeats every few
+laps and takes a few more. So the laps hardly matter for its room; only on a heap that is
+nearly too small does a long race go without the map that a short one has.
 
-The historical 1.5-GiB retained-distance eligibility is preserved, and measured
-as before round 359, as if the map held every board cell: the Nordschleife has none
-at three laps, though it would take 77 MB now. The heap is asked for what the map
-really takes, so below 2 GB more courses get one than before,
-and race there as they do on the desktop. Construction
-also gets a separate bounded FIFO allowance, while a deterministic reserve based
-on the configured maximum heap protects the rest of the game. GC timing is never
-used to decide whether an exact map exists, because that would change AI choices
-between identical races. If the total cannot fit under that deterministic limit,
-the existing over-budget behavior applies instead of risking the whole JVM.
+Its room is what the maximum heap leaves after a fixed reserve: a quarter, 512 MB at
+least, eight tables on a very large course. GC timing is never used to decide whether an exact
+map exists, because that would change AI choices between identical races. Where the
+tables do not fit (on the largest bundled courses below about 700 MB of heap), the race
+is run without the map, and a headless run says so; the fleet runner refuses such a race. (A
+drawn course too wide for the heap is refused before that, for its other maps.)
 
-`-Dtr.optimalBuildBytes=N` overrides the build budget for diagnostics.
+`-Dtr.optimalBuildBytes=N` lowers that room for diagnostics; 0 switches the map off.
 `-Dtr.optimalMemoBytes=N` controls the byte-bounded LRU memo of completed exact
 potentials; zero disables retention.
 
@@ -100,9 +102,6 @@ native measurements, not mobile-browser timing claims.
 For a 978-move three-lap Circle race on the page, serialized action replies
 fell from 11,639,574 bytes to 464,089 bytes (96.0% less), while the game log
 remained byte-identical. This measures transport payload, not wall-clock speed.
-
-The earlier queue profile on the same Circle geometry processed about 3.53M
-states while only about 40k were pending at once, motivating the bounded FIFO.
 
 Performance changes must continue to pass the map-hash/race-log equivalence
 checks, core solver tests, golden/champion regressions and browser parity gates.

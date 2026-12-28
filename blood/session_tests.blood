@@ -56,12 +56,12 @@ test "session: a person makes room for an AI car that finds no start" {
 }
 
 test "session: no AI car takes a cell before the last map is there" {
-    // The person takes its place at once, or after one, two, three of the four steps: the finish map, the road, the race map, the cells' values.
-    for before in 0..4u64 {
+    // The person takes its place at once, or after one to four of the five steps: the finish map, the road, the race map's two laps, the cells' values.
+    for before in 0..5u64 {
         let s = Session.of(race.properties.Properties.read("nPlayers=3\nplayer1Kind=HUMAN\nplayer2Kind=AI1\nplayer3Kind=AI2\nlaps=2\n")?, .Some(race.Plan.read(LOOP)?), .Some(1))
         let grid = race.ai.grid_cells(s.field[0].course)
         for _ in 0..before { s.field[0].work() }
-        for step in before..4 {
+        for step in before..5 {
             assert !s.ready() && s.field[0].cells.is_empty()
             for at in grid { s.click(at.0, at.1) }
             s.tick()

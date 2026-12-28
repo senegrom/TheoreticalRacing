@@ -411,13 +411,16 @@ class FleetGridGuardTests(unittest.TestCase):
             fleet_grid.potential_status('lemans', capped.replace('over the distance cap', 'frontier budget'))
         self.assertNotIn('raise the heap', str(frontier.exception))
 
-    def test_the_default_cap_is_the_engines(self):
-        # The runner accepts "over the distance cap" only at the engine's own
-        # cap; a raised Java constant must move this one with it.
+    def test_what_the_engine_prints_is_understood(self):
+        # Since round 361 the heap is the only limit, or the map is switched off for a test: neither is the champion.
+        built = '[optimal] potential built in 0.1s (41 of 6144 MiB)\n'
+        self.assertEqual('built', fleet_grid.potential_status('nordschleife', built))
+        for reason in ('heap too small', 'switched off'):
+            with self.assertRaises(ValueError):
+                fleet_grid.potential_status('nordschleife', '[optimal] potential SKIPPED (%s) in 0.0s (0 of 0 MiB)\n' % reason)
         source = (Path(__file__).resolve().parents[1] / 'src/tr/logic/RaceGame.java').read_text(encoding='utf-8')
-        m = re.search(r'OPTIMAL_BUDGET_BYTES = (\d+)L << 20;', source)
-        self.assertIsNotNone(m)
-        self.assertEqual(int(m.group(1)), forensics_common.DEFAULT_DISTANCE_CAP_MIB)
+        self.assertIn('"[optimal] potential %s in %.1fs (%.0f of %.0f MiB)%n"', source)
+        self.assertEqual(['heap too small', 'switched off'], sorted(re.findall(r'"SKIPPED \((.*?)\)"', source)))
 
     def test_runners_refuse_a_demoted_champion(self):
         skipped = '[optimal] potential SKIPPED (heap too small) in 0.0s (distance 1536 MiB, total 0 MiB)\n'

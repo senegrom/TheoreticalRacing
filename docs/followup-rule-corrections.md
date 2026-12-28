@@ -8,7 +8,7 @@ not scoring constants. Both AI kinds still run the same policy.
 The existing minimax has no checkpoint/lap fields in its state key. It now
 runs only when both live competitors owe just their final S/F crossing.
 Otherwise the normal lap-aware policy handles the position. This fixes the
-Circle counterexample with 99 laps where the exact potential is over budget:
+Circle counterexample with 99 laps, whose exact potential was over budget then:
 the old minimax chose NW into a wall while calling it a win; the corrected
 choice is a legal non-final lap crossing.
 

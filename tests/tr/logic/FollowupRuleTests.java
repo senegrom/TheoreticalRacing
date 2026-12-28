@@ -85,10 +85,10 @@ final class FollowupRuleTests {
 
     private static void testCombinedEvents() {
         final RaceGame g = corridor(8, 7, 5, 6);
-        final OptimalPotential pot = OptimalPotential.build(g, 1, 16L << 20, 16L << 20);
+        final OptimalPotential pot = OptimalPotential.build(g, 1, 16L << 20);
         check(pot != null, "small potential was skipped");
-        check(OptimalPotential.build(g, 1, pot.retainedBytes() + 1024, pot.retainedBytes() + 1024) == null,
-                "potential ignored construction/frontier memory budget");
+        check(OptimalPotential.build(g, 1, pot.retainedBytes()) != null && OptimalPotential.build(g, 1, pot.retainedBytes() - 1) == null,
+                "potential ignored its memory budget");
         for (final int gate : new int[]{1, 2, 0}) {
             final int remaining = OptimalPotential.remainingEvents(gate, 0, 1);
             final RaceGame.MoveResult r = g.evaluateMove(0, gate, 4, 2, 8, 2, false);
@@ -99,9 +99,10 @@ final class FollowupRuleTests {
             check(d != null && g.evaluateMove(0, gate, 4, 2, 8 + d.dx, 2 + d.dy, false).finishes(),
                     "potential's descent must finish legally");
         }
-        for (final int laps : new int[]{1, 2}) {
+        // Round 361: the laps share their tables, so long races are held to the referee too.
+        for (final int laps : new int[]{1, 2, 3, 7}) {
             g.totalLaps = laps;
-            final OptimalPotential multi = OptimalPotential.build(g, laps, 16L << 20, 16L << 20);
+            final OptimalPotential multi = OptimalPotential.build(g, laps, 16L << 20);
             check(multi != null, "small multi-lap potential was skipped");
             for (final int start : new int[]{3, 4, 5}) {
                 final int expected = referenceBfs(g, start, 2);
@@ -111,11 +112,18 @@ final class FollowupRuleTests {
                         "reverse solver disagrees with referee");
             }
         }
+        g.totalLaps = 3;
+        RoadTests.testDistances(g, "the corridor", 1, 1); // moves through two and three gates at once among them
+        // A race may take more moves than a short can count.
+        final int seven = OptimalPotential.build(g, 7, 16L << 20).movesToFinish(21, 3, 2, 0, 0);
+        final int lap = OptimalPotential.build(g, 8, 16L << 20).movesToFinish(24, 3, 2, 0, 0) - seven;
+        final int long_ = OptimalPotential.build(g, 20_000, 16L << 20).movesToFinish(60_000, 3, 2, 0, 0);
+        check(lap > 3 && long_ > 0xffff && long_ == seven + (20_000 - 7) * lap, "20,000 laps take " + long_ + " moves, seven " + seven + " and one more " + lap);
     }
 
     private static void testTerminalGridExit() {
         final RaceGame g = corridor(10, 10, 3, 5);
-        final OptimalPotential pot = OptimalPotential.build(g, 1, 16L << 20, 16L << 20);
+        final OptimalPotential pot = OptimalPotential.build(g, 1, 16L << 20);
         check(pot != null, "small potential was skipped");
         check(g.evaluateMove(0, 0, 9, 2, 13, 2, false).finishes(), "post-line exit should finish");
         check(pot.movesToFinish(1, 9, 2, 4, 0) == 1, "out-of-grid terminal seed was dropped");
@@ -146,7 +154,7 @@ final class FollowupRuleTests {
             check(result.legal() && result.passCp2() && !result.finishes() && result.gateAfter() == 0,
                     "finish crossed before the owed checkpoints ended the race");
         }
-        final OptimalPotential potential = OptimalPotential.build(finishFirst, 1, 16L << 20, 16L << 20);
+        final OptimalPotential potential = OptimalPotential.build(finishFirst, 1, 16L << 20);
         check(potential != null, "small ordered-gate potential was skipped");
         final int expected = referenceBfs(finishFirst, 2, 2);
         check(expected > 0 && OptimalLap.solve(finishFirst, 2, 2, 1) == expected,
@@ -218,7 +226,7 @@ final class FollowupRuleTests {
             for (int y = 0; y <= g.gameRows; y++)
                 check(g.trackA.contains(x, y) == corridor.contains(x * RaceUI.GRID_DIST, y * RaceUI.GRID_DIST),
                         "painted corridor differs from referee at " + x + "," + y);
-        final OptimalPotential pot = OptimalPotential.build(g, 1, 32L << 20, 32L << 20);
+        final OptimalPotential pot = OptimalPotential.build(g, 1, 32L << 20);
         check(g.evaluateMove(0, 2, 12, 2, 21, 2, false).finishes(), "actual CP2/SF fixture does not finish");
         check(pot != null && pot.movesToFinish(2, 12, 2, 9, 0) == 1,
                 "auto-generated CP2/SF crossing is not a one-move optimum");

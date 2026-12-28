@@ -397,7 +397,7 @@ $('setup-form').addEventListener('submit', async e => {
   const listener = (text, progress) => {
     if (token !== generation) return;
     if (typeof progress?.stalled === 'boolean') { activity.setStalled(progress.stalled); return; }
-    if (progress?.failure) { failed = true; notice(progress.failure); render(); return; }
+    if (progress?.failure) { failed = true; notice(progress.failure + (course || !preparation ? '' : ' Your drawing is not kept.')); render(); return; }
     if (text) bootStatus = text;
     if (progress) preparation = progress;
     renderWork();

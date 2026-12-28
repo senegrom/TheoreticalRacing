@@ -11,12 +11,12 @@ JAR = ROOT / "theoreticRacing.jar"
 
 
 def run_solo(work: Path, seed: str, log: str, *, heap: str = "256m", memo: bool = False,
-             track: str = "chicane") -> subprocess.CompletedProcess:
+             track: str = "chicane", props: str = "solo.properties") -> subprocess.CompletedProcess:
     return subprocess.run(
         ["java", f"-Xms{heap}", f"-Xmx{heap}", "-XX:+UseSerialGC",
          "-XX:ActiveProcessorCount=1", *([] if memo else ["-Dtr.reachMemoBytes=0"]),
          "-jar", str(JAR), "--auto", "--track", track,
-         "--props", "solo.properties", "--seed", seed, "--log", log],
+         "--props", props, "--seed", seed, "--log", log],
         cwd=work, capture_output=True, text=True, timeout=180,
     )
 
@@ -52,6 +52,13 @@ def check_batch_memory(work: Path) -> None:
         raise SystemExit(f"insufficient heap was not rejected clearly\n{insufficient.stdout}\n{insufficient.stderr}")
     if (work / "insufficient.log").exists():
         raise SystemExit("insufficient-memory run wrote a successful result")
+
+    # The course with the most road cells, three laps: of 600 MB the reserve leaves too little for the exact race map, of 1 GB enough.
+    (work / "long.properties").write_text("nPlayers=1\nplayer1Kind=AI2\nlaps=3\n", encoding="utf-8")
+    for heap, says in (("600m", "[optimal] potential SKIPPED (heap too small)"), ("1g", "[optimal] potential built")):
+        run = run_solo(work, "1", "long.log", heap=heap, track="dspiral2", props="long.properties")
+        if run.returncode != 0 or says not in run.stdout:
+            raise SystemExit(f"{heap} for dspiral2: expected {says}\n{run.stdout}\n{run.stderr}")
 
 
 def check_log_failures(work: Path) -> None:

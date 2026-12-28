@@ -21,18 +21,18 @@ TRACE = re.compile(
     r'(?: (FINISH|LAP|CRASH|TIMEOUT))? progress=(\d+),(\d+)$', re.MULTILINE)
 
 
-def run_queries(directory, laps, requests):
+def run_queries(directory, laps, requests, *options):
     props = directory / 'profile.properties'
     props.write_text('nPlayers=2\nplayer1Kind=AI1\nplayer2Kind=AI2\nlaps=%d\n' % laps, encoding='utf-8')
     source, answers = directory / 'queries.txt', directory / 'answers.txt'
     source.write_text('\n'.join(requests) + '\n', encoding='utf-8')
-    run = subprocess.run(['java', '-Xmx1200m', '-Djava.awt.headless=true', '-jar',
+    run = subprocess.run(['java', '-Xmx1200m', *options, '-Djava.awt.headless=true', '-jar',
                           str(ROOT / 'theoreticRacing.jar'), '--auto', '--track', 'circle',
                           '--props', str(props), '--query-moves', str(source), str(answers)],
                          capture_output=True, text=True, timeout=240)
     if run.returncode:
         raise AssertionError('oracle process failed\n' + run.stdout + '\n' + run.stderr)
-    return answers.read_text(encoding='utf-8').splitlines(), run.stderr
+    return answers.read_text(encoding='utf-8').splitlines(), run.stdout + run.stderr
 
 
 def board_query(mover, clock, laps, cars):
@@ -51,12 +51,14 @@ def decode(line):
 def main():
     with tempfile.TemporaryDirectory(prefix='racing-lap-progress-') as temporary:
         directory = Path(temporary)
-        # The exact potential is over budget. Near S/F must not mean near victory.
+        # Near S/F must not mean near victory, neither without the exact potential nor with it.
         dangerous = 'v2,0,200,99;50,5,4,-2,0,0,0;48,8,4,0,0,0,0'
-        answers, _ = run_queries(directory, 99, [dangerous])
-        move, mask, transitions = decode(answers[0])
-        chosen = DIRS.index(move)
-        assert mask[chosen] == 'A' and transitions[chosen][:3] == ['LAP', '1', '1'], answers[0]
+        for options, says in ((['-Dtr.optimalBuildBytes=0'], 'SKIPPED (switched off)'), ([], 'built')):
+            answers, output = run_queries(directory, 99, [dangerous], *options)
+            assert '[optimal] potential ' + says in output, output
+            move, mask, transitions = decode(answers[0])
+            chosen = DIRS.index(move)
+            assert mask[chosen] == 'A' and transitions[chosen][:3] == ['LAP', '1', '1'], answers[0]
 
         # Recorded Circle board immediately before p2 passes CP1. Compare every
         # projected edge with the referee and every TRUE choice with a fresh

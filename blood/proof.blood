@@ -67,16 +67,8 @@ fn Lane.ways_on(mut l: Lane, w: World, b: Board, r: Runner, ply: i32, enough: i3
 /// The rivals are asked before the map, and every question may cost states.
 fn Lane.is_private(mut l: Lane, w: World, b: Board, r: Runner, ply: i32) -> bool { !l.may_be_taken(w, b, ply, r.x, r.y) && w.alive(r.x, r.y, r.vx, r.vy) }
 
-/// Turns home by the exact map, or on a point-to-point course by the finish map; without either the gate events owed, then
-/// the turns to the next gate.
-@overflow(wrap)
-fn World.progress(w: World, r: Runner) -> i32 {
-    let owed = w.owes(r.gate, r.lap)
-    if w.g.exact { return w.home(owed, r.x, r.y, r.vx, r.vy) }
-    if !w.g.lapped { return w.turns_to_finish(r.x, r.y, r.vx, r.vy) }
-    let turns = if owed == 1 { w.turns_to_finish(r.x, r.y, r.vx, r.vy) } else { w.turns_to_gate(r.gate, r.x, r.y, r.vx, r.vy) }
-    if turns >= 1 << 16 { NEVER } else { (owed << 16) + turns }
-}
+/// The runner's turns home, alone.
+fn World.progress(w: World, r: Runner) -> i32 { w.turns_at(r.lap, r.gate, r.x, r.y, r.vx, r.vy) }
 
 /// Can a rival stand on this cell after so many of its moves?
 fn Lane.may_be_taken(mut l: Lane, w: World, b: Board, ply: i32, x: i32, y: i32) -> bool {

@@ -84,7 +84,8 @@ java -jar theoreticRacing.jar --auto --track monza --props /tmp/race.properties 
 ```
 
 **A change of one engine alone** is refused. Comments, blanks and the files `*_tests.blood` do not count. If it can alter no decision,
-because it only makes the code faster or tidier, or if it repairs the port where that was wrong, say so:
+because it only makes the code faster or tidier, or if it repairs the port where that was wrong, or changes in Java what the port
+does not have (below), say so:
 `python3 blood/engines.py renew --alone "why"`. That engine then has to give the recorded logs and sessions, and the reason goes into
 `races.txt`. (For a repair of the port add the race that showed the fault, with a dash for its checksum.)
 
@@ -96,15 +97,17 @@ What notices what was forgotten:
 | `renew` after a change of both | the same |
 | the module, after a change here alone | `web/tests/test_engine_module.py` and `web/build.sh` |
 
-How much the races notice: 54 small changes were planted in the engine, one at a time, a number moved a little or a rule left out. Two of
-them can alter no decision. Of the other 52 the races notice 44, 41 of them also through races that had not been chosen for that change,
-and the recorded sessions one more. For the last seven no race of the fleet was found that notices them. So equal races are strong
+How much the races notice: 53 small changes were planted in the engine, one at a time, a number moved a little or a rule left out. Two of
+them can alter no decision. Of the other 51 the races notice 44, 41 of them also through races that had not been chosen for that change,
+and the recorded sessions one more. For the last six no race of the fleet was found that notices them. So equal races are strong
 evidence for a port, not a proof.
 
 ## Where the two part on purpose
 
-- A drawn course that Java refuses is raced here: one too wide for Java's heap, one with a way home of 32,768 moves or more, a race of
-  more than 65,535 moves. On the very widest loops Java gives up the exact race map when its queue is full; here it is made.
+- A drawn course that Java refuses is raced here: one too wide for Java's heap, one with a way home of 32,768 moves or more.
+- Where Java's heap has no room for the exact race map, its cars race laps by the way to the next gate alone. Here the map is always
+  made, so there is nothing of that, and a change of that code in Java needs no twin: `renew --alone` says so. What does not fit into
+  the four gigabytes of a WebAssembly module is not raced at all: a drawn field of 500 by 500 cells can come to that from five laps on.
 - `aiStartPlacement=scatter`, a mode for measurements that the page does not offer, counts as `informed` in the interactive race.
   `run` knows it.
 - Of two faults in one request the other one may be named. After a refused seed a race can still be made here.

@@ -50,14 +50,17 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Cloc
     let t0 = std.sys.Clock.now()
     let m = race.Maps.of(c)
     let g = race.ai.Ground.of(c, m, s.laps)
-    if !g.exact || s.mode == "scatter" { m.measure_gates(c) }
-    let r = if g.exact { race.RaceMap.of(m, c, s.laps) } else { race.RaceMap.none() }
+    if s.mode == "scatter" {
+        m.measure_gates(c)
+        m.measure_robust(c)
+    }
+    let r = if g.lapped { race.RaceMap.of(m, c, s.laps) } else { race.RaceMap.none() }
     let closed = race.ai.World.of(c, m, r, g, false)
     let open = race.ai.World.of(c, m, r, g, true)
     let t1 = std.sys.Clock.now()
     let head = "# Theoretical Racing 0.3.0 — game log\n".clone()
     if s.mode == "scatter" { head.push("# start-placement scatter\n") }
-    if s.mode == "informed" { head.push(if g.lapped && !g.exact { "# start-placement informed (first-checkpoint map: the exact full-race map is over budget)\n" } else { "# start-placement informed\n" }) }
+    if s.mode == "informed" { head.push("# start-placement informed\n") }
     head.push("# Grid ${c.w - 1}x${c.h - 1}\n# checkpoints ${if g.lapped { "enabled" } else { "disabled" }}\n")
     if g.laps > 1 { head.push("# laps ${g.laps}\n") }
     head.push("trackLeft=${told_border(course, "trackLeft")}\ntrackRight=${told_border(course, "trackRight")}\n")

@@ -167,7 +167,7 @@ fn World.mapped(w: World, b: Board, i: u64) -> bool { w.m.pocket.is_empty() || w
 /// The move by the score alone.
 @overflow(wrap)
 fn Ai.score_move(mut a: Ai, w: World, b: Board, me: u64) -> u64 {
-    if !w.projected() || b.strange >> me.to_u32() & 1 == 1 { return a.move_in_general(w, b, me, .Score) }
+    if b.strange >> me.to_u32() & 1 == 1 { return a.move_in_general(w, b, me, .Score) }
     let at = a.outlook_of(w, b, me)
     if a.outlooks[at].ends != 0 {
         // A car that owes a checkpoint on its way to the line may still leave its rival without a move first.

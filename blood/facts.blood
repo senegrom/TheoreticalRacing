@@ -17,6 +17,7 @@ pub fn of(p: race.Plan, laps: u64) -> Vec<(str, str)> {
     let field = race.session.Field.of(p, laps, true, true)
     while !field.ready() { field.work() }
     field.measure_gates()
+    field.maps[0].measure_robust(field.course)
     let w = field.world(true)
     let f = Facts { ground: 0, steps: 0, legal: 0, ends: 0, pocket: 0, turns: 0, sets: 0, gates: 0, robust: 0, home: 0, ahead: 0, judged: 0 }
     let cells: Vec<(i32, i32)> = []
@@ -52,8 +53,8 @@ fn Facts.row(mut f: Facts, w: race.ai.World, x: i32, y: i32, vx: i32) {
                 f.gates = mix(f.gates, w.turns_to_gate(k, x, y, vx, vy).to_i64())
                 f.robust = mix(f.robust, bit(w.robust(k, x, y, vx, vy)))
             }
+            for k in 1..=3 * w.g.laps { f.home = mix(f.home, w.home(k, x, y, vx, vy).to_i64()) }
         }
-        if w.g.exact { for k in 1..=3 * w.g.laps { f.home = mix(f.home, w.home(k, x, y, vx, vy).to_i64()) } }
     }
     f.legal = mix(f.legal, legal)
     f.ends = mix(f.ends, ends)

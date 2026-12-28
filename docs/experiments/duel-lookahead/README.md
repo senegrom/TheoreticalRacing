@@ -10,7 +10,7 @@ keeps the experiment's history; its screen tools (`run_screen.py`,
 
 > **Correction, 2026-09-11 — the screen below is invalid, and its conclusion is
 > wrong.** It ran at `--heap=-Xmx768m`. Exact-potential eligibility depends on
-> `-Xmx` (the bounded frontier queue is sized from it), so under a small heap
+> `-Xmx` (its room is a share of the heap), so under a small heap
 > the champion is silently demoted to a non-exact policy and the comparison is
 > between two cars nobody ships. The **same jar and seeds** at the fleet default
 > (`-Xmx8g`, which is `tracks/fleet_grid.py`'s own default and what every number

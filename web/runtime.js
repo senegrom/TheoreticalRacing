@@ -2,7 +2,7 @@ import {load} from './race.js';
 // Dedicated worker: the race engine with one race. First {engine} in and {ready} out, then {id, method, args} in, {id, result} or
 // {id, error} out; {status}, {progress} and {fatal} on the way (engine.js).
 const send = message => self.postMessage({scope: 'theoretical-racing', ...message});
-const describe = (error, broken = 'The race engine failed or ran out of memory.') => error instanceof WebAssembly.RuntimeError ? broken : String(error?.message ?? error);
+const describe = error => error instanceof WebAssembly.RuntimeError ? 'The race engine failed or ran out of memory.' : String(error?.message ?? error);
 const METHODS = new Set(['create', 'tick', 'click', 'ok', 'undo', 'preview', 'move', 'snapshot', 'log']);
 
 let engine = null, preparing = false;
@@ -15,11 +15,7 @@ function report({ready, progress}) {
   if (preparing) turn.port2.postMessage(0);
 }
 turn.port1.onmessage = () => {
-  // The maps take nearly all the memory of a race: an engine that breaks down here has most likely run out of it.
-  try { report(engine.call('prepare')); } catch (error) {
-    console.error(error);
-    send({fatal: describe(error, 'The maps of this course could not be worked out, most likely for want of memory. Choose a smaller course, or draw a narrower road.')});
-  }
+  try { report(engine.prepare()); } catch (error) { send({fatal: describe(error)}); }
 };
 
 function answer({id, method, args}) {
