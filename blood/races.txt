@@ -1,10 +1,10 @@
 # The two engines race the same: the checksums of their code, without comments and blanks, how it came to be so, and the races.
 # blood/engines.py checks this file and writes it; blood/README.md says what to do after a change of an engine.
 
-src/tr/logic/ 789af2f3a45217caf70bf2137e4444666e54c2a2d196d7bb4d8a8883c156faa5
-blood/ dfbba1b12a6d245050440a9d00c21824681cb15359cebdfc26de05be67fe9359
-renewed after a change of both; 9 of the races before go otherwise now
-391 races
+src/tr/logic/ 97bf2f45bb918a883fca3f16002697029ba2cca2fe621421c84c62a203a643c9
+blood/ 31c2856b953f9b511c954a91331628b61a4b0412711811b033653c6a9f38157a
+renewed after a change of both; 5 of the races before go otherwise now
+396 races
 
 # cars, starts, laps, course, seed, checksum of the log
 8 informed 3 chicane 1 98043c0a51869f92
@@ -248,14 +248,14 @@ renewed after a change of both; 9 of the races before go otherwise now
 2 informed 3 hybrid4 1 b4c2162e57702261
 2 informed 3 hybrid7 1 e5abb9007451db8e
 2 informed 3 lemans 1 a6b8f30e5dab5958
-2 informed 3 lobe2 1 c6dc4d38ab6a9477
+2 informed 3 lobe2 1 47ec9f0a3d74a85b
 2 informed 3 nordschleife 1 63820f2f6aae5c9f
-2 informed 3 rand18 1 56b92c879b61d154
+2 informed 3 rand18 1 f7f8a76597a87c7d
 2 informed 3 rand19 1 017a445c1b022923
 2 informed 3 rand4 1 9870b52fc4e8baba
 2 informed 3 rand6 1 56c1f84579673428
 2 informed 3 rand9 1 51649aed24db9137
-2 informed 3 silverstone 1 0fe41eced771229f
+2 informed 3 silverstone 1 ee9dc690751e5298
 2 informed 3 slalom 1 d0f931e1a260a685
 2 informed 3 triangle 1 bdb872b1608b02bf
 2 informed 3 ugly_bump 1 7dc55b9e23fbfcf9
@@ -275,9 +275,9 @@ renewed after a change of both; 9 of the races before go otherwise now
 2 legacy 3 hybrid3 1 8efc1bf1b4ab95d4
 2 legacy 3 hybrid6 1 5b0e998965e952dd
 2 legacy 3 interlagos 1 eeba5a8116cc6eea
-2 legacy 3 lobe2 1 eabac147a8e3b1dc
+2 legacy 3 lobe2 1 e3135d27c8299acc
 2 legacy 3 lobe4 1 f307a480a720b176
-2 legacy 3 lobe5 1 77913ea9f968b0ea
+2 legacy 3 lobe5 1 65b52be16d8c4623
 2 legacy 3 lobe6 1 59432dead87691e2
 2 legacy 3 monaco 1 48ac280d342179e6
 2 legacy 3 nordschleife 1 889efc1970fc9366
@@ -398,3 +398,8 @@ renewed after a change of both; 9 of the races before go otherwise now
 4 informed 7 cog 1 3f519fc2f5685199
 5 informed 1 hairpin 1 aca81f7e61df4225
 9 scatter 1 zigzag 1 716e9fcba9f3f518
+2 legacy 1 hybrid1 3 9fb3f53c6c726840
+2 legacy 3 silverstone 2 10f09bc91f4c9dad
+2 legacy 3 spielberg 8 c98fccbeb4a65b8a
+2 legacy 3 hybrid4 31 d4e68c2a9dc13ce8
+2 legacy 3 weave1 5 f37e5c01450c1f99

@@ -203,7 +203,8 @@ final class RaceAiDuelSearch {
     }
 
     /** Round 352: the mirror of winNow. Once the mover has played d, does the other live car, which moves
-     *  next, hold a certified win by the tactic of a real decision? Returns the leg that finds it -- 1 the
+     *  next, hold a certified win by the tactic of a real decision? (RaceAiClosing, round 362, counts such a win among the
+     *  ways to close a landing.) Returns the leg that finds it -- 1 the
      *  immediate win (a finish or the blockade of the mover's sole landing), 2, 3, 4 the proof within that
      *  many of its own moves, in winNow's order, each search on a Budget of its own -- 0 for none, and -1
      *  where d is no legal, non-finishing move within the AI's speed limit, the live cars are not two or the

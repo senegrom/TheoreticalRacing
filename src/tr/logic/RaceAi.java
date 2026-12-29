@@ -289,16 +289,19 @@ final class RaceAi {
 		try {
 			// perf (upmemo): and the race-scoped upgraded memo's generations and world.
 			maintainUpgradedMemo();
-			// Round 353, the mirror of the duel tactic (round 352) as a veto on the pick. The decision is taken without
-			// the mirror first. Where its pick came from the main stage with one live rival (mirrorReached) and hands
-			// that rival a certified win, it is taken again with the closed landings out. (A debug flag prints the lines
-			// of both passes, the refused pick's first.)
+			// Rounds 352, 353 and 362: no landing that a rival can close. The decision is taken without that question
+			// first. Where its pick came from the main stage with one live rival (mirrorReached) and is among the landings
+			// that the car leaves out (RaceAiClosing), it is taken again without them. (A debug flag prints the lines of
+			// both passes, the refused pick's first.)
 			mirrorReached = false;
 			final Direction pick = optimalMoveAI1(pos, vel, playerNum);
-			if (!mirrorReached || RaceAiDuelSearch.closedAfter(game, playerNum, pick) <= 0)
+			if (!mirrorReached || closing().closesIn(playerNum, pick) == RaceAiClosing.OPEN)
+				return pick;
+			final int closed = closing.closedLandings(playerNum);
+			if ((closed >>> pick.ordinal() & 1) == 0)
 				return pick;
 			closedPick = pick;
-			closedNow = closedLandings(playerNum);
+			closedNow = closed;
 			try {
 				return optimalMoveAI1(pos, vel, playerNum);
 			} finally {
@@ -744,30 +747,25 @@ final class RaceAi {
 		// a strictly-faster move than the cautious scorer's pick ONLY when its 2-ply
 		// escape route is FULLY roomy (robust to opponent-prediction error -- lower
 		// thresholds crashed 1 h2h game). Pinches keep full caution.
-		// Rounds 352 and 353, the mirror of the duel tactic (the owner, 2026-12-21: "Go 352"; 2026-12-22, on the cheaper
-		// form: "do it"). The exact tactic (winNow, rounds 237-240 and 338) lets a car with one live rival play a proven
-		// win: it finishes, it takes the rival's one landing, or it plays the first move of a proof that every reply of
-		// the rival loses within two or, at a real decision, three or four of its own moves. Until round 352 nothing asked
-		// that question from the other seat: a forecast's rival proves two moves only, so a car could take a landing after
-		// which the rival held a longer proof, beside one after which it held none. In round 351's fleet the loser of 375
-		// of the 376 duels that end by a crash had played a landing after which the rival held a certified win, in 301 of
-		// them beside an open priced landing. The owner's rule (2026-09-07): "the burden is on every car never to enter a
-		// state a rival can close." So at a real decision with one live rival a car whose pick is CLOSED, a landing after
-		// which that rival, which moves next, holds a certified win by its own tactic, decides again (computeAiMove): this
-		// second pass knows the closed landings (closedNow), and none of them is taken by a gate precedence or priced, so
-		// score, chooser, pace landing, overrides and the kinematic confirm see the open landings only. Where none of
-		// them is priced, as in a race's last moves when the rival's finish is certain, the first pick stands.
+		// Rounds 352, 353 and 362: no landing that a rival can close. The owner's rule (2026-09-07): "the burden is on every
+		// car never to enter a state a rival can close." At a real decision with one live rival a car whose pick that rival
+		// can close decides again (computeAiMove): this second pass knows the closed landings (closedNow), and none of them
+		// is taken by a gate precedence or priced, so score, chooser, pace landing, overrides and the kinematic confirm see
+		// the others only. Where none of those is priced, the first pick stands.
+		// From round 352 a landing was closed when the rival held a certified win after it by its own tactic (winNow):
+		// within four of its moves it is home, or the car finds no legal move. But a car is lost before that. Since round
+		// 362 a landing is closed when the rival can leave the car, within eight of its moves, without a free landing that
+		// has a way home (RaceAiClosing). Round 352's sense holds where every landing is closed in that one, and for a car
+		// that is behind in its last lap or on a course without laps: it has nothing to lose there, and a pass that is
+		// there has to be tried. Duels of equal cars hardly show the rule, for a second car that crashes is second all the
+		// same; behind a slower car it decides races.
 		// Ahead of the rule, as before: the car's own wins (its tactic, the finish, the seal and the endgame solver
 		// above) and the solo descent with no rival within AI1_CHOOSER_MAXDIST cells (the owner's single-player rule);
-		// a lap race with no exact potential (its heap has no room for it) has none, and there tactic and mirror are asked at
-		// any distance. A forecast's cars never ask the mirror, as they never run the longer proofs, and the move memos
-		// hold nested decisions only. The record: racing-memory.md, rounds 352 and 353.
-		// Round 352 asked all nine moves at every such decision, ahead of the pricing: 11 to 12 percent more CPU in duels
-		// the rule does not change, and a closed landing missing from the comparison could change the pick among the open
-		// ones. Arm 393, the pick alone asked, costs 1.6 percent on the same duels and keeps their results: of the fleet's
-		// 5,040 duels 92 are another race than round 352's with every car on it, each with round 352's winner, and car
-		// against car all their pairs are level; the others are round 352's races. 78 of the 5,040 end by a crash, 88
-		// under round 352, whose second effect had sent ten second cars on Circle off a line that runs to the end.
+		// a lap race with no exact potential (its heap has no room for it) has none, and there tactic and rule are asked at
+		// any distance. A forecast's cars never ask, as they never run the longer proofs, and the move memos hold nested
+		// decisions only. The pick alone is asked first: to ask all nine moves ahead of the pricing cost 11 to 12 percent
+		// more CPU in duels (round 352), and a closed landing missing from the comparison could change the pick among the
+		// others. The record: racing-memory.md, rounds 352, 353 and 362.
 		final boolean mirrored = sealRivals == 1 && !inScorerSim && simDepth == 0;
 		if (mirrored)
 			mirrorReached = true;
@@ -1468,26 +1466,30 @@ final class RaceAi {
 				fallbackLegalMask, fallbackIllegalMask, Direction.NONE);
 	}
 
-	/** Round 353: the mirror within one real decision (computeAiMove). mirrorReached: the pass came to the mirror's place, so
-	 *  its pick is neither the car's own win nor the solo descent. closedPick and closedNow: in the second pass the first
-	 *  one's pick, which is closed, and the closed landings (closedLandings); null and 0 in the first. */
+	/** Round 353: the two passes of one real decision (computeAiMove). mirrorReached: the pass came to the place where the rule
+	 *  holds, so its pick is neither the car's own win nor the solo descent. closedPick and closedNow: in the second pass the
+	 *  first one's pick, which is closed, and the closed landings (RaceAiClosing.closedLandings); null and 0 in the first. */
 	private boolean mirrorReached;
 	private Direction closedPick;
 	private int closedNow;
 
-	/** Round 352: the mover's moves, as a mask of Direction ordinals, after which its one live rival -- which moves
-	 *  next -- would hold a certified win by the duel tactic of a real decision (RaceAiDuelSearch.closedAfter),
-	 *  wherever that rival stands. A rival further than AI1_CHOOSER_MAXDIST cells from the landing drives its solo
-	 *  descent, where the course gives one, and asks no tactic, so arm 385 did not count such a landing; but the solo
-	 *  move can be the proof's first move, and in round 351's traced duels it was, all five times such a landing was
-	 *  played (two at Monza). Nine boards, each with the immediate win and up to three searches; since round 353 asked
-	 *  only where the pick itself is closed. */
-	private int closedLandings(final int playerNum) {
-		int mask = 0;
-		for (final Direction d : DIRECTIONS)
-			if (RaceAiDuelSearch.closedAfter(game, playerNum, d) > 0)
-				mask |= 1 << d.ordinal();
-		return mask;
+	private RaceAiClosing closing;
+
+	/** Round 362: the question that a real decision in a duel asks of its landings, also of one further than AI1_CHOOSER_MAXDIST
+	 *  cells from the one live rival: that rival drives its solo descent then, but it can be the line that closes (round 351's
+	 *  traced duels, two of them at Monza). A car that has no rival that near drives its own solo descent and asks nothing. */
+	RaceAiClosing closing() {
+		if (closing == null)
+			closing = new RaceAiClosing(game, (x, y, vx, vy) -> succMask(x, y, vx, vy) & aliveMask(x, y, vx, vy) & 0x1FF, this::movesHome, RaceAiClosing.MOVES);
+		return closing;
+	}
+
+	/** The moves home as RaceAiClosing compares them. Without the exact potential a lap race knows only the moves to the next gate; a
+	 *  gate owed after that one then counts for more than any of them. */
+	int movesHome(final int lap, final int gate, final int x, final int y, final int vx, final int vy) {
+		final int turns = frameTurns(lap, gate, x, y, vx, vy);
+		return exactPot != null || game.lapGates == null || turns == Integer.MAX_VALUE ? turns
+				: turns + (OptimalPotential.remainingEvents(gate, lap, game.totalLaps) - 1 << 16);
 	}
 
 	/** Round 226: the mover whose decision this is, for candidate gating inside
@@ -3264,7 +3266,8 @@ final class RaceAi {
 	 *  the installed board alone -- the live rivals within AI1_MARGIN_RADIUS cells of the
 	 *  decider (until round 350 also the count of live cars) -- whoever decides at the top.
 	 *  Round 314's tie re-roll, which ran only at simDepth 0 and stored in neither memo, left
-	 *  with round 351. Round 352's mirror is asked only at simDepth 0 and nothing of it is stored. */
+	 *  with round 351. Whether a rival can close a landing (rounds 352 and 362) is asked only at simDepth 0, and no memo
+	 *  holds an answer of it. */
 	private boolean upgradedMemoOn() {
 		return !PERF_NO_UPMEMO && suppressedMovesOn();
 	}
@@ -4603,8 +4606,8 @@ final class RaceAi {
 	 *  round-176/177 hold legs are gone too; round 133's leg was the one left.
 	 *  Round 349: that leg is gone as well, and with it the true-rival confirm of
 	 *  the escapes, which only a pick it had killed reached. Rounds 352 and 353:
-	 *  closedMask is the closed landings of a decision's second pass (closedLandings),
-	 *  0 in every first pass, whose pick the mirror judges: none is an alternative. */
+	 *  closedMask is the closed landings of a decision's second pass (RaceAiClosing),
+	 *  0 in every first pass, whose pick the rule judges: none is an alternative. */
 	private Direction dangerJointSearch(final int[] pos, final int[] vel, final int playerNum,
 			final Direction chosen, final boolean simFinishVanish, final boolean exactSelf,
 			final boolean exactRivals, final boolean scorerRivals, final int rounds, final int scorerCap,

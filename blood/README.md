@@ -21,6 +21,7 @@ made here too, in the same commit (below); the automatic tests refuse a change o
 | `ground.blood`, `outlook.blood`, `caches.blood` | the readers in Reachability and RaceAi | what the AI asks of a course, nine moves at once, and small tables of the answers |
 | `think.blood`, `glance.blood`, `board.blood`, `memo.blood` | RaceAi, RaceAiTactics, RaceAiMoveMemo | the AI: decisions by the full policy and by the score, forecasts |
 | `duel.blood`, `endgame.blood`, `reach.blood` | RaceAiDuelSearch, RaceAi's endgame solver | the proofs for the last two cars, and cheap reasons why there is none |
+| `closing.blood` | RaceAiClosing | in a duel, which landings a car leaves out because the rival can close them |
 | `proof.blood` | RaceAiPrivateLane | the private-lane proof |
 | `traffic.blood` | ChooserTraffic | which rival matters most |
 | `start.blood` | StartPlacement, RaceGame.findStartPosition | where the cars start |

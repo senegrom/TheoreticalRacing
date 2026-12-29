@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pin the mirror of the duel tactic by two decision specimens (rounds 352, 353).
+"""Pin the rule on closed landings by three decision specimens (rounds 352, 353, 362).
 
 The exact duel tactic (RaceAiTactics.winNow) lets a car with one live rival
 play a proven win: it finishes, takes the rival's one landing, or plays the
@@ -10,13 +10,19 @@ which that rival, which moves next, would hold such a certified win is closed
 (RaceAiDuelSearch.closedAfter), and the car takes no closed landing while an
 open one is priced (its own wins and its solo descent come first). Round 353
 asks it of the pick alone: the decision is taken without the mirror first, and
-where its pick is closed it is taken again with the closed landings out. The
-goldens and the outcome pins hold races; this pin holds two real decisions in
-which the car refuses the landing it took before, as tests/decision_specimen.py
-describes: the race's summary, its trajectory digest and the decision's line.
-In the first (MIRROR_SPECIMEN below) the second pass's candidate loop does not
-price the closed landing; in the second (CONFIRM_SPECIMEN) its kinematic
-confirm, which lists the nine moves itself, is kept from switching to one.
+where its pick is closed it is taken again with the closed landings out. Since
+round 362 a landing is closed already when the rival can leave the car, within
+eight of its moves, without a free landing that has a way home (RaceAiClosing);
+round 352's sense holds where every landing is closed in that one, and for a
+car that is behind in its last lap or on a course without laps. The goldens and
+the outcome pins hold races; this pin holds three real decisions in which the
+car refuses the landing it took before, as tests/decision_specimen.py describes:
+the race's summary, its trajectory digest and the decision's line. In the first
+(MIRROR_SPECIMEN below) the second pass's candidate loop does not price the closed landing; in
+the second (CONFIRM_SPECIMEN) its kinematic confirm, which lists the nine moves
+itself, is kept from switching to one; the third (CLOSING_SPECIMEN) is closed
+in round 362's sense only. RaceAiClosingTests holds the closing times of single
+boards.
 """
 
 from pathlib import Path
@@ -69,13 +75,32 @@ CONFIRM_SPECIMEN = decision_specimen.Specimen(
 )
 
 
+# Silverstone s2, the live track, two AI2 cars, three laps: at turn 32 p2, on its 16th move, stands at (97,60) with
+# v(1,9); p1, its one rival, is on (98,75) with v(1,7). The first pick is NONE, to (98,69) at v(1,9), and p1 can
+# close it, like W, in three moves, though it holds no certified win after either. NW and N are open. Round 361's
+# car plays NONE. p1, braking for the corner on its own line, stands on (97,90) at turn 37, and that was the last
+# landing from which p2 still had a way home: p2 crashes at turn 40, on its 20th move. Round 362's car takes the
+# decision again and plays NW, to (97,68) at v(0,8). p1 wins, finishing on its 282nd move, and p2 is the car still
+# running, after 281. A print build (2026-12-28) races this race: of its 557 decisions that reach the rule four more
+# are taken twice, p2's last four, where nothing is open and the first pick stands. Round 361's jar races it through
+# turn 31 and plays NONE at turn 32. In a race of one lap p2 plays NONE here and crashes, as before: it is behind,
+# and has nothing to lose.
+CLOSING_SPECIMEN = decision_specimen.Specimen(
+    "silverstone", 2, (1, 0, [282]),
+    "cb62042c3a2bf868b865e7cbb13b4391c745712317a36b49a0f764604c10311a",
+    "32 p2 AI NW v(1,9)→(0,8) (97,60)→(97,68) ok",
+    cars=2, laps=3,
+)
+
+
 def main() -> int:
     if not Path(bench_ai.JAR).is_file():
         raise SystemExit("theoreticRacing.jar not found; run build_main.sh first")
     decision_specimen.check("mirror", MIRROR_SPECIMEN)
     decision_specimen.check("mirror in the kinematic confirm", CONFIRM_SPECIMEN)
-    print("AI1MirrorRegression: OK (decision specimens pinned in races of two cars on the Hungaroring, s1, and on "
-          "Lobe1, s20)")
+    decision_specimen.check("closed landing", CLOSING_SPECIMEN)
+    print("AI1MirrorRegression: OK (decision specimens pinned in races of two cars on the Hungaroring, s1, on Lobe1, "
+          "s20, and on Silverstone, s2, three laps)")
     return 0
 
 

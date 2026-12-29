@@ -1,0 +1,118 @@
+/// The search against a plain one that knows no shortcut and no budget (RaceAiClosingTests in Java).
+namespace race.ai
+
+const LOOP: str = "gameX=50\ngameY=50\ntrackLeft=24,5;11,11;5,25;11,39;25,45;39,39;45,25;39,11;26,5\ntrackRight=24,17;19,19;17,25;19,31;25,33;31,31;33,25;31,19;26,17\n"
+
+/// The free legal landings with a way home, those that finish aside: before the last lap for a car that is to go round for ever, on
+/// the last one to the finish.
+@overflow(wrap)
+fn plain_on(w: World, r: Runner, other: Runner) -> u32 {
+    let row = w.row(r)
+    let out: u32 = 0
+    for d in 0..9u64 {
+        let on = Runner { x: r.x + r.vx + DX[d], y: r.y + r.vy + DY[d], ..r }
+        if row.legal >> d.to_u32() & 1 == 0 || row.finishes >> d.to_u32() & 1 == 1 || too_fast(r.vx + DX[d], r.vy + DY[d]) || on.x == other.x && on.y == other.y { continue }
+        let to = w.next(r, row, d)
+        if if r.lap + 1 < w.g.laps { w.alive(to.x, to.y, to.vx, to.vy) } else { w.turns_at(to.lap, to.gate, to.x, to.y, to.vx, to.vy) != NEVER } { out |= 1u32 << d.to_u32() }
+    }
+    out
+}
+
+/// `lost`: the car has met a state without a way on though no rival was near. The maps count the starting grid as road: beside it, once
+/// it is closed, there are such places.
+fn plain_closes(w: World, rival: Runner, car: Runner, moves: i32, mut lost: bool) -> bool {
+    let on = plain_on(w, rival, car)
+    for d in 0..9u64 { if on >> d.to_u32() & 1 == 1 && plain_stuck(w, w.next(rival, w.row(rival), d), car, moves - 1, mut lost) { return true } }
+    false
+}
+
+fn plain_stuck(w: World, rival: Runner, car: Runner, moves: i32, mut lost: bool) -> bool {
+    if w.row(car).finishes & within(car.vx, car.vy) != 0 { return false }
+    if plain_on(w, car, Runner { x: -99, y: -99, ..rival }) == 0 { lost = true }
+    let on = plain_on(w, car, rival)
+    if on == 0 { return true }
+    if moves == 0 { return false }
+    for d in 0..9u64 { if on >> d.to_u32() & 1 == 1 && !plain_closes(w, rival, w.next(car, w.row(car), d), moves, mut lost) { return false } }
+    true
+}
+
+test "closing: the search finds what a plain one finds" {
+    let c = race.Course.read(LOOP)?
+    let m = race.Maps.of(c)
+    let g = Ground.of(c, m, 3)
+    let r = race.RaceMap.of(m, c, 3)
+    let w = World.of(c, m, r, g, false)
+    let a = Ai.new()
+    let seed: u64 = 20261228
+    let closed: u64 = 0
+    let open: u64 = 0
+    let steady: u64 = 0
+    while closed + open < 9000 {
+        let at: [i32; 8] = [0; 8]
+        for i in 0..8u64 {
+            seed = scramble(seed)
+            at[i] = (seed >> 33).to_i32()
+        }
+        let car = Runner { x: at[0] % 51, y: at[1] % 51, vx: at[2] % 17 - 8, vy: at[3] % 17 - 8, lap: if at[7] >> 9 & 1 == 0 { 0 } else { 2 }, gate: at[7] >> 9 & 1 ^ 1 }
+        let rival = Runner { x: car.x + car.vx + at[4] % 7 - 3, y: car.y + car.vy + at[5] % 7 - 3, vx: car.vx + at[6] % 5 - 2, vy: car.vy + at[7] % 5 - 2, ..car }
+        if !on_its_way(w, car) || !on_its_way(w, rival) || car.x == rival.x && car.y == rival.y { continue }
+        for moves in 1i32..=3 {
+            let left = CLOSING_BUDGET
+            let found = a.closes(w, rival, car, moves, mut left)
+            let lost = false
+            let plain = plain_closes(w, rival, car, moves, mut lost)
+            if lost { break }
+            assert left > 0 && found == plain
+            if found { closed += 1 } else { open += 1 }
+            if a.steady(w, car.x, car.y, car.vx, car.vy, moves) {
+                assert !found
+                steady += 1
+            }
+        }
+    }
+    assert closed > 20 && open > 3000 && steady > 1000
+}
+
+/// What a car in a duel plays on single boards of the loop, all by Java's AI too: the laps of the race, the seat of the car that decides,
+/// its rival, the car, its move.
+test "closing: what a car that can be closed plays" {
+    // Careful in the first lap: SW and S are as fast as SE, but the rival can close them in seven moves.
+    assert played(3, 1, [38, 18, -3, -5, 0, 2], [42, 27, -2, -7, 0, 2])? == 8
+    // N closes in seven moves too: careful in the last lap but one, but behind in the last there is nothing to lose.
+    assert played(3, 1, [38, 28, -3, 5, 1, 1], [40, 21, -4, 7, 1, 1])? == 2
+    assert played(2, 1, [38, 28, -3, 5, 1, 1], [40, 21, -4, 7, 1, 1])? == 1
+    // Nothing is open: N, for after NW the rival holds a proven win.
+    assert played(3, 0, [19, 36, 4, 3, 0, 2], [18, 32, 4, 5, 0, 2])? == 1
+    // The leader is two moves from the finish and moves next, but E stands in its way: the car plays it, and wins the race.
+    assert played(1, 1, [20, 10, 4, 3, 0, 0], [20, 11, 2, 3, 0, 0])? == 5
+    // The rival is in its last lap, the car not yet: it has something to lose.
+    assert played(2, 1, [35, 35, 1, -6, 1, 0], [28, 38, 3, -8, 0, 0])? == 8
+    // Before the last lap a way to the finish alone is no way home: the rival can close SE in eight moves, and the car plays S.
+    assert played(2, 1, [39, 23, -4, -5, 0, 0], [37, 33, -3, -8, 0, 0])? == 7
+}
+
+fn played(laps: u64, me: u64, rival: [i32; 6], car: [i32; 6]) -> u64 fails { race.Unreadable } {
+    let c = race.Course.read(LOOP)?
+    let m = race.Maps.of(c)
+    let g = Ground.of(c, m, laps)
+    let r = race.RaceMap.of(m, c, laps)
+    let w = World.of(c, m, r, g, false)
+    let b = Board.empty(2, 100 + me.to_i32())
+    for i in 0..2u64 {
+        let at = if i == me { car } else { rival }
+        b.live[i] = true
+        b.x[i] = at[0]
+        b.y[i] = at[1]
+        b.vx[i] = at[2]
+        b.vy[i] = at[3]
+        b.lap[i] = at[4]
+        b.gate[i] = at[5]
+    }
+    let a = Ai.new()
+    a.real_move(w, b, me)
+}
+
+fn on_its_way(w: World, r: Runner) -> bool { (r.lap + 1 == w.g.laps || w.alive(r.x, r.y, r.vx, r.vy)) && w.turns_at(r.lap, r.gate, r.x, r.y, r.vx, r.vy) != NEVER }
+
+@overflow(wrap)
+fn scramble(s: u64) -> u64 { (s ^ s >> 29) * 0xBF58476D1CE4E5B9 + 0x9E3779B97F4A7C15 }

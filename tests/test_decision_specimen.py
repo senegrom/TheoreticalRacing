@@ -14,7 +14,7 @@ SPECIMENS = {
     # ai1_early_round_trap_regression holds none since round 356 and says so: it awaits one
     "ai1_graduated_field_accel_regression": 1,
     "ai1_margin_regression": 2,  # round 350: the second one is a race of two cars
-    "ai1_mirror_regression": 2,  # round 352: races of two cars
+    "ai1_mirror_regression": 3,  # round 352: races of two cars; round 362: the third over three laps
     "ai1_place_first_regression": 3,  # round 354; round 356 dropped the fourth, which the pin awaits
     "ai1_pace_regression": 3,
     "ai1_plain_scores_regression": 1,  # round 356
@@ -57,6 +57,7 @@ class CheckTests(unittest.TestCase):
                 "jar": bench.JAR,
                 "kinds": [kind for _, kind in bench.configured_players(bench.PROPS).values()],
                 "runtime": Path(bench.LOG).parent,
+                "laps": [line for line in Path(bench.PROPS).read_text(encoding="utf-8").splitlines() if line.startswith("laps=")],
             })
             if log is not None:
                 Path(bench.LOG).write_text(log, encoding="utf-8")
@@ -98,6 +99,12 @@ class CheckTests(unittest.TestCase):
         with self.race():
             self.assertIsNone(decision_specimen.check("a pin", self.specimen(cars=2)))
         self.assertEqual([["AI2"] * 2], [call["kinds"] for call in self.calls])
+
+    def test_a_specimen_that_names_its_laps_races_that_many(self):
+        with self.race():
+            decision_specimen.check("a pin", self.specimen())
+            decision_specimen.check("a pin", self.specimen(laps=3))
+        self.assertEqual([["laps=1"], ["laps=3"]], [call["laps"] for call in self.calls])
 
     def test_a_changed_summary_stops(self):
         changed = (7, 0, [3, 3, 3, 3, 3, 3, 4])

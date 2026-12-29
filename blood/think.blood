@@ -26,12 +26,13 @@ pub struct Ai {
     score: Memo
     outlooks: Vec<Outlook>
     spaces: Table
+    steadies: Table
     pub decisions: u64
     pub asked: u64
 }
 
 /// A mind is made for one course and one number of laps: what it has stored does not say for which. For others make a new one.
-pub fn Ai.new() -> Ai { Ai { person: [false; 9], cars: 0, persons: [false; 9], rounds: 12, duels: Duels.new(), endgames: Games.none(), nodes: 0, full: Memo.new(0, 0), score: Memo.new(0, 0), outlooks: Outlook.table(), spaces: Table.new(17), decisions: 0, asked: 0 } }
+pub fn Ai.new() -> Ai { Ai { person: [false; 9], cars: 0, persons: [false; 9], rounds: 12, duels: Duels.new(), endgames: Games.none(), nodes: 0, full: Memo.new(0, 0), score: Memo.new(0, 0), outlooks: Outlook.table(), spaces: Table.new(17), steadies: Table.new(16), decisions: 0, asked: 0 } }
 
 /// Forgets the boards of other cars: a move depends on how many race and on which of them the speed cap binds.
 fn Ai.meet_cars(mut a: Ai, cars: u64) {
@@ -55,11 +56,11 @@ pub fn Ai.real_move(mut a: Ai, w: World, now: Board, me: u64) -> u64 {
     a.rounds = if b.rivals(me) == 1 { 16 } else { 12 }
     if a.sure_move(w, b, me, .Real) is .Some(d) { return d }
     let pick = a.priced_move(w, b, me, .Real, 0, 4)
-    // The burden is on every car never to enter a state a rival can close. In a duel a pick after which the rival holds a
-    // proven win is closed: the car decides again among the landings that are not, and keeps its pick if none has a price.
-    if b.rivals(me) != 1 || !a.closed_after(w, b, me, pick) { return pick }
-    let closed: u32 = 0
-    for d in 0..9u64 { if a.closed_after(w, b, me, d) { closed |= 1u32 << d.to_u32() } }
+    // The burden is on every car never to enter a state a rival can close. In a duel a car whose pick is among the landings that it
+    // leaves out (closing.blood) decides again without them, and keeps its pick if none of the others has a price.
+    if b.rivals(me) != 1 || a.closes_in(w, b, me, pick) == OPEN { return pick }
+    let closed = a.closed_landings(w, b, me)
+    if closed >> pick.to_u32() & 1 == 0 { return pick }
     a.priced_move(w, b, me, .Real, closed, pick)
 }
 

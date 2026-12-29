@@ -1,0 +1,174 @@
+/// The burden is on every car never to enter a state a rival can close (RaceAiClosing in Java). A car is closed when it has no
+/// free landing with a way home left: it may go on for a few legal moves, but only into a wall. Before its last lap a car has a way
+/// home if it can go round for ever, on the last if it can reach the finish. In a duel a real decision asks of a landing in how many
+/// of its own moves the rival can close it, whatever the car does (closes_in), and leaves some landings out (closed_landings).
+namespace race.ai
+
+/// A landing that the rival cannot close within the moves that are looked at.
+const OPEN: i32 = 99
+/// So many moves of the rival are looked at.
+const CLOSING_MOVES: i32 = 8
+/// So many positions one search visits at most. A search that runs out finds nothing.
+const CLOSING_BUDGET: i32 = 20_000
+
+/// The landings that a car in a duel leaves out: those that are none, with no way home, and those that the rival can close, while
+/// another one is open. Where none is, and for a car that has nothing to lose, only those after which the rival holds a proven win:
+/// an AI plays that at once, while the longer lines may be found by nobody.
+fn Ai.closed_landings(mut a: Ai, w: World, b: Board, me: u64) -> u32 {
+    let closed: u32 = 0
+    if !w.nothing_to_lose(b, me) {
+        for d in 0..9u64 { if a.closes_in(w, b, me, d) != OPEN { closed |= 1u32 << d.to_u32() } }
+        if closed != 511 { return closed }
+        closed = 0
+    }
+    for d in 0..9u64 { if a.closed_after(w, b, me, d) { closed |= 1u32 << d.to_u32() } }
+    closed
+}
+
+/// Is the car behind its one live rival, and in its last lap or on a course without laps? A crash takes nothing from it but what the
+/// rest of the race could still bring. Before that it is much, for the rival may err. Now it is little, and a pass that is there has
+/// to be tried.
+fn World.nothing_to_lose(w: World, b: Board, me: u64) -> bool {
+    let .Some(rival) = b.last_rival(me) else { return false }
+    (!w.g.lapped || w.final_lap(b, me)) && w.turns_home(b, me) > w.turns_home(b, rival)
+}
+
+/// Once the mover has played d, in how many of its own moves can the one live rival, which moves next, close that landing? Its
+/// proven wins count too, for in them it may give its own way home away. OPEN where it cannot; 0 where d is no free legal
+/// landing with a way home. Shortly before the race's turn limit, which retires cars, nothing is asked.
+@overflow(wrap)
+pub fn Ai.closes_in(mut a: Ai, w: World, b: Board, me: u64, d: u64) -> i32 {
+    let .Some(rival) = b.last_rival(me) else { return OPEN }
+    if w.timed_out(b.turns + 60, b.n) { return OPEN }
+    let mine = b.runner(me)
+    let theirs = b.runner(rival)
+    if too_fast(mine.vx + DX[d], mine.vy + DY[d]) { return 0 }
+    let row = w.row(mine)
+    if (w.ways_home(mine, row) & ~row.finishes & ~mine.onto(theirs)) >> d.to_u32() & 1 == 0 { return 0 }
+    let landed = w.next(mine, row, d)
+    let on = w.row(landed)
+    // A car that can finish next is not to be stopped.
+    if on.finishes & within(landed.vx, landed.vy) != 0 { return OPEN }
+    // The maps count the starting grid as road: beside it, once it is closed, there are landings from which no move leads on.
+    if w.ways_home(landed, on) == 0 { return 0 }
+    let steady = a.steady(w, landed.x, landed.y, landed.vx, landed.vy, CLOSING_MOVES)
+    // The rival's own finish within four moves is a proven win as well.
+    if steady && !too_fast(theirs.vx, theirs.vy) && w.turns_home(b, rival) > 4 { return OPEN }
+    let soonest = OPEN
+    if a.win(w, theirs, landed, b.turns + 1, b.n, 4).is_some() {
+        soonest = 4
+        for own in 1i32..4 {
+            if a.win(w, theirs, landed, b.turns + 1, b.n, own).is_some() {
+                soonest = own
+                break
+            }
+        }
+    }
+    if steady { return soonest }
+    for own in 1..=std.num.min(CLOSING_MOVES, soonest - 1) {
+        let left = CLOSING_BUDGET
+        if a.closes(w, theirs, landed, own, mut left) && left >= 0 { return own }
+    }
+    soonest
+}
+
+/// The rival's node: can it close the car within so many moves, this one the first? It keeps a way home itself, and its finish
+/// closes nothing.
+@overflow(wrap)
+fn Ai.closes(mut a: Ai, w: World, rival: Runner, car: Runner, moves: i32, mut left: i32) -> bool {
+    if !meet(rival, car, moves) { return false }
+    left -= 1
+    if left < 0 { return false }
+    let row = w.row(rival)
+    let on = w.ways_home(rival, row) & ~row.finishes & ~rival.onto(car)
+    while on != 0 {
+        let d = on.trailing_zeros().to_u64()
+        on &= on - 1
+        if a.stuck(w, w.next(rival, row, d), car, moves - 1, mut left) { return true }
+    }
+    false
+}
+
+/// The car's node: is every way on closed, by the rival's body now or within so many more of its moves?
+@overflow(wrap)
+fn Ai.stuck(mut a: Ai, w: World, rival: Runner, car: Runner, moves: i32, mut left: i32) -> bool {
+    left -= 1
+    if left < 0 { return false }
+    let row = w.row(car)
+    if row.finishes & within(car.vx, car.vy) != 0 { return false }
+    let on = w.ways_home(car, row) & ~car.onto(rival)
+    if on == 0 { return true }
+    if moves == 0 { return false }
+    let tried = on
+    while tried != 0 {
+        let d = tried.trailing_zeros().to_u64()
+        tried &= tried - 1
+        let vx = car.vx + DX[d]
+        let vy = car.vy + DY[d]
+        if a.steady(w, car.x + vx, car.y + vy, vx, vy, moves) { return false }
+    }
+    while on != 0 {
+        let d = on.trailing_zeros().to_u64()
+        on &= on - 1
+        if !a.closes(w, rival, w.next(car, row, d), moves, mut left) { return false }
+    }
+    true
+}
+
+/// The legal moves within the speed cap after which the car has a way home.
+@overflow(wrap)
+fn World.ways_home(w: World, r: Runner, row: Row) -> u32 {
+    let on = row.legal & within(r.vx, r.vy)
+    if !w.g.lapped || r.lap + 1 < w.g.laps { return on & w.live_moves(r.x, r.y, r.vx, r.vy) }
+    let out = on & row.finishes
+    let left = on & ~out
+    while left != 0 {
+        let d = left.trailing_zeros().to_u64()
+        left &= left - 1
+        let to = w.next(r, row, d)
+        if w.turns_at(to.lap, to.gate, to.x, to.y, to.vx, to.vy) != NEVER { out |= 1u32 << d.to_u32() }
+    }
+    out
+}
+
+/// Can no single rival close this state, from which a car can go round for ever, within so many moves, wherever it is? So it is
+/// where two landings of that kind are each steady for one move less: a rival stands on one of them at most. (Beside the closed
+/// starting grid a few states are called steady that are not.)
+@overflow(wrap)
+fn Ai.steady(mut a: Ai, w: World, x: i32, y: i32, vx: i32, vy: i32, moves: i32) -> bool {
+    if moves == 0 { return true }
+    let place = w.place(x, y)
+    if place == NOWHERE || too_fast(vx, vy) { return false }
+    let key = ((place.to_u64() * 25 + (vx + CAP).to_u64()) * 25 + (vy + CAP).to_u64()) * 2 + (if w.grid { 2u64 } else { 1 })
+    let at = a.steadies.slot(key)
+    // Known: steady for at least so many moves, and for at most so many.
+    let least: i32 = 0
+    let most = CLOSING_MOVES
+    if a.steadies.keys[at] == key {
+        least = (a.steadies.values[at] & 255).to_i32()
+        most = (a.steadies.values[at] >> 8).to_i32()
+    }
+    if moves <= least { return true }
+    if moves > most { return false }
+    let on = w.live_moves(x, y, vx, vy) & within(vx, vy)
+    let ways: i32 = 0
+    while on != 0 && ways < 2 {
+        let d = on.trailing_zeros().to_u64()
+        on &= on - 1
+        if a.steady(w, x + vx + DX[d], y + vy + DY[d], vx + DX[d], vy + DY[d], moves - 1) { ways += 1 }
+    }
+    if ways == 2 { least = moves } else { most = moves - 1 }
+    a.steadies.keys[at] = key
+    a.steadies.values[at] = least.to_u64() | most.to_u64() << 8
+    ways == 2
+}
+
+/// Could the two stand on one cell after the same number of moves, up to so many?
+@overflow(wrap)
+fn meet(a: Runner, b: Runner, moves: i32) -> bool {
+    for n in 1..=moves {
+        let shift = n * (n + 1)
+        if (a.x - b.x + n * (a.vx - b.vx)).abs() <= shift && (a.y - b.y + n * (a.vy - b.vy)).abs() <= shift { return true }
+    }
+    false
+}

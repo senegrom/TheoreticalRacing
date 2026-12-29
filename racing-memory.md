@@ -1,5 +1,203 @@
 # racing-memory.md — full working state for continuing the AI campaign
 
+## Round 362 promoted (2026-12-29): far fewer dead ends behind a slower car
+
+The go, on 2026-12-29, came from the operator, under the owner's words "Try to answer yourself most questions"
+(2026-12-24): "yes, land round 362 on master and let the web page go live with it. The checks are thorough, the gain
+behind cars that make mistakes is large, and the small loss behind top speed 9 is honestly named; keep it on your
+list as the next thing to improve." Whether the dead ends may also be looked for where no rival is within 20 cells
+(below) was put to the owner on the same day.
+
+A car can change its speed by only one cell a move in each direction, so it can be lost several moves before it
+crashes: it still has legal moves, but none of them leads home any more. In a duel the car ahead can bring that about
+without meaning to, by standing on the last good landing (the cell on which a move ends) while it brakes for a
+corner. The AI did not see it coming. Now, with one live rival left, a car asks before a move whether that rival
+could leave it, within eight of the rival's moves, without a free landing that has a way home, whatever it does
+itself. A landing after which the rival can do that is called closed, and the car takes none while another one is
+open. The owner's rule for this is of 2026-09-07: "the burden is on every car never to enter a state a rival can
+close."
+
+There are two exceptions. With no rival within 20 cells a car drives as if it were alone, by the owner's
+single-player rule, and asks nothing. And a car that is behind in its last lap, or on a course without laps, has
+nothing to lose and decides as before the round: it leaves out only what hands the rival a proven win (whatever the
+car does, within four of its moves the rival finishes or leaves it without a legal move). Without this second
+exception the AI refused a risky pass in the last lap too: behind a car with top speed 9 it won 184 races of 438 over
+ten laps, with the exception 194, before the round 205. So in a race of one lap, the page's default, hardly anything
+changes.
+
+**How it was found.** The operator had said yes to "the AI behind slower cars, first with measurements on Silverstone
+over 25 laps". Two kinds of slower car were raced, each of them the AI as it was before this round: one that gives a
+move away (plays a landing that costs it one move) in 10, 20 or 50 of 1,000 decisions, at random, and one whose top
+speed is 7, 8, 9 or 10 cells a move (the AI's limit is 12; where that car finds no good landing within its own limit
+it drives faster for a few moves, with top speed 8 in 2 moves of 1,000). The slower car starts first. On Silverstone,
+behind the car that gives moves away, the champion, the AI of round 361, won 25 of 60 races and crashed in 32, in 23
+of them in its 20th move at (98,90). The trace: in its 16th move it stands at (97,60) behind the other car at
+(98,75). Four landings have a way home, and their forecasts are equal: second, after the same number of moves. The
+car takes one of the two whose forecast wrongly believes that the leader will lose a move there. Three moves later
+the leader, on the line it would have driven anyway, stands on (97,90), and that was the only landing with a way home
+left. The proof of round 352, which had been made for such cases, did not see it: it looks four of the rival's moves
+ahead for the car to be without any legal move, and here that takes five if the car holds out as long as it can.
+Until then it still has legal moves, all of them into the wall.
+
+**What it is worth.** Ten laps, 73 lap courses, seeds 81 to 90, which nothing in this round had used before. The rule
+for reading the races was written before them. The table shows races won, of 730, and the difference in points of 100
+with its error over the courses:
+
+| the car in front | starts | champion won | now won | difference | champion crashed | now crashed |
+|---|---|---|---|---|---|---|
+| gives 20 of 1,000 moves away | random | 654 of 730 | 692 | +5.2 +- 1.1 | 58 | 9 |
+| gives 20 of 1,000 moves away | computed | 632 of 730 | 681 | +6.7 +- 1.4 | 78 | 14 |
+| gives 50 of 1,000 moves away | random | 705 of 730 | 725 | +2.7 +- 0.6 | 25 | 5 |
+| gives 50 of 1,000 moves away | computed | 705 of 730 | 725 | +2.7 +- 0.6 | 25 | 5 |
+| top speed 8 | random | 520 of 730 | 538 | +2.5 +- 1.8 | 50 | 19 |
+| top speed 8 | computed | 474 of 730 | 495 | +2.9 +- 1.9 | 64 | 27 |
+| top speed 9 | random | 340 of 730 | 328 | -1.6 +- 1.3 | 43 | 14 |
+| top speed 9 | computed | 259 of 730 | 239 | -2.7 +- 1.9 | 63 | 25 |
+
+The ten races of a course are not independent of each other: behind a car with a lower top speed nothing is drawn but
+the starting cells, and with computed starts all ten races of the new car end alike on 34 (top speed 8) and 47 (9) of
+the 73 courses. (Nine of the 730 random starts had the same cells as a start on seeds 1 to 6.) So the errors are
+taken over the courses.
+
+In all 4,423 of 5,840 races are won instead of 4,289, with 118 crashes instead of 406; 186 of the races now won the
+champion loses, and it wins 52 that are now lost. Behind a car that gives moves away that is a clear gain. Behind top
+speeds 8 and 9 together it is level, 1,600 wins instead of 1,593; the rule written beforehand asked for no fewer. It
+is 39 wins more behind top speed 8 and 32 fewer behind top speed 9, and both come from a few courses: 38 of the 39
+from Fractal1 and Rand5, 30 of the 32 from Hybrid20 and Spielberg. About 250 wins of either car are races in which
+the slower car crashed. Where nobody crashes the new car needs half a move more over ten laps on average: nothing
+behind cars that give moves away, 0.3 behind top speed 8, 1.5 behind top speed 9. All these races were run in the
+page's engine, which drives as the Java one does.
+
+On Silverstone over 25 laps, on seeds 1 to 10, which the round had used before, the new car wins 48 of the 60 races
+behind the car that gives moves away and does not crash; behind top speeds 8, 9 and 10 it wins 6 of 60 as before,
+with 0 crashes instead of 22.
+
+Between equal cars, seats mirrored, 84 courses, seeds 81 to 90, no place changes in 5,040 pairs of races over one and
+three laps on random, computed and scattered starts (on the eleven courses without laps the two are the same race, so
+330 pairs count twice): a second car that crashes is second all the same. Crashes over three laps are 9 instead of
+22, over one lap the same. One position on Hybrid4, which did not come up on these seeds, costs the second car its
+place over three laps, in 9 of 100 seeds there on random starts, and none is won: in its tenth move the champion's
+second car takes a risk that pays, for the leader gives a move away, and the new one does not. Where every car drives
+by the new rule, two of the Java fleet's 5,040 duels have another winner, both in this position. Fields of four and
+eight cars race as before until two are left; in 2,100 pairs of races not one race goes otherwise.
+
+**How the form was chosen.** On seeds 1 to 6 and random starts, behind six kinds of slower car (20 and 50 of 1,000;
+top speeds 7, 8, 9 and 10), 2,628 races of ten laps each. The most first places in the sum were to decide, and within
+four races the fewest crashes:
+
+| rule | first places | crashes |
+|---|---|---|
+| the champion | 1,835 | 150 |
+| careful, but not when behind in the last lap (chosen) | 1,882 | 38 |
+| the same for the last two laps | 1,884 | 52 |
+| the same for the last three laps | 1,883 | 59 |
+
+The last three rules were added after the first readings on these seeds, so this table is no test; the one on seeds
+81 to 90 is. Other measures of the risk were dropped after one or two of the six kinds: to refuse what can be closed
+within four moves, and of the rest only what another landing matches by the race map (317 and 193 of 438 behind top
+speeds 8 and 9; the chosen rule 323 and 194, the champion 308 and 205); to refuse at any price only what the rival
+closes by its own fastest line (192 behind 9); and to ask the car's own forecast whether the careful landing costs
+anything (188 to 192 behind 9). No form, the chosen one included, keeps all the passes that the champion's risk
+brings behind top speed 9.
+
+**What else did not work.** To attack in the same way, driving a rival into such a state on purpose, throws it off
+the road six to eight times as often on random and computed starts (about 100 times in 840 pairs of races each,
+instead of 16 and 13; on scattered starts 13 times instead of 6), and still loses places instead of winning any:
+0.008 +- 0.004 places a race on random and 0.013 +- 0.008 on computed starts. The car ahead is first anyway, and on
+winding point-to-point courses the attacker loses time by it. In fields of four, to avoid every landing that some
+rival alone could close by its own fastest line costs half a place (+0.547 +- 0.064). And where every landing can be
+closed, to take the one that closes last is worse than the champion's rule: in 573 made-up decisions in which the two
+rules part it crashed 453 times and the champion 343 times. The closing times mix a proven win of the rival, which
+every AI plays at once, with lines that no AI looks for.
+
+**The price.** A pass that the rule refuses does not always come back. On Spielberg behind top speed 9 the champion
+takes a risk in the first lap in 14 of 20 races, while the other car is still 15 cells ahead, and is past it in the
+second (the slower car then crashes in its third); the new car refuses that landing and follows to the end, always
+too close behind for another run-up. Behind a car that is slow only in the first half of the race a reader counted
+240 wins instead of 254 in 498 races (measured on the form that stops being careful two laps before the end, not
+one): when the car dares again, the other one is slow no longer.
+
+**What stays open.**
+
+- The AI is still held up. It wins 71 per cent of the races behind top speed 8, a car on average 36 moves slower over
+  ten laps, and 39 per cent behind top speed 9, one 17 moves slower. Where that car is ten moves or more slower, it
+  is 83 and 49 per cent. In a race on Silverstone traced before the round the AI draws level and gives the move back
+  at the next place where every fastest line leads through one single cell, on which the leader stands. A search over
+  its lines that give away at most two moves found one that gets past within a lap by hanging back a move or two for
+  a run-up: a plan that no forecast of today makes.
+- Of the 118 crashes that are left 54 happen in the last lap; in all of them the car was behind and another landing
+  was open. The other 64 lie on twelve courses (Le Mans 16, Hybrid14 11, Monza 8, the Nürburgring and Weave2 6 each)
+  and on only 17 different positions. In 49 of them the landing was open and was lost with the other car's next move:
+  that car then held a proven win. In these lines it gives up its own way home as well, but it lasts longer, and the
+  race is over before it would crash. The rule asks for such wins only right after a landing, and its longer search
+  follows the rival only while that keeps a way home. (Hybrid14, eleven times: at (113,34), the other car at
+  (113,30), three landings are open; it takes NE, one move later its only way on can be closed, and five moves after
+  the landing it crashes.) In 13 no rival was within 20 cells, so the car drove as if alone, onto a landing that can
+  be closed in four or six moves while another was open: the next point. In 2, both on Monaco, the landing closes in
+  nine moves, one more than the rule looks at.
+- Behind very slow cars (top speed 3 to 6) nearly every crash that is left comes from the owner's single-player rule:
+  at 11 cells a move 20 cells are less than two moves away. A reader asked the question of the solo landing too: 654
+  of 664 races won instead of 630, and 1 crash instead of 25. That would change the owner's rule and needs the owner.
+- Older than this round, and left as they are: beside a person who stands still four moves from the finish the AI may
+  stand still too, for ever, because it will not let that person finish; and it may wait behind a person who parks in
+  front of it where waiting is as fast as driving round.
+
+**What changes.**
+
+- RaceAiClosing (Java) and blood/closing.blood hold the question. closesIn answers for one landing in how many of its
+  moves the rival can close it, OPEN if in none of eight; it searches the rival's moves and all answers of the car. A
+  way home means before the last lap that a car can go round for ever from there, on the last lap, and on a course
+  without laps, that it can reach the finish. The proven wins of round 352 count too. Within 60 moves of the race's
+  turn limit, which no real race comes near, nothing is asked. A landing beside the starting grid from which no move
+  leads on, once the grid is closed, is no landing; the maps count the grid as road.
+- closedLandings holds the rule: what the rival can close, while something is open; else, and with nothing to lose,
+  only what hands the rival a proven win, as since round 352.
+- Two shortcuts keep it cheap. A state with two landings that have a way home, each of which has two again, and so on
+  for eight moves, cannot be closed by one rival, wherever it stands; that is kept in a table of 65,536 states. And
+  cars that cannot stand on one cell after the same number of moves need no search.
+- RaceAi.computeAiMove takes the decision without the question first, as since round 353, and asks it of the landing
+  that it would take. Only if that is among the landings to be left out the decision is taken again.
+- Nothing changes with three live cars or more, in forecasts, for a car's own proven wins, or for the solo descent
+  with no rival within 20 cells.
+- Three decisions of real races are pinned: the two of round 352 as they were, and a new one on Silverstone over
+  three laps, for which tests/decision_specimen.py has learned to race more laps than one.
+
+**What it costs.** Computing time of whole duels over three laps: in Java 2 per cent more than before over six
+courses (from 1 less to 6 more), in the page's engine no more than before.
+
+**Checks.** The Java fleet, 9,240 races over three laps on random, computed and scattered starts, differs from round
+361's in 323 races, all of them duels; races of four and eight cars are the same, move for move. In its 5,040 duels
+crashes fall from 79 to 28, and no race has a crash where round 361's had none; in two, both on Monza, the second car
+now crashes a lap later than before. The page's engine races all 9,240 the same. One new car among three or seven
+cars of round 361, in every seat and on all three kinds of starts, beside the race of round 361's cars only: not one
+of 7,056 races goes otherwise. Both engines raced the record of 396 races, five of them new, and 45 sessions again
+and agree; five of the old races and one session go otherwise than before. GitHub's full run on the code that lands
+is green in every job: Java on two versions, the golden races and every pin, the port's tests, the record of both
+engines, and the page in Chromium and WebKit.
+
+**The reviews.** The rule took five forms, and independent readers who raced it themselves are the reason for three
+of the changes. I found the first fault myself, by listing the decisions that the rule changes in duels of one lap:
+near the finish it took landings for dead from which the car could not go round again, although the finish was only a
+few moves away (1,343 of 1,554 changed decisions). The first three readers found that taking the landing that closes
+last is worse than the champion's choice, that landings beside the closed grid counted as safe, and that no test held
+what RaceAi hands to the search. The next two found that behind a car with a lower top speed the rule often refuses,
+lap after lap, a pass that the champion takes: in 1,296 races of three laps it won 14 that the champion loses and
+lost 28 that it wins, all 28 on six courses. Until then only cars that give moves away had been raced, and two
+confirmations on fresh seeds had held on them: a confirmation says nothing about a kind of opponent that is not in
+it. (A third, on seeds 31 to 40, failed by its letter, with four of 840 pairs lost on random starts over one lap and
+over three, all in the position on Hybrid4; I stopped it when the rule changed.) The next three found that an
+addition of mine, which let a car give up blocking a rival four moves from the finish, broke the owner's rule that
+the car behind never lets the car ahead win, and that the two engines answered it differently; it is out. The last
+three, on the code that lands, compared both engines on 10,999 boards and in 332 whole races without a difference,
+raced the page in two browsers, took a visitor of the old version over to the new one, undid the change in a copy,
+and counted the numbers of this entry again. They found two comments that did not say exactly what the code does,
+three parts of the rule that no test held, and false or exaggerated statements in the drafts of this entry and of the
+commit message. One more reader of the rewritten texts found others. All of that is repaired.
+
+**The way back.** One commit holds both engines, the page's module, the recorded races and this entry: undoing it
+takes the round back, and the entry with it. (Tried in a copy: the checks of the recorded races and of the module
+pass, and on a page that was open the next race runs on the old engine.)
+
 ## Round 361 promoted (2026-12-28): every lap race has the exact race map
 
 The go, on 2026-12-28, came from the operator, under the owner's words "Try to answer yourself most questions"

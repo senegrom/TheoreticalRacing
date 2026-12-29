@@ -15,10 +15,11 @@ an outcome: the mechanism is shown again in a real decision of the new race or o
 and a twin, or the pin drops the specimen and says that it awaits one. tests/test_decision_specimen.py holds the
 list of pins with specimens, so that neither happens unnoticed.
 
-A specimen races the live tracks with AI2 cars on random starts and the bench profile's single lap, in a runtime
-of its own: a pin that installs frozen fixture tracks would otherwise race another geometry under the same name.
-The field is eight cars unless the specimen names another size (since round 350: a rule for two live cars is
-shown in a race of two).
+A specimen races the live tracks with AI2 cars on random starts, in a runtime of its own: a pin that installs
+frozen fixture tracks would otherwise race another geometry under the same name. The field is eight cars unless
+the specimen names another size (since round 350: a rule for two live cars is shown in a race of two), and the
+race is the bench profile's single lap unless it names another number (since round 362: a car that is behind
+is careful only before its last lap).
 """
 
 from pathlib import Path
@@ -42,6 +43,7 @@ class Specimen(NamedTuple):
     sha256: str  # the race's normalized trajectory digest
     decision: str  # the decision's log line, its kind label erased ("AI")
     cars: int = 8  # the field's size
+    laps: int = 1
 
 
 def check(pin: str, specimen: Specimen, timeout: int = 1200) -> None:
@@ -54,6 +56,7 @@ def check(pin: str, specimen: Specimen, timeout: int = 1200) -> None:
             bench_ai.configure_runtime(directory)
             bench_ai.set_nplayers(specimen.cars)
             bench_ai.set_kinds(["AI2"] * specimen.cars)
+            bench_ai.update_properties(bench_ai.PROPS, {"laps": str(specimen.laps)})
             summary = bench_ai.run_track(specimen.track, timeout=timeout, seed=specimen.seed)
             if summary is None:
                 raise SystemExit(f"{name}: the race failed")
