@@ -95,7 +95,7 @@ final class FollowupRuleTests {
             check(r.finishes(), "fixture must finish after all remaining events");
             check(pot.movesToFinish(remaining, 4, 2, 4, 0) == 1,
                     "terminal predecessor missing for gate " + gate);
-            final Direction d = pot.bestMove(g, 4, 2, 4, 0, remaining);
+            final Direction d = pot.bestMove(g, 4, 2, 4, 0, remaining, 0);
             check(d != null && g.evaluateMove(0, gate, 4, 2, 8 + d.dx, 2 + d.dy, false).finishes(),
                     "potential's descent must finish legally");
         }
@@ -127,7 +127,7 @@ final class FollowupRuleTests {
         check(pot != null, "small potential was skipped");
         check(g.evaluateMove(0, 0, 9, 2, 13, 2, false).finishes(), "post-line exit should finish");
         check(pot.movesToFinish(1, 9, 2, 4, 0) == 1, "out-of-grid terminal seed was dropped");
-        final Direction d = pot.bestMove(g, 9, 2, 4, 0, 1);
+        final Direction d = pot.bestMove(g, 9, 2, 4, 0, 1, 0);
         check(d != null && g.evaluateMove(0, 0, 9, 2, 13 + d.dx, 2 + d.dy, false).finishes(),
                 "out-of-grid terminal descent missing");
         final int expected = referenceBfs(g, 2, 2);

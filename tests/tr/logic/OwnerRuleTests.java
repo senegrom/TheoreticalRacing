@@ -265,7 +265,9 @@ public final class OwnerRuleTests {
     /** No live rival within AI1_CHOOSER_MAXDIST (20) Chebyshev cells: the exact
      *  solo descent. 20 cells is inside the rule, 21 outside, and a finished
      *  rival never counts. A one-lap race with checkpoints, where the exact
-     *  potential exists (point-to-point courses: testPointToPointSolo). */
+     *  potential exists (point-to-point courses: testPointToPointSolo). The
+     *  rule's one exception, landings that the rival of a duel can close, is
+     *  held by RaceAiClosingTests; here the rival can close none. */
     private static void testSoloBoundary() throws Exception {
         final RaceGame g = lapStraight();
         final Field radius = RaceAi.class.getDeclaredField("AI1_CHOOSER_MAXDIST");

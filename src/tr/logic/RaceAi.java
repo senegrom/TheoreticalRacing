@@ -286,6 +286,7 @@ final class RaceAi {
 		// Round 327: a decision with two live cars forecasts AI1_CHOOSER_DUEL_ROUNDS rounds.
 		final boolean outerChooserDuel = chooserDuel;
 		chooserDuel = liveRivalsRemaining(playerNum) == 1;
+		limits = shownLimits(playerNum);
 		try {
 			// perf (upmemo): and the race-scoped upgraded memo's generations and world.
 			maintainUpgradedMemo();
@@ -566,7 +567,7 @@ final class RaceAi {
 	// danger joint search: rollout depth in rounds	// aggressive pace floor applies only when <= this many rivals remain
 	private final static int		AI1_DJS_SPD2	= 49;	// round 55 (AI1): DJS also fires at landing speed^2 >= this -- the ancestral speed-7-10 corner-entry class keeps the trap ladder at 0 until every alternative is dead, so the trap gate alone triggers too late; round 310: this trigger and the danger block are gone, the pace overrides keep it as their high-speed bar
 	private final static int		AI1_DJS_SLOW_ROUNDS	= 5;	// round 59: rollout horizon for slow-class fires (landing spd^2 < AI1_DJS_SPD2) -- the slow queue dooms commit 3-5 rounds out (lemans-s4 start funnel, oracle-measured); since round 310 the private pace override's horizon (and, until round 347, the round-175 hold leg's)
-	private final static int		AI1_CHOOSER_MAXDIST	= 20;	// the owner's rule (rounds 262, 274): no live rival within this many cells -> the exact solo descent in every race mode (round 279), no chooser
+	private final static int		AI1_CHOOSER_MAXDIST	= 20;	// the owner's rule (rounds 262, 274): no live rival within this many cells -> the exact solo descent in every race mode (round 279), no chooser; in a duel a real decision leaves out the landings that the rival can close (round 363, openAloneMove)
 	private final static int		AI1_CHOOSER_ROUNDS	= 12;	// round 256/257: rounds of everyone's real policy behind a close call
 	private final static int		AI1_CHOOSER_DUEL_ROUNDS	= 16;	// round 327: the same, in a decision taken with only two cars live
 	private final static double	AI1_CHOOSER_WINDOW	= 1.0;	// round 256/259: a landing is a close call within this much score
@@ -684,17 +685,20 @@ final class RaceAi {
 		// Round 214: with nobody near, the race is a shortest-path problem and
 		// the exact potential solves it. Every caution term below is priced
 		// against a rival that is not there, and the measured cost of that was
-		// 3.45% of the fleet's solo moves. The descent cannot crash: a state
-		// with a finite value always has a successor one move closer.
+		// 3.45% of the fleet's solo moves. The descent cannot crash while no rival
+		// is in its way: a state with a finite value always has a successor one
+		// move closer.
 		// Round 274, the owner's single-player rule made literal: the radius is
 		// the rule's twenty cells, not forty. Round 279: point-to-point courses
 		// descend the reachability map, the exact distance to their one crossing.
 		// Round 337 (the owner's call, round 294): the rule comes before the duel
 		// tactic, which never overrides the solo descent with no rival in range.
+		// Round 363 (the owner, 2026-12-29): in a duel a real decision leaves out the
+		// landings that the rival can close, however far it is (openAloneMove).
 		if (!rivalWithinCheb(pos[0], pos[1], playerNum, AI1_CHOOSER_MAXDIST)) {
 			final Direction alone = optimalAloneMove(pos, vel, playerNum);
 			if (alone != null)
-				return alone;
+				return simDepth == 0 && !inScorerSim ? openAloneMove(pos, vel, playerNum, alone) : alone;
 		}
 		final Direction tacticalWin = RaceAiTactics.winNow(game, playerNum,
 				!inScorerSim && simDepth == 0);
@@ -760,7 +764,8 @@ final class RaceAi {
 		// there has to be tried. Duels of equal cars hardly show the rule, for a second car that crashes is second all the
 		// same; behind a slower car it decides races.
 		// Ahead of the rule, as before: the car's own wins (its tactic, the finish, the seal and the endgame solver
-		// above) and the solo descent with no rival within AI1_CHOOSER_MAXDIST cells (the owner's single-player rule);
+		// above) and the solo descent with no rival within AI1_CHOOSER_MAXDIST cells (the owner's single-player rule),
+		// which asks the same question of its own landing (round 363, openAloneMove);
 		// a lap race with no exact potential (its heap has no room for it) has none, and there tactic and rule are asked at
 		// any distance. A forecast's cars never ask, as they never run the longer proofs, and the move memos hold nested
 		// decisions only. The pick alone is asked first: to ask all nine moves ahead of the pricing cost 11 to 12 percent
@@ -1155,7 +1160,8 @@ final class RaceAi {
 		// six -0.952, nine -1.129, and the increments halve (round 257).
 		// Round 262, the owner's rule: with no car within AI1_CHOOSER_MAXDIST cells
 		// the car races the single-player optimum -- the score's landing, the
-		// exact remaining distance -- exactly as it drives alone. Round 261
+		// exact remaining distance -- exactly as it drives alone (since round 363 but
+		// for the landings that the rival of a duel can close). Round 261
 		// priced the gate at 20 cells: +0.001 places in packs (81 boards tied),
 		// +0.004 scattered, one synthetic course; the guarantee is worth that.
 		// perf_lean (exact), ahead of the chooser's code below: a lean decision's round-34 pace
@@ -1474,10 +1480,47 @@ final class RaceAi {
 	private int closedNow;
 
 	private RaceAiClosing closing;
+	private RaceAiShown shown;
+	/** Round 363: by player index the speeds up to which the running real decision's forecasts let the rivals drive, in the forecasts
+	 *  inside them too (RaceAiShown.limits); null in a simulation query and in a lap race without the exact potential. A move
+	 *  query's board has no past: nothing is limited on it. */
+	private int[] limits;
+
+	private int[] shownLimits(final int playerNum) {
+		if (game.optimalPotential() == null && game.lapGates != null)
+			return null;
+		if (shown == null)
+			shown = new RaceAiShown(game, game.optimalPotential(), (x, y, vx, vy) -> succMask(x, y, vx, vy) & 0x1FF, this::cellsAhead);
+		return shown.limits(playerNum);
+	}
+
+	/** Round 363: a rival's move in a forecast. Where it would drive faster than the top speed it has shown it takes its fastest free landing
+	 *  within that speed instead, if there is one; a finish it takes at any speed. transition: what comes of its move. Did this change the
+	 *  move? */
+	private boolean asShown(final int i, final int[] px, final int[] py, final int[] vx, final int[] vy, final boolean[] alive,
+			final int[] move, final RaceGame.MoveResult transition) {
+		if (!transition.legal() || transition.finishes() || Math.max(Math.abs(move[2]), Math.abs(move[3])) <= limits[i])
+			return false;
+		final int legal = succMask(px[i], py[i], vx[i], vy[i]);
+		int least = Integer.MAX_VALUE;
+		for (final Direction d : DIRECTIONS) {
+			final int nvx = vx[i] + d.dx, nvy = vy[i] + d.dy, nx = px[i] + nvx, ny = py[i] + nvy;
+			if ((legal >>> d.ordinal() & 1) == 0 || Math.max(Math.abs(nvx), Math.abs(nvy)) > limits[i]
+					|| occupiedByOther(nx, ny, i, px, py, alive))
+				continue;
+			final int turns = ttfForAfter(i, px[i], py[i], nx, ny, nvx, nvy);
+			if (turns < least) {
+				least = turns;
+				writeMove(move, nx, ny, nvx, nvy);
+			}
+		}
+		return least != Integer.MAX_VALUE;
+	}
 
 	/** Round 362: the question that a real decision in a duel asks of its landings, also of one further than AI1_CHOOSER_MAXDIST
 	 *  cells from the one live rival: that rival drives its solo descent then, but it can be the line that closes (round 351's
-	 *  traced duels, two of them at Monza). A car that has no rival that near drives its own solo descent and asks nothing. */
+	 *  traced duels, two of them at Monza). Since round 363 a car that has no rival that near asks it of its solo landing too
+	 *  (openAloneMove). */
 	RaceAiClosing closing() {
 		if (closing == null)
 			closing = new RaceAiClosing(game, (x, y, vx, vy) -> succMask(x, y, vx, vy) & aliveMask(x, y, vx, vy) & 0x1FF, this::movesHome, RaceAiClosing.MOVES);
@@ -3251,13 +3294,15 @@ final class RaceAi {
 	 *  that a top-level decision owns the memo (maintainUpgradedMemo ran), so any other
 	 *  context bypasses it. There the move is a function of the suppressed memo's key --
 	 *  the installed board, the mover's slot, the turn counter and the decider's grid
-	 *  world -- of the race world and (round 327) of its decision's horizon, chooserDuel,
-	 *  which its nested choosers forecast; maintainUpgradedMemo validates both. Budgets are
+	 *  world -- of the race world, (round 327) of its decision's horizon, chooserDuel,
+	 *  which its nested choosers forecast, and (round 363) of the top speeds that its
+	 *  decision holds the rivals to; maintainUpgradedMemo validates all three. Budgets are
 	 *  per call, there is no clock and no RNG, and what a replay skips is rewritten before
 	 *  it is read (placeKey, placeMargin, chooserJudgedPace, the workspaces), compared only at deeper
 	 *  rollouts (allScorerRolloutDepth, awareDepth) or a pure cache. Off with the kill
 	 *  switch and wherever a suppressed decision prints. An arm that makes
-	 *  nested behaviour depend on the top-level decider must turn it off. Round 326's
+	 *  nested behaviour depend on the top-level decider must turn it off or, as round 363's
+	 *  limits do, which leave the decider itself free, empty it when that changes. Round 326's
 	 *  nested projected place does not: every car's nested choosers rank
 	 *  by it, whoever decides at the top. Nor does round 327's horizon: it is the real
 	 *  field's (two live cars or more), the same for every car deciding at one moment, and
@@ -3278,7 +3323,8 @@ final class RaceAi {
 	 *  players.length turns, so a car's next decision and its rivals' in between still
 	 *  find the entries of its last one. Round 327: and when the decision's horizon
 	 *  (chooserDuel) is not the one the generations were filled under -- an upgraded move's
-	 *  own chooser forecasts that many rounds. */
+	 *  own chooser forecasts that many rounds. Round 363: and when the limits are not, for the
+	 *  forecasts beneath an upgraded move hold the rivals to them. */
 	private void maintainUpgradedMemo() {
 		if (PERF_NO_UPMEMO)
 			return;
@@ -3288,7 +3334,9 @@ final class RaceAi {
 		final boolean changed = upgradedWorld.sync(game, reach, game.optimalPotential());
 		final boolean horizonChanged = chooserDuel != upgradedDuel; // round 327
 		upgradedDuel = chooserDuel;
-		if (t <= upgradedLastTurn || changed || horizonChanged) {
+		final boolean limitsChanged = !java.util.Arrays.equals(limits, upgradedLimits); // round 363
+		upgradedLimits = limits;
+		if (t <= upgradedLastTurn || changed || horizonChanged || limitsChanged) {
 			upgradedNew.clear();
 			upgradedOld.clear();
 			upgradedGenTurn = t;
@@ -3769,6 +3817,7 @@ final class RaceAi {
 		reach.ensureReachabilityReady();
 		final Player me = game.players[mover];
 		final int[] mp = me.getPosition(), mv = me.getVelocity();
+		limits = null; // the board has no past
 		prepareDecisionFrame(mp, mv, me.getNumber());
 		final int[] ft = { 3 };
 		final int[] tr = { 0, 0 };
@@ -3889,7 +3938,9 @@ final class RaceAi {
 	 *  AI1_AWARE_SELF_MOVES, the rival's first AI1_AWARE_RIVAL_MOVES; round 329: a second
 	 *  rival in contact plays AI1_AWARE_SECOND_MOVES, taken from those until round 331;
 	 *  round 330: a third in contact plays AI1_AWARE_THIRD_MOVES; round 334: every other
-	 *  live rival its first AI1_AWARE_OTHER_MOVES; all three one each until round 335); -1 for none. */
+	 *  live rival its first AI1_AWARE_OTHER_MOVES; all three one each until round 335); -1 for none.
+	 *  Round 363: whatever policy moves it, a rival that has shown its top speed drives no faster in
+	 *  a forecast (asShown); its own nested forecasts do not hold it to that. */
 	private int awareDepth = -1, awareRival = -1;
 	/** Round 316: the forecast depth whose rollout ranks by projected place (-1: none); every
 	 *  chooser call sets it per landing beside placeKeyDepth -- to its rollouts' depth where it
@@ -3909,6 +3960,8 @@ final class RaceAi {
 	private boolean chooserDuel;
 	/** Round 327: the chooserDuel the upgraded memo's generations were filled under. */
 	private boolean upgradedDuel;
+	/** Round 363: the limits that both generations were filled under. */
+	private int[] upgradedLimits;
 
 	/** Round 327: the rounds of a chooser forecast in the running decision. */
 	private int chooserRounds() {
@@ -4430,9 +4483,14 @@ final class RaceAi {
 					moved = greedyMoveOverState(px[i], py[i], vx[i], vy[i], i, px, py, alive, move);
 				if (!moved)
 					moved = physicalMoveOverState(i, px, py, vx, vy, alive, move, workspace);
-				final RaceGame.MoveResult transition = moved
+				RaceGame.MoveResult transition = moved
 						? game.evaluateMove(workspace.laps[i], workspace.gates[i], px[i], py[i], move[0], move[1],
 								occupiedByOther(move[0], move[1], i, px, py, alive)) : null;
+				// Round 363: a rival drives no faster than it has shown.
+				if (limits != null && i != myIdx && limits[i] < RaceGame.AI_MAX_SPEED && moved
+						&& asShown(i, px, py, vx, vy, alive, move, transition))
+					transition = game.evaluateMove(workspace.laps[i], workspace.gates[i], px[i], py[i], move[0], move[1],
+							occupiedByOther(move[0], move[1], i, px, py, alive));
 				final boolean timedOut = game.lapGates != null
 						&& workspace.turns > (long) game.totalLaps * 750 * game.players.length;
 				workspace.turns++;
@@ -4787,16 +4845,37 @@ final class RaceAi {
 	 *  279: the reach-map descent on point-to-point courses), or null when a lap
 	 *  race's potential was not built (no room for it) or no finite continuation. */
 	private Direction optimalAloneMove(final int[] pos, final int[] vel, final int playerNum) {
+		return optimalAloneMove(pos, vel, playerNum, 0);
+	}
+
+	/** The same without the landings of this mask of Direction ordinals; a move that finishes is taken all the same. */
+	private Direction optimalAloneMove(final int[] pos, final int[] vel, final int playerNum, final int leftOut) {
 		// perf_swap (exact): the map prepareDecisionFrame just took for this decision.
 		final OptimalPotential potential = PERF_CHECK ? checkedPotential(playerNum) : exactPot;
 		if (potential == null)
-			return game.lapGates == null ? reachAloneMove(pos, vel) : null;
+			return game.lapGates == null ? reachAloneMove(pos, vel, leftOut) : null;
 		int lapsDone = 0;
 		for (final Player p : game.players)
 			if (p.getNumber() == playerNum)
 				lapsDone = p.getLap();
 		return potential.bestMove(game, pos[0], pos[1], vel[0], vel[1],
-				OptimalPotential.remainingEvents(lapGate, lapsDone, game.totalLaps));
+				OptimalPotential.remainingEvents(lapGate, lapsDone, game.totalLaps), leftOut);
+	}
+
+	/** Round 363 (the owner, 2026-12-29): a real decision's solo move in a duel. No landing that the one live rival can close is
+	 *  taken, however far that rival is, while another one is open; where none is, and for a car that has nothing to lose, none
+	 *  after which the rival holds a certified win (round 362's rule, RaceAiClosing.closedLandings). The car goes on with its
+	 *  fastest landing among the others. No chooser and no forecast is asked. */
+	private Direction openAloneMove(final int[] pos, final int[] vel, final int playerNum, final Direction alone) {
+		if (liveRivalsRemaining(playerNum) != 1
+				|| finishingMove(pos[0], pos[1], pos[0] + vel[0] + alone.dx, pos[1] + vel[1] + alone.dy)
+				|| closing().closesIn(playerNum, alone) == RaceAiClosing.OPEN)
+			return alone;
+		final int closed = closing.closedLandings(playerNum);
+		if ((closed >>> alone.ordinal() & 1) == 0)
+			return alone;
+		final Direction other = optimalAloneMove(pos, vel, playerNum, closed);
+		return other == null ? alone : other;
 	}
 
 	/** Round 61: any live opponent within Chebyshev distance {@code cheb} of
@@ -4969,7 +5048,8 @@ final class RaceAi {
 	 *  a pace landing the window held that ties the pick's verdict, by its map time (round 301a').
 	 *  Round 350: the margin is asked with two live cars too. Round 351: round 314's re-roll is
 	 *  gone; a call with two live cars, top-level or nested, orders its equal forecasts by the
-	 *  margin where it ranks by projected place, equal margins going to the score's order. */
+	 *  margin where it ranks by projected place, equal margins going to the score's order.
+	 *  Round 363: the forecasts let a rival that has shown its top speed drive no faster (RaceAiShown). */
 	private Direction jointChooser(final int[] pos, final int[] vel, final int playerNum,
 			final Direction best, final double[] scoreByDir, final double bestScore,
 			final Direction pace) {
@@ -6018,8 +6098,8 @@ final class RaceAi {
 	 *  course. No exact potential is built without lap gates, but the
 	 *  reachability map is the exact distance to the one crossing, so the same
 	 *  descent applies: a legal finishing move if there is one, otherwise the
-	 *  legal landing the map puts closest to the line. */
-	private Direction reachAloneMove(final int[] pos, final int[] vel) {
+	 *  legal landing the map puts closest to the line. leftOut: as for optimalAloneMove. */
+	private Direction reachAloneMove(final int[] pos, final int[] vel, final int leftOut) {
 		Direction best = null;
 		int bestValue = Integer.MAX_VALUE;
 		for (final Direction d : DIRECTIONS) {
@@ -6032,7 +6112,7 @@ final class RaceAi {
 			if (!game.aiMoveLegal(pos[0], pos[1], nx, ny))
 				continue;
 			final int value = reach.turnsToFinish(nx, ny, nvx, nvy);
-			if (value < bestValue) {
+			if (value < bestValue && (leftOut >>> d.ordinal() & 1) == 0) {
 				bestValue = value;
 				best = d;
 			}

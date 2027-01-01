@@ -2,6 +2,6 @@
   "blood": "0.0.21",
   "clang": "18.1.3",
   "build": "blood build race --target wasm32-unknown-unknown --emit cdylib --opt 2",
-  "sources": "33e6e6eeb6f0bf660d88ea665330f55a6dea2b09e71e3a2c54d6b78339efa4f6",
-  "module": "1a03934c3d51d565b143775b7f75c1918e702784e7c536715ce85223e726f2fe"
+  "sources": "d4276feec0b27a1d2c61f354c995bca755c991d29b8957a398e2e274c91e9b84",
+  "module": "8978c1f310951fe0eb99b6db8abe96125ba94af6de541992cc7a366aa1f9ec27"
 }

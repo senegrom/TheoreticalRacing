@@ -113,8 +113,11 @@ test "session: a crash needs consent, and undo takes the answers back with the m
     s.tick()
     s.tick()
     assert s.turns == 4 && s.awaits_person() && s.race.cars[0].x == 6 && s.drivers[0].history == [(3, 4), (4, 5), (6, 5)]
+    // The AI reads what a car has shown from its way, which undo cuts too.
+    assert [(z.x, z.y) for z in s.race.ways[0]] == s.drivers[0].history && s.race.ways[1].len() == 3
     s.take_back()
     assert s.turns == 2 && s.awaits_person() && s.race.cars[0].x == 4 && s.drivers[1].history.len() == 2
+    assert [(z.x, z.y) for z in s.race.ways[0]] == [(3, 4), (4, 5)] && s.race.ways[1].len() == 2
     s.take_back()
     assert s.turns == 0 && s.log.len() == log && !s.undo
     s.move_person(1, true)

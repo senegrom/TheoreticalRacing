@@ -20,6 +20,8 @@ pub struct Car {
 pub struct Race {
     pub laps: u64
     pub cars: Vec<Car>
+    /// Every state of every car so far, its start first. The race moves on only by whole rounds, so the same index is the same round.
+    pub ways: Vec<Vec<Car>>
     /// The car whose turn it is.
     pub mover: u64
     pub home: u64
@@ -43,8 +45,14 @@ pub enum Outcome { Moved { first: bool, second: bool }, Lap { done: u64 }, Finis
 /// A car placed off the grid never stood on it: the grid is no legal ground for it (scattered starts).
 pub fn Race.of(c: Course, laps: u64, move cars: Vec<Car>) -> Race {
     for i in 0..cars.len() { cars[i].left_grid = !c.on_grid(cars[i].x, cars[i].y) }
-    Race { laps: if c.gates.is_empty() { 1 } else { laps }, cars: cars, mover: 0, home: 0, out: 0 }
+    let ways: Vec<Vec<Car>> = [[q] for q in cars]
+    Race { laps: if c.gates.is_empty() { 1 } else { laps }, cars: cars, ways: ways, mover: 0, home: 0, out: 0 }
 }
+
+/// Does a car in this state take the starting grid for road when it decides, for itself and for every other car? This is the AI's
+/// approximation and not the referee's rule (left_grid): until it has passed its first checkpoint; on a course without checkpoints
+/// until it has left the grid.
+pub fn Course.counts_grid(c: Course, s: Car) -> bool { if c.gates.is_empty() { !s.left_grid && c.on_grid(s.x, s.y) } else { s.lap == 0 && s.gate == 1 } }
 
 /// Is the race over? The last car still on its way does not have to finish, unless it drives alone.
 pub fn Race.over(r: Race) -> bool { r.home + r.out >= r.cars.len() - (if r.cars.len() == 1 { 0 } else { 1 }) }
@@ -154,6 +162,7 @@ pub fn Race.move_by(mut r: Race, c: Course, ax: i32, ay: i32) -> Outcome {
         } else { Outcome.Moved { first: v.first, second: v.second } }
     }
     r.cars[r.mover] = car
+    r.ways[r.mover].push(car)
     if r.over() {
         // The car still on its way is classified behind those that are home.
         for i in 0..r.cars.len() { if r.cars[i].place == 0 { r.cars[i].place = r.home + 1 } }

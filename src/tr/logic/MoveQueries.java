@@ -83,6 +83,7 @@ final class MoveQueries {
 			final boolean onGrid = game.startZoneA != null && game.startZoneA.contains(c.x(), c.y());
 			final boolean leftGrid = !onGrid || game.lapGates != null && (c.lap() > 0 || c.gate() != 1);
 			player.restoreLapState(new int[]{c.lap(), c.gate(), 0, 0, 0, 0, leftGrid ? 1 : 0});
+			// A board has no past: no car has shown its top speed on it (RaceAiShown).
 			player.getHistory().clear();
 		}
 		game.subgamestate = mover;

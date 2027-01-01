@@ -1,7 +1,8 @@
 /// The racing AI (RaceAi in Java). A real decision's close calls are settled by forecasts, which play the whole field on for
 /// some rounds on a copy of the board; the cars of a forecast decide by the same function, a few of their moves by the full
-/// policy and the others by the score alone. So there are three kinds of decision, and a forecast lies at most inside one
-/// other forecast. Every car races for its own place first and its own time second.
+/// policy and the others by the score alone, a rival that has shown its top speed no faster than that. So there are three kinds of
+/// decision, and a forecast lies at most inside one other forecast. Every car races for its own place first and its own time
+/// second.
 namespace race.ai
 
 /// Who decides: the car whose move it is; a car of its forecast by the full policy; a car of a forecast by the score alone,
@@ -27,12 +28,14 @@ pub struct Ai {
     outlooks: Vec<Outlook>
     spaces: Table
     steadies: Table
+    /// The speeds up to which the running real decision's forecasts let the rivals drive, in the forecasts inside them too (World.shown).
+    limits: [i32; 9]
     pub decisions: u64
     pub asked: u64
 }
 
 /// A mind is made for one course and one number of laps: what it has stored does not say for which. For others make a new one.
-pub fn Ai.new() -> Ai { Ai { person: [false; 9], cars: 0, persons: [false; 9], rounds: 12, duels: Duels.new(), endgames: Games.none(), nodes: 0, full: Memo.new(0, 0), score: Memo.new(0, 0), outlooks: Outlook.table(), spaces: Table.new(17), steadies: Table.new(16), decisions: 0, asked: 0 } }
+pub fn Ai.new() -> Ai { Ai { person: [false; 9], cars: 0, persons: [false; 9], rounds: 12, duels: Duels.new(), endgames: Games.none(), nodes: 0, full: Memo.new(0, 0), score: Memo.new(0, 0), outlooks: Outlook.table(), spaces: Table.new(17), steadies: Table.new(16), limits: NO_LIMITS, decisions: 0, asked: 0 } }
 
 /// Forgets the boards of other cars: a move depends on how many race and on which of them the speed cap binds.
 fn Ai.meet_cars(mut a: Ai, cars: u64) {
@@ -47,11 +50,16 @@ fn Ai.meet_cars(mut a: Ai, cars: u64) {
     a.persons = a.person
 }
 
-/// The move of the car whose turn it is.
-pub fn Ai.real_move(mut a: Ai, w: World, now: Board, me: u64) -> u64 {
+/// The move of the car whose turn it is. `limits`: World.shown of this race.
+pub fn Ai.real_move(mut a: Ai, w: World, now: Board, me: u64, limits: [i32; 9]) -> u64 {
     let b = now.clone()
     for i in 0..b.n { b.note(w, i) }
     if a.cars != b.n || a.persons != a.person { a.meet_cars(b.n) }
+    // The moves known by the full policy rest on forecasts with other limits.
+    if a.limits != limits {
+        a.limits = limits
+        a.full.clear()
+    }
     // With only two cars live a chooser looks further ahead.
     a.rounds = if b.rivals(me) == 1 { 16 } else { 12 }
     if a.sure_move(w, b, me, .Real) is .Some(d) { return d }
@@ -113,13 +121,14 @@ fn first(mask: u32) -> Option<u64> { if mask == 0 { .None } else { .Some(mask.tr
 // ------------------------------------------------------------------------------------------ first: moves that need no price
 
 /// The owner's single-player rule: with no live rival within this many columns and rows the car drives the shortest way
-/// home, exactly as it drives alone. The chooser is asked inside this distance.
+/// home, exactly as it drives alone; but in a duel a real decision leaves out the landings that the rival can close
+/// (Ai.open_solo_move). The chooser is asked inside this distance.
 const SOLO_DISTANCE: i32 = 20
 
 /// The solo move, a proven win, the finish, a move that leaves the decisive rival none; or None.
 fn Ai.sure_move(mut a: Ai, w: World, b: Board, me: u64, kind: Kind) -> Option<u64> {
     if b.near(me, b.x[me], b.y[me], SOLO_DISTANCE) == 0 {
-        if w.solo_move(b, me) is .Some(d) { return .Some(d) }
+        if w.solo_move(b, me, 0) is .Some(d) { return .Some(if kind == .Real { a.open_solo_move(w, b, me, d) } else { d }) }
     }
     if a.win_now(w, b, me, kind == .Real) is .Some(d) { return .Some(d) }
     let rivals = b.rivals(me)
@@ -136,13 +145,13 @@ fn Ai.sure_move(mut a: Ai, w: World, b: Board, me: u64, kind: Kind) -> Option<u6
 
 /// The shortest way home of a car alone, or None where there is none.
 @overflow(wrap)
-fn World.solo_move(w: World, b: Board, me: u64) -> Option<u64> {
+fn World.solo_move(w: World, b: Board, me: u64, left_out: u32) -> Option<u64> {
     let x = b.x[me]
     let y = b.y[me]
     let owed = w.owed(b, me)
     let home = w.finishing(b, me)
     if home != 0 { return first(home) }
-    let legal = w.moves(x, y, b.vx[me], b.vy[me])
+    let legal = w.moves(x, y, b.vx[me], b.vy[me]) & ~left_out
     let best: Option<u64> = .None
     let least = NEVER
     for d in 0..9u64 {
@@ -1276,7 +1285,7 @@ const BEATEN: Outcome = Outcome { verdict: NEVER, rank: std.i64.MAX, margin: 0, 
 fn World.bounds(w: World) -> bool { w.g.every_way && (!w.grid || !w.g.lapped || w.m.pocket.is_empty()) }
 
 /// Plays the race on from the car's move `d`, for `rounds` rounds: the first of them holds only the cars that still move in this
-/// round, each later one is a move of every car.
+/// round, each later one is a move of every car. Whatever moves it, a rival that has shown its top speed drives no faster.
 @overflow(wrap)
 fn Ai.forecast(mut a: Ai, w: World, now: Board, me: u64, d: u64, rounds: i32, cast: Cast) -> Outcome {
     if w.timed_out(now.turns, now.n) { return DEAD }
@@ -1323,6 +1332,7 @@ fn Ai.forecast(mut a: Ai, w: World, now: Board, me: u64, d: u64, rounds: i32, ca
                 a.simple_move(w, b, k, w.shaped_move(b, k, if k == me { .RoomFirst } else { cast.others }))
             }
             if by_policy { full[k] -= 1 }
+            if k != me && a.limits[k] != CAP { made = a.as_shown(w, b, k, made) }
             let out = !made.legal() || w.timed_out(b.turns, n)
             b.turns += 1
             if !out && !made.finishes() {

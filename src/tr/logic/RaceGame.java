@@ -89,7 +89,8 @@ public final class RaceGame {
 	}
 
 	/** Complete pre-move state used to undo a human move and every AI reply
-	 *  that followed it. Auto-play does not allocate snapshots. */
+	 *  that followed it. Auto-play does not allocate snapshots. With the histories
+	 *  it also takes back what the cars have shown the AI (RaceAiShown). */
 	private static final class MoveSnapshot {
 		final int		finishedFirst;
 		final int		finishedLast;
@@ -2195,7 +2196,7 @@ public final class RaceGame {
 			gameFrame.setOkEnabled(false);
 			gameFrame.setUndoEnabled(false);
 			for (final Player player : players)
-				player.logPosition(player.getPosition());
+				player.begin();
 			gamestate = GameState.PLAY;
 			moveHistory.clear();
 			subgamestate = 0;

@@ -18,12 +18,8 @@ pub fn board_of(r: race.Race, turns: i32, loops: bool) -> race.ai.Board {
     b
 }
 
-/// Does the car whose turn it is take the starting grid for road, for itself and for every other car? Until it has passed its
-/// first checkpoint; on a course without checkpoints until it has left the grid.
-pub fn counts_grid(r: race.Race, c: race.Course) -> bool {
-    let q = r.cars[r.mover]
-    if c.gates.is_empty() { !q.left_grid && c.on_grid(q.x, q.y) } else { q.lap == 0 && q.gate == 1 }
-}
+/// Does the car whose turn it is take the starting grid for road, for itself and for every other car?
+pub fn counts_grid(r: race.Race, c: race.Course) -> bool { c.counts_grid(r.cars[r.mover]) }
 
 const NAMES: [str; 9] = ["NW", "N", "NE", "W", "NONE", "E", "SW", "S", "SE"]
 
@@ -92,7 +88,8 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Cloc
                 continue
             }
             let b = board_of(r, turns, loops)
-            let d = a.real_move(race.ai.World.of(c, m, race_maps[0], grounds[0], counts_grid(r, c)), b, k)
+            let w = race.ai.World.of(c, m, race_maps[0], grounds[0], counts_grid(r, c))
+            let d = a.real_move(w, b, k, w.shown(r))
             let ax = at[2] - at[0]
             let ay = at[3] - at[1]
             one.asked += 1

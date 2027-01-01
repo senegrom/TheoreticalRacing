@@ -8,7 +8,8 @@ real decision, three or four of its own moves. Round 352 asks that question
 from the other seat. At a real decision with one live rival a landing after
 which that rival, which moves next, would hold such a certified win is closed
 (RaceAiDuelSearch.closedAfter), and the car takes no closed landing while an
-open one is priced (its own wins and its solo descent come first). Round 353
+open one is priced (its own wins come first, and until round 363 its solo
+descent). Round 353
 asks it of the pick alone: the decision is taken without the mirror first, and
 where its pick is closed it is taken again with the closed landings out. Since
 round 362 a landing is closed already when the rival can leave the car, within

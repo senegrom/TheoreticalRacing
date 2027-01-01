@@ -171,7 +171,7 @@ python3 web/tests/browser_e2e.py --browser chromium --url https://senegrom.githu
   the desktop, in the program built from `blood/` and on the page's module, byte for byte; the races of `blood/races.txt` in that
   program, whose logs have the checksums that Java's had; the recorded sessions, played again by Java and by that program; the
   catalogue. It fails first of all when the code of one engine was changed without the other's (`blood/engines.py`).
-* `sessions.test.mjs`: the module plays the 45 recorded sessions of `blood/sessions` and gives Java's answers.
+* `sessions.test.mjs`: the module plays the 51 recorded sessions of `blood/sessions` and gives Java's answers.
 * `memory.test.mjs`: with little memory left the page names a number of laps, and a race over so many has all the memory it needs.
 * `test_engine_module.py`: the module belongs to its sources. The workflow also builds it again and compares it byte for byte.
 * `test_engines.py`: both engines are the ones that raced the same; and what `blood/engines.py` refuses.

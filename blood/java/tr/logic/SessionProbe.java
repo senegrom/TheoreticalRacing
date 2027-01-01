@@ -16,7 +16,7 @@ import tr.browser.Preparation;
 
 /**
  * Random sessions on BrowserBridge, every call and every answer written down; blood/played.blood and web/tests/sessions.test.mjs play them again.
- * args: <out folder> <kind>_<seed> ...     kinds: ai person mixed drawn sketch strange tight fast limit odd     (blood/java/record.py)
+ * args: <out folder> <kind>_<seed> ...     kinds: ai person mixed drawn sketch strange tight fast limit odd slow     (blood/java/record.py)
  * A file has "> [method, argument, ...]" for a call, "< answer" or "! refusal" after it, "= ready" where the maps are finished, "= turns N" where the count of moves is set,
  * and "= facts {...}": one number for each kind of answer the engine gives about the course (blood/facts.blood).
  * With "catalogue" alone it prints the courses as the desktop reads them.
@@ -32,8 +32,9 @@ public final class SessionProbe {
     private RaceGame g;
     private int calls, undos;
     private final List<String> refusals = new ArrayList<>();
-    /** Each driver's way of driving: 0 well, 1 without a speed limit, 2 as fast as it can still brake, 3 anyhow, 4 into the wall. */
+    /** Each driver's way of driving: 0 well, 1 without a speed limit, 2 as fast as it can still brake, 3 anyhow, 4 into the wall, 5 well, but no faster than `top` before turn `until`. */
     private int[] way;
+    private int top, until;
     private double takesBack;
 
     private SessionProbe(final String kind, final long seed, final PrintStream out) { this.kind = kind; r = new Random(seed * 1_000_003 + kind.hashCode()); this.out = out; }
@@ -101,9 +102,11 @@ public final class SessionProbe {
 
     private String play(final List<String> courses) throws Exception {
         final boolean drawn = kind.equals("drawn") || kind.equals("sketch") || kind.equals("strange") || kind.equals("tight") || kind.equals("odd") && chance(.3) || kind.equals("fast") && chance(.6);
-        final int most = kind.equals("ai") || kind.equals("tight") ? pick(1, 9) : chance(.3) ? pick(5, 9) : pick(1, 4), cars = most;
+        // One slower person among AI cars, which learn its top speed.
+        final boolean slow = kind.equals("slow");
+        final int most = slow ? pick(2, 3) : kind.equals("ai") || kind.equals("tight") ? pick(1, 9) : chance(.3) ? pick(5, 9) : pick(1, 4), cars = most, slower = !slow ? 0 : chance(.8) ? 1 : pick(1, cars);
         final double persons = kind.equals("ai") ? 0 : kind.equals("person") ? 1 : kind.equals("drawn") || kind.equals("sketch") ? new double[]{0, .5, 1}[r.nextInt(3)] : .5;
-        final int laps = kind.equals("limit") ? pick(1, 3) : chance(.5) ? 1 : pick(1, 3);
+        final int laps = kind.equals("limit") || slow ? pick(1, 3) : chance(.5) ? 1 : pick(1, 3);
         final StringBuilder config = new StringBuilder();
         config.append("aiStartPlacement=").append(chance(.65) ? "informed" : "legacy").append("\nnPlayers=").append(cars).append("\nlaps=").append(laps);
         cols = pick(20, 110); rows = pick(20, 80);
@@ -112,13 +115,14 @@ public final class SessionProbe {
         config.append("\ngameX=").append(cols).append("\ngameY=").append(rows);
         for (int i = 1; i <= cars; i++) {
             final String name = chance(.5) ? NAMES[r.nextInt(NAMES.length)] : "Player " + i;
-            config.append("\nplayer").append(i).append("Name=").append(property(name)).append("\nplayer").append(i).append("Kind=").append(chance(persons) ? "HUMAN" : chance(.5) ? "AI1" : "AI2")
+            config.append("\nplayer").append(i).append("Name=").append(property(name)).append("\nplayer").append(i).append("Kind=").append((slow ? i == slower : chance(persons)) ? "HUMAN" : chance(.5) ? "AI1" : "AI2")
                     .append("\nplayer").append(i).append("Color=").append(property(r.nextInt(256) + " " + r.nextInt(256) + " " + r.nextInt(256)));
         }
         String text = config.toString();
         if (kind.equals("odd")) text = odd(text);
         way = new int[9];
         for (int i = 0; i < 9; i++) way[i] = kind.equals("person") ? new int[]{0, 0, 1, 2, 3, 4}[r.nextInt(6)] : kind.equals("fast") ? pick(1, 2) : new int[]{0, 0, 0, 1, 1, 2, 3, 4}[r.nextInt(8)];
+        if (slow) { way[slower - 1] = 5; top = pick(5, 10); until = chance(.8) ? Integer.MAX_VALUE : pick(40, 300); }
         takesBack = chance(.5) ? 0 : chance(.8) ? .04 : .25;
         String seed = chance(.3) ? "" : chance(.8) ? String.valueOf(pick(0, 99)) : String.valueOf(r.nextLong());
         if (kind.equals("odd") && chance(.1)) seed = new String[]{"abc", " 5", "+5", "99999999999999999999", "  ", "-"}[r.nextInt(6)];
@@ -276,14 +280,23 @@ public final class SessionProbe {
     private RaceGame.MoveResult verdict(final Player p, final Direction d) { final int[] at = p.getPosition(), v = p.getVelocity(); return g.evaluateMove(p, at, new int[]{at[0] + v[0] + d.dx, at[1] + v[1] + d.dy}); }
 
     private int choose(final Player p, final int way) {
+        if (way == 5) { final int d = g.turnCount() < until ? choose(p, 0, top) : 9; return d < 9 ? d : choose(p, 0, 99); }
+        return choose(p, way, 99);
+    }
+
+    private static boolean faster(final int now, final int was, final int top) { return Math.abs(now) > top && Math.abs(now) >= Math.abs(was); }
+
+    /** `top`: moves that are faster are none, and where no other is left the answer is 9; 99 for none. */
+    private int choose(final Player p, final int way, final int top) {
         final int[] at = p.getPosition(), v = p.getVelocity();
         if (way == 3 && chance(.4)) return r.nextInt(9);
         if (way == 4 && g.turnCount() > 8 * g.players.length && chance(.3)) for (int k = 0; k < 9; k++) { final int d = r.nextInt(9); if (!verdict(p, D[d]).legal()) return d; }
-        long best = Long.MAX_VALUE; int found = r.nextInt(9);
+        long best = Long.MAX_VALUE; int found = top < 99 ? 9 : r.nextInt(9);
         for (int d = 0; d < 9; d++) {
             final int vx = v[0] + D[d].dx, vy = v[1] + D[d].dy;
             final RaceGame.MoveResult m = verdict(p, D[d]);
             if (m.finishes()) return d;
+            if (faster(vx, v[0], top) || faster(vy, v[1], top)) continue;
             if (!m.legal() || way == 0 && RaceGame.aiVelocityOutOfRange(vx, vy)) continue;
             final long home = worth(m.lapAfter(), m.gateAfter(), at[0] + vx, at[1] + vy, vx, vy, 9);
             final long value = home == Long.MAX_VALUE ? (1L << 40) + r.nextInt(9) : way == 2 ? 100_000 - vx * vx - vy * vy : way == 3 ? r.nextInt(100) : home * 1000 - vx * vx - vy * vy;

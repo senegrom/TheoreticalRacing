@@ -1,10 +1,10 @@
 # The two engines race the same: the checksums of their code, without comments and blanks, how it came to be so, and the races.
 # blood/engines.py checks this file and writes it; blood/README.md says what to do after a change of an engine.
 
-src/tr/logic/ 97bf2f45bb918a883fca3f16002697029ba2cca2fe621421c84c62a203a643c9
-blood/ 31c2856b953f9b511c954a91331628b61a4b0412711811b033653c6a9f38157a
+src/tr/logic/ 7e82e16ad16653cc2cde46b4ce3ebc01edd7088f7dc39ba8b72223fa626f9c09
+blood/ 352c5afdb6f9bb9b32dc0203b4f75f5042c8672781ba5a9965932fe5d2fbf158
 renewed after a change of both; 5 of the races before go otherwise now
-396 races
+400 races
 
 # cars, starts, laps, course, seed, checksum of the log
 8 informed 3 chicane 1 98043c0a51869f92
@@ -140,7 +140,7 @@ renewed after a change of both; 5 of the races before go otherwise now
 8 scatter 1 rand18 1 104906d974a2a31a
 8 scatter 1 rand19 1 49f801dc4eef8d63
 8 scatter 1 rand2 1 5ebe2528058defe7
-8 scatter 1 rand3 1 8bfb9f27ae07f9c0
+8 scatter 1 rand3 1 b59cfe147185bc17
 8 scatter 1 rand6 1 603ac9258aa65bab
 8 scatter 1 rand8 1 b89e24d65c80c581
 8 scatter 1 serpentine 1 c143c4742b11efe1
@@ -208,7 +208,7 @@ renewed after a change of both; 5 of the races before go otherwise now
 4 legacy 1 triangle 1 d76c04edf0898922
 4 legacy 1 zigzag 1 d0fd07541195f484
 4 scatter 1 circle 1 a6fe1fe8d6caac3d
-4 scatter 1 coil 1 27e89a1503dbf227
+4 scatter 1 coil 1 36703324bf911182
 4 scatter 1 fractal18 1 9cfff701aa4527c7
 4 scatter 1 fractal21 1 4b1d29723cb5f995
 4 scatter 1 fractal3 1 58b21a961dcbc526
@@ -281,7 +281,7 @@ renewed after a change of both; 5 of the races before go otherwise now
 2 legacy 3 lobe6 1 59432dead87691e2
 2 legacy 3 monaco 1 48ac280d342179e6
 2 legacy 3 nordschleife 1 889efc1970fc9366
-2 legacy 3 nurburgring 1 b44a10f7bda30feb
+2 legacy 3 nurburgring 1 7351629b38fa9c9f
 2 legacy 3 rand1 1 7d70fe665e06f429
 2 legacy 3 rand12 1 70abcc5b87578e77
 2 legacy 3 rand14 1 31feed1d9f59ae85
@@ -296,7 +296,7 @@ renewed after a change of both; 5 of the races before go otherwise now
 2 scatter 3 chicane 2 3f7fd3473bc13f0c
 2 scatter 3 hungaroring 1 1d4e4c67a39fd342
 2 scatter 3 monza 1 882a05c2063f3176
-2 scatter 3 nordschleife 1 d6fa311147f376fb
+2 scatter 3 nordschleife 1 9fe4452d6911bd46
 2 scatter 3 spielberg 1 aeb03fc141cce62b
 2 scatter 3 triangle 1 4dc12c66a289ec6e
 2 scatter 3 ugly_bump 1 029908b428fd44cb
@@ -400,6 +400,10 @@ renewed after a change of both; 5 of the races before go otherwise now
 9 scatter 1 zigzag 1 716e9fcba9f3f518
 2 legacy 1 hybrid1 3 9fb3f53c6c726840
 2 legacy 3 silverstone 2 10f09bc91f4c9dad
-2 legacy 3 spielberg 8 c98fccbeb4a65b8a
+2 legacy 3 spielberg 8 916a43bf131782d8
 2 legacy 3 hybrid4 31 d4e68c2a9dc13ce8
 2 legacy 3 weave1 5 f37e5c01450c1f99
+2 scatter 3 spa 1 c8d64aee39e3def1
+2 scatter 3 hybrid10 14 49cd3cee7b505f82
+2 scatter 3 rand12 8 c41c7e087140f9a5
+2 legacy 3 nurburgring 4 fee2c6a2786e6ebe

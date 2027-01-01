@@ -25,6 +25,14 @@ fn Ai.closed_landings(mut a: Ai, w: World, b: Board, me: u64) -> u32 {
     closed
 }
 
+/// The solo move of a real decision, with no rival within twenty cells: in a duel it leaves out the same landings (closed_landings),
+/// however far the one live rival is, and the car goes on with its fastest one among the others.
+fn Ai.open_solo_move(mut a: Ai, w: World, b: Board, me: u64, solo: u64) -> u64 {
+    if b.rivals(me) != 1 || w.finishing(b, me) != 0 || a.closes_in(w, b, me, solo) == OPEN { return solo }
+    let closed = a.closed_landings(w, b, me)
+    if closed >> solo.to_u32() & 1 == 0 { solo } else { w.solo_move(b, me, closed) ?? solo }
+}
+
 /// Is the car behind its one live rival, and in its last lap or on a course without laps? A crash takes nothing from it but what the
 /// rest of the race could still bring. Before that it is much, for the rival may err. Now it is little, and a pass that is there has
 /// to be tried.

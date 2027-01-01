@@ -22,6 +22,7 @@ made here too, in the same commit (below); the automatic tests refuse a change o
 | `think.blood`, `glance.blood`, `board.blood`, `memo.blood` | RaceAi, RaceAiTactics, RaceAiMoveMemo | the AI: decisions by the full policy and by the score, forecasts |
 | `duel.blood`, `endgame.blood`, `reach.blood` | RaceAiDuelSearch, RaceAi's endgame solver | the proofs for the last two cars, and cheap reasons why there is none |
 | `closing.blood` | RaceAiClosing | in a duel, which landings a car leaves out because the rival can close them |
+| `shown.blood` | RaceAiShown | which rivals have shown their top speed; the forecasts let them drive no faster |
 | `proof.blood` | RaceAiPrivateLane | the private-lane proof |
 | `traffic.blood` | ChooserTraffic | which rival matters most |
 | `start.blood` | StartPlacement, RaceGame.findStartPosition | where the cars start |
@@ -101,7 +102,8 @@ What notices what was forgotten:
 How much the races notice: 53 small changes were planted in the engine, one at a time, a number moved a little or a rule left out. Two of
 them can alter no decision. Of the other 51 the races notice 44, 41 of them also through races that had not been chosen for that change,
 and the recorded sessions one more. For the last six no race of the fleet was found that notices them. So equal races are strong
-evidence for a port, not a proof.
+evidence for a port, not a proof. And no race of AI cars has a slower one in it: what the AI makes of a rival's top speed
+(`shown.blood`) only the sessions of the kind `slow` and `shown_tests.blood` hold.
 
 ## Where the two part on purpose
 
@@ -116,8 +118,9 @@ evidence for a port, not a proof.
 
 ## Recorded sessions
 
-`sessions/` holds 45 sessions of random players on the page's calls, of ten kinds: AI cars alone, persons, both, drawn courses,
-sketches that are none, loops that do not close, narrow roads, high speeds, the turn limit, odd settings. `java/` is what records them: the
+`sessions/` holds 51 sessions of random players on the page's calls, of eleven kinds: AI cars alone, persons, both, drawn courses,
+sketches that are none, loops that do not close, narrow roads, high speeds, the turn limit, odd settings, a person with a lower top
+speed among AI cars. `java/` is what records them: the
 desktop's engine with stand-ins for its windows, the class that answered the page's calls until the page had this engine
 (`BrowserBridge`), and the players (`SessionProbe`). Each session also holds one number for every kind of answer Java's engine
 gives about the course; `played.blood` compares them.

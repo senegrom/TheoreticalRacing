@@ -1,5 +1,5 @@
-/** Room for a race over so many laps besides its maps, for Undo and the log: nine cars took 65 MB over 99 laps of the Nordschleife,
- *  the longest lap of the bundled courses. A power of two: so the memory seldom grows when we ask for it after each lap. */
+/** Room for a race over so many laps besides its maps, for Undo, the log and every car's way: nine cars take about 79 MB over 99 laps of
+ *  the Nordschleife, the longest lap of the bundled courses. A power of two: so the memory seldom grows when we ask for it after each lap. */
 const rest = laps => 2 ** Math.ceil(Math.log2(8 + laps) + 20);
 
 /** The race engine: one WebAssembly file built from blood/ (web/scripts/engine_module.py). It asks its host for nothing and

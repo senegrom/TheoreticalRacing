@@ -208,10 +208,11 @@ final class OptimalPotential {
 	 * The move a car alone on the track should make: the successor with the
 	 * lowest distance-to-finish. Ties go to the first direction in enum order,
 	 * so the choice is reproducible. Returns null when no successor has a
-	 * value, which leaves the caller on its ordinary policy.
+	 * value, which leaves the caller on its ordinary policy. The moves of the
+	 * mask {@code leftOut} (Direction ordinals) are not taken, unless they finish.
 	 */
 	Direction bestMove(final RaceGame game, final int x, final int y, final int vx, final int vy,
-			final int remaining) {
+			final int remaining, final int leftOut) {
 		if (remaining <= 0 || remaining > stages)
 			return null;
 		final int pending = ORDER[(stages - remaining) % 3];
@@ -233,7 +234,7 @@ final class OptimalPotential {
 					|| !game.aiMoveLegal(x, y, nx, ny))
 				continue;
 			final int value = movesToFinish(after, nx, ny, nvx, nvy);
-			if (value < bestValue) {
+			if (value < bestValue && (leftOut >>> d.ordinal() & 1) == 0) {
 				bestValue = value;
 				best = d;
 			}

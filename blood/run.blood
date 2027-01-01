@@ -86,7 +86,8 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Cloc
         while !q.over() {
             let i = q.mover
             let b = race.drive.board_of(q, turns, g.lapped)
-            let d = a.real_move(if race.drive.counts_grid(q, c) { open } else { closed }, b, i)
+            let w = if race.drive.counts_grid(q, c) { open } else { closed }
+            let d = a.real_move(w, b, i, w.shown(q))
             let vx = b.vx[i] + race.ai.DX[d]
             let vy = b.vy[i] + race.ai.DY[d]
             let o = q.move_by(c, race.ai.DX[d], race.ai.DY[d])

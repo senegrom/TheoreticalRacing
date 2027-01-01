@@ -57,6 +57,21 @@ final class RaceAiClosingTests {
         decision("loop", 2, new int[]{35, 35, 1, -6, 1, 0}, new int[]{28, 38, 3, -8, 0, 0}, new int[]{0, 0, 0, 0, 0, 0, 0, 4, OPEN}, Direction.SE);
         // Before the last lap a way to the finish alone is no way home: the rival can close SE in eight moves, and the car plays S.
         decision("loop", 2, new int[]{39, 23, -4, -5, 0, 0}, new int[]{37, 33, -3, -8, 0, 0}, new int[]{0, 0, 0, 0, 0, 0, 0, OPEN, 8}, Direction.S);
+        // More than twenty cells from its rival the car drives its solo descent, but it takes no landing there either that the rival can
+        // close: on Spa S, with the slow car 32 cells away and two laps behind, on Hybrid6 W, on the loop S.
+        decision("spa", 10, new int[]{98, 109, 2, 4, 5, 1}, new int[]{88, 77, 5, 11, 7, 1}, new int[]{OPEN, 0, 0, OPEN, 0, 0, 4, 3, 0}, Direction.NW);
+        decision("hybrid6", 10, new int[]{9, 87, -2, 3, 6, 2}, new int[]{24, 65, -4, 9, 8, 2}, new int[]{0, OPEN, OPEN, 4, 0, 0, 0, 0, 0}, Direction.N);
+        decision("loop", 3, new int[]{33, 9, -6, 0, 0, 0}, new int[]{18, 38, -4, -7, 1, 1}, new int[]{0, 0, 0, 0, 0, OPEN, 0, 4, OPEN}, Direction.SE);
+        // Only a real decision asks for that: a car of a forecast drives its plain solo move.
+        check(inForecast(new int[]{18, 38}, new int[]{-4, -7}) == Direction.S, "in a forecast the car moves " + inForecast(new int[]{18, 38}, new int[]{-4, -7}));
+        // On a course without laps the car that is behind leaves out only what hands the rival, four moves from home, a proven win.
+        decision("zigzag", 1, new int[]{43, 6, -6, 2, 0, 1}, new int[]{14, 24, 1, -2, 0, 1}, new int[]{0, 0, 0, 4, 4, 4, OPEN, OPEN, OPEN}, Direction.S);
+        // A car that is behind in its last lap has nothing to lose there either: it goes on with its solo landing.
+        decision("loop", 2, new int[]{14, 16, 5, -3, 1, 0}, new int[]{33, 39, 0, -8, 1, 0}, new int[]{0, 0, 0, 0, 0, 3, 0, OPEN, OPEN}, Direction.E);
+        // But not after W, its solo landing here, for then the rival holds a proven win.
+        decision("loop", 2, new int[]{22, 8, -1, 2, 1, 0}, new int[]{22, 41, -2, -7, 1, 0}, new int[]{3, 0, 0, 3, 3, 0, 3, 3, 0}, Direction.NW);
+        // NONE is the solo landing and E the next fastest; the rival can close both.
+        decision("loop", 3, new int[]{31, 8, -4, 1, 1, 1}, new int[]{20, 42, -2, -8, 1, 0}, new int[]{0, 0, 0, 4, 3, 3, OPEN, OPEN, OPEN}, Direction.S);
         // Shortly before the turn limit nothing is asked.
         game.setQueryTurnCounter(4473);
         decision("loop", 3, new int[]{19, 12, 4, 0, 2, 0}, new int[]{16, 9, 5, 2, 2, 0}, new int[]{OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN}, Direction.W);
@@ -107,6 +122,20 @@ final class RaceAiClosingTests {
         for (final Direction d : DIRECTIONS) found[d.ordinal()] = g.ai.closing().closesIn(2, d);
         check(Arrays.equals(found, times), course + ": the landings close in " + Arrays.toString(found) + ", expected " + Arrays.toString(times) + "; the AI moves " + chosen);
         check(chosen == move, course + ": the AI moves " + chosen + ", expected " + move);
+    }
+
+    /** The second car's move on this board when it is one of a forecast's cars. */
+    private static Direction inForecast(final int[] at, final int[] speed) throws Exception {
+        final var depth = RaceAi.class.getDeclaredField("simDepth");
+        final Method policy = RaceAi.class.getDeclaredMethod("optimalMoveAI1", int[].class, int[].class, int.class);
+        depth.setAccessible(true);
+        policy.setAccessible(true);
+        depth.setInt(game.ai, 1);
+        try {
+            return (Direction) policy.invoke(game.ai, at, speed, 2);
+        } finally {
+            depth.setInt(game.ai, 0);
+        }
     }
 
     /** What the search finds with its shortcuts and its budget, a plain one finds without, which looks three moves of the rival ahead: on
@@ -221,10 +250,13 @@ final class RaceAiClosingTests {
 
     /** The loop of blood/closing_tests.blood. */
     private static final String LOOP = "gameX=50\ngameY=50\ntrackLeft=24,5;11,11;5,25;11,39;25,45;39,39;45,25;39,11;26,5\ntrackRight=24,17;19,19;17,25;19,31;25,33;31,31;33,25;31,19;26,17\n";
+    /** A straight course without laps. */
+    private static final String ROAD = "gameX=40\ngameY=15\ntrackLeft=3,2;36,2\ntrackRight=3,12;36,12\n";
 
-    private static RaceGame course(final String name) throws Exception {
+    /** A course of the game, or the loop. */
+    static RaceGame course(final String name) throws Exception {
         final Properties p = new Properties();
-        if (name.equals("loop")) p.load(new java.io.StringReader(LOOP));
+        if (name.equals("loop") || name.equals("road")) p.load(new java.io.StringReader(name.equals("loop") ? LOOP : ROAD));
         else try (InputStream in = Files.newInputStream(Path.of("tracks/" + name + ".track"))) { p.load(in); }
         p.setProperty("lastTrackLeft", p.getProperty("trackLeft"));
         p.setProperty("lastTrackRight", p.getProperty("trackRight"));

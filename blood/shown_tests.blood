@@ -1,0 +1,198 @@
+/// What a rival has shown, read from races that are really driven: the cars make given moves, nearly always on the small loop. Java's twin with the
+/// same races and numbers is RaceAiShownTests.
+namespace race.ai
+
+struct Loop { c: race.Course, m: race.Maps, g: Ground, r: race.RaceMap }
+
+fn Loop.of(laps: u64) -> Loop fails { race.Unreadable } { Loop.on(LOOP, laps)? }
+
+/// A course without laps has no race map.
+fn Loop.on(course: str, laps: u64) -> Loop fails { race.Unreadable } {
+    let c = race.Course.read(course)?
+    let m = race.Maps.of(c)
+    let g = Ground.of(c, m, laps)
+    let r = if g.lapped { race.RaceMap.of(m, c, laps) } else { race.RaceMap.none() }
+    Loop { c: c, m: m, g: g, r: r }
+}
+
+fn at(x: i32, y: i32) -> race.Car { race.Car { x: x, y: y, vx: 0, vy: 0, lap: 0, gate: 1, left_grid: false, place: 0 } }
+
+/// A race from these starts after these moves, each a digit in Direction's order, and what the first car has shown the next one after every
+/// one of its own: its top speed, or - .
+fn Loop.driven(l: Loop, move starts: Vec<race.Car>, moves: Vec<str>) -> (race.Race, str) {
+    let nobody = Ai.new()
+    l.driven_along(0, move starts, moves, mut nobody, false)
+}
+
+/// What the second car has shown.
+fn Loop.second(l: Loop, move starts: Vec<race.Car>, moves: Vec<str>) -> str {
+    let nobody = Ai.new()
+    l.driven_along(1, move starts, moves, mut nobody, false).1
+}
+
+/// The same of car `who`; `along`: this mind takes every decision of the later cars too, and keeps what it keeps.
+fn Loop.driven_along(l: Loop, who: u64, move starts: Vec<race.Car>, moves: Vec<str>, mut mind: Ai, along: bool) -> (race.Race, str) {
+    let q = race.Race.of(l.c, l.g.laps.to_u64(), move starts)
+    let shown = "".clone()
+    let turns: i32 = 0
+    while q.ways[q.mover].len() <= moves[q.mover].len() {
+        let i = q.mover
+        if i > 0 && along { let _ = l.plays(q, turns, mut mind) }
+        let d = (moves[i].byte(q.ways[i].len() - 1) - '0').to_u64()
+        let _ = q.move_by(l.c, DX[d], DY[d])
+        turns += 1
+        if i != who { continue }
+        let top = World.of(l.c, l.m, l.r, l.g, false).shown(q)[who]
+        shown.push(if top == CAP { "-" } else { "$top" })
+    }
+    (q, shown)
+}
+
+/// The move of the car whose turn it is.
+fn Loop.plays(l: Loop, q: race.Race, turns: i32, mut mind: Ai) -> u64 {
+    let w = World.of(l.c, l.m, l.r, l.g, l.c.counts_grid(q.cars[q.mover]))
+    mind.real_move(w, race.drive.board_of(q, turns, true), q.mover, w.shown(q))
+}
+
+test "shown: a car that gives a move away and is no faster in the next two has shown its top speed" {
+    let l = Loop.of(3)?
+    // Never faster than 3; the other car waits on the grid, or drives too and is behind when the first one gives its move away.
+    let (q, told) = l.driven([at(22, 9), at(24, 12)], ["66718518520211", "44444444444444"])
+    assert told == "-----333333333"
+    // For its own decision a car's top speed does not count. The other one has only stood.
+    q.mover = 0
+    let shown = World.of(l.c, l.m, l.r, l.g, false).shown(q)
+    assert shown[0] == CAP && shown[1] == 0
+    assert l.driven([at(23, 9), at(23, 7)], ["667185085220511033366777", "668655152220100636667888"]).1 == "-----3333333333333333333"
+    // From its thirteenth move on it may drive 4: as soon as it does, it has shown nothing.
+    assert l.driven([at(22, 9), at(24, 12)], ["6671851852021100636668878522122000366668", "4444444444444444444444444444444444444444"]).1 == "-----3333333333-------------------------"
+    // It stands still for five rounds, then it drives.
+    assert l.driven([at(22, 9), at(24, 12)], ["444446678822", "444444444444"]).1 == "--000-------"
+    // So does one on the grid beside the road, which is road for it.
+    assert l.driven([at(23, 5), at(24, 12)], ["44444", "44444"]).1 == "--000"
+    // Never faster than 3 again, but behind a car that is as slow: that one may hold it up.
+    assert l.driven([at(22, 9), at(24, 12)], ["44667185185211110333667478", "66718185221054003633777885"]).1 == "--------------------------"
+    // So may one that stands twenty cells away in front, but not one at twenty-one, in columns as in rows.
+    assert l.driven([at(14, 36), at(34, 36)], ["44444", "44444"]).1 == "-----"
+    assert l.driven([at(14, 36), at(35, 36)], ["44444", "44444"]).1 == "--000"
+    assert l.driven([at(22, 9), at(10, 35)], ["66718518520211", "44444444444444"]).1 == "--------------"
+    assert l.driven([at(22, 9), at(10, 36)], ["66718518520211", "44444444444444"]).1 == "-----333333333"
+    // One that has crashed holds nobody up from that round on: the third car does so in its third move, over the wall and onto the road in
+    // front of the second.
+    assert l.second([at(24, 6), at(22, 7), at(24, 15)], ["444444", "644444", "666"]) == "-----1"
+    // Nor does one that has finished: in a race over one lap the second car does so in its second move, just in front of the first.
+    let short = Loop.of(1)?
+    assert short.driven([race.Car { vx: -1, gate: 0, ..at(34, 12) }, race.Car { vx: -2, gate: 0, ..at(29, 11) }, race.Car { gate: 0, ..at(40, 20) }], ["444444", "33", "444444"]).1 == "----11"
+    // The race as it was when the car made its move: the first one had made its own by then. It was level, and that holds nobody up.
+    assert l.second([at(24, 7), at(22, 8)], ["745770", "644444"]) == "---111"
+    // The first one stands on the second one's only landing that is both slow and among the fastest.
+    assert l.second([at(23, 9), at(24, 7)], ["430778667", "617444444"]) == "---111111"
+    // Scattered cars start at speed, and may owe less: its speed and its gate at the start count.
+    assert l.driven([race.Car { vx: 3, gate: 0, ..at(6, 23) }, at(24, 12)], ["021387663", "444444444"]).1 == "--3333333"
+    assert l.driven([race.Car { vx: 3, gate: 0, ..at(6, 23) }, at(24, 12)], ["04444", "44444"]).1 == "--333"
+    // On a course without laps too: never faster than 2, or standing.
+    let road = Loop.on("gameX=40\ngameY=15\ntrackLeft=3,2;36,2\ntrackRight=3,12;36,12\n", 1)?
+    assert road.driven([at(4, 5), at(4, 9)], ["5544444", "4444444"]).1 == "----222"
+    assert road.driven([at(4, 5), at(4, 9)], ["44444", "44444"]).1 == "--000"
+    // The gates that it has passed since count as well.
+    assert l.driven([at(22, 15), at(23, 15)], ["664485522026", "44444444444"]).1 == "-----------3"
+    // Each of several slower cars has its own top speed.
+    let z = l.driven([at(24, 10), at(23, 14), at(24, 15)], ["444", "444", "444"]).0
+    let all = World.of(l.c, l.m, l.r, l.g, false).shown(z)
+    assert z.mover == 0 && all[0] == CAP && all[1] == 0 && all[2] == 0
+    // As fast as the road allows.
+    assert l.driven([at(22, 9), at(24, 12)], ["6678822201120063666887852212200036666888", "4444444444444444444444444444444444444444"]).1 == "----------------------------------------"
+}
+
+test "shown: what a car plays that knows its rival's top speed, and what it would play without" {
+    let l = Loop.of(3)?
+    assert l.both([at(23, 9), at(23, 7)], ["6671850", "668655"]) == (1, 5)
+    assert l.both([at(24, 6), at(22, 14)], ["66775822", "66751852"]) == (1, 2)
+    assert l.both([at(22, 15), at(23, 16)], ["667555221314103363778", "63685552221030336377"]) == (7, 8)
+    // When the slower car decides in a forecast, it knows that it may drive faster: held to its limit there too, this would be E.
+    assert l.both([at(22, 13), at(24, 13)], ["667182", "66772"]) == (5, 8)
+}
+
+/// The moves of the car whose turn it is after these: when nothing is known, and with what its rival has shown.
+fn Loop.both(l: Loop, move starts: Vec<race.Car>, moves: Vec<str>) -> (u64, u64) {
+    let a = Ai.new()
+    let q = l.driven_along(0, move starts, moves, mut a, true).0
+    let w = World.of(l.c, l.m, l.r, l.g, l.c.counts_grid(q.cars[q.mover]))
+    (a.real_move(w, race.drive.board_of(q, 100, true), q.mover, NO_LIMITS), l.plays(q, 100, mut a))
+}
+
+/// The memory of moves by the full policy holds for the limits it was filled under: the second car would play N here from an older one.
+test "shown: a mind that has raced on plays what a fresh one would" {
+    let l = Loop.of(3)?
+    let a = Ai.new()
+    let q = l.driven_along(0, [at(22, 17), at(24, 7)], ["637855221321033", "66775552211010"], mut a, true).0
+    let fresh = Ai.new()
+    assert q.mover == 1 && l.plays(q, 29, mut a) == 0 && l.plays(q, 29, mut fresh) == 0
+}
+
+/// In a forecast a rival that would drive faster than it has shown takes, of the free landings within that speed that lead home, the
+/// first of the fastest; where there is none, and where it finishes, its move stays.
+test "shown: a rival's move in a forecast against a plain search" {
+    let l = Loop.of(3)?
+    let w = World.of(l.c, l.m, l.r, l.g, false)
+    let a = Ai.new()
+    let s: u64 = 20261229
+    let held: i32 = 0
+    let other: i32 = 0
+    let none: i32 = 0
+    while held < 2000 {
+        s = scramble(s)
+        let r = Runner { x: (s >> 3 & 63).to_i32(), y: (s >> 9 & 63).to_i32(), vx: (s >> 15 & 15).to_i32() - 8, vy: (s >> 19 & 15).to_i32() - 8, lap: (s >> 23 & 1).to_i32(), gate: ((s >> 24 & 7) % 3).to_i32() }
+        if !on_its_way(w, r) { continue }
+        let b = Board.empty(2, 0)
+        for i in 0..2u64 { b.live[i] = true }
+        b.x[0] = r.x
+        b.y[0] = r.y
+        b.vx[0] = r.vx
+        b.vy[0] = r.vy
+        b.lap[0] = r.lap
+        b.gate[0] = r.gate
+        // The other car stands on one of its landings.
+        let stands = (s >> 28 & 15) % 9
+        b.x[1] = r.x + r.vx + DX[stands]
+        b.y[1] = r.y + r.vy + DY[stands]
+        for i in 0..2u64 { b.note(w, i) }
+        a.limits = NO_LIMITS
+        a.limits[0] = std.num.max(std.num.max(r.vx.abs(), r.vy.abs()), (s >> 32 & 7).to_i32())
+        let d = (s >> 36 & 15) % 9
+        let m = a.comes_of(w, b, 0, d)
+        let now = a.as_shown(w, b, 0, m)
+        let faster = std.num.max((r.vx + DX[d]).abs(), (r.vy + DY[d]).abs()) > a.limits[0]
+        held += 1
+        if !m.legal() || m.finishes() || !faster {
+            assert now.d() == d
+            continue
+        }
+        let best = d
+        let least = NEVER
+        for e in 0..9u64 {
+            let z = a.comes_of(w, b, 0, e)
+            if e == stands || !z.legal() || std.num.max((r.vx + DX[e]).abs(), (r.vy + DY[e]).abs()) > a.limits[0] { continue }
+            let turns = if z.finishes() { 0 } else { z.turns() }
+            if turns < least {
+                least = turns
+                best = e
+            }
+        }
+        assert now.d() == best
+        if best == d { none += 1 } else { other += 1 }
+    }
+    assert other > 100 && none > 0
+    // A move from the line in its last lap, and never faster than 3: NW finishes at speed 4, and that it plays.
+    let b = Board.empty(1, 0)
+    b.live[0] = true
+    b.x[0] = 26
+    b.y[0] = 11
+    b.vx[0] = -3
+    b.vy[0] = 1
+    b.lap[0] = 2
+    b.note(w, 0)
+    a.limits[0] = 3
+    let m = a.comes_of(w, b, 0, 0)
+    assert m.finishes() && a.as_shown(w, b, 0, m).d() == 0
+}

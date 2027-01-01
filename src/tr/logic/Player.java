@@ -47,7 +47,11 @@ public final class Player {
 	private boolean					leftGrid;
 	private int						traceStart;
 	private final int[]				gateMark	= new int[3];
+	/** Every cell the car has stood on, its start first; the AI reads what the car has shown from it (RaceAiShown). */
 	private final List<int[]>			history		= new ArrayList<>();
+	/** Its velocity and next gate at the start: another than (0, 0) and 1 only with scattered starts. */
+	private int[]					startVelocity	= {0, 0 };
+	private int						startGate	= 1;
 	private final String			name;
 	private final int				number;
 	private int[]					position	= {INIT_POS, INIT_POS };
@@ -168,6 +172,21 @@ public final class Player {
 
 	public String statusLabel() {
 		return isFinished() ? finishedPlace + "." : velocity[0] + " " + (-velocity[1]);
+	}
+
+	/** The race begins, with the car on its starting cell. */
+	void begin() {
+		startVelocity = velocity.clone();
+		startGate = nextGate;
+		logPosition(position);
+	}
+
+	int[] getStartVelocity() {
+		return startVelocity;
+	}
+
+	int getStartGate() {
+		return startGate;
 	}
 
 	public void logPosition(final int[] position) {

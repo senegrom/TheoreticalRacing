@@ -1,5 +1,249 @@
 # racing-memory.md — full working state for continuing the AI campaign
 
+## Round 363 promoted (2027-01-01): the AI learns a slower car's top speed, and looks for dead ends at any distance
+
+The go, on 2027-01-01, came from the operator, under the owner's words "Try to answer yourself most questions"
+(2026-12-24): "yes, put round 363 on master, which also publishes the web page, as soon as every check you listed has
+passed: the comparison of both engines, the single new car among old ones, GitHub's tests and the last independent
+review. ... Put Weave5 behind top speed 8 on the list for the next round as well, next to the Nuerburgring and
+Interlagos: 18 of 20 lost is the largest loss of all." The last review then found mistakes in the report that the go
+rested on (below), and with the corrections it was given again: "My go stands with these corrections". The second
+part of the round is the owner's decision of 2026-12-29 (below).
+
+This round has two parts. They touch different decisions, were measured apart and together, and are released
+together.
+
+**The first part: what a rival has shown.** At a close call the AI plays the race on in its head, twelve rounds,
+sixteen in a duel, and every other car drives in these forecasts by the AI's own policy, as fast as the road allows.
+Of a car that is driven more slowly, by a careful person for example, that says too much: the AI waits behind it for
+a chance that the forecast never shows. Now a rival that has shown its top speed is forecast to drive no faster than
+that. It has shown it once it has given a move away rather than drive faster than ever before in this race, though a
+faster landing was free and no car within 20 cells in front of it on the road may have held it up, and was no faster
+in its next two moves either. It is a belief and no fact: when the rival drives faster after all, it has shown
+nothing until it gives a move away at its new speed. No proof knows of it: the search for dead ends, the duel and
+endgame proofs, the private lane and the seal still allow a rival every move it physically has.
+
+**The second part: dead ends at any distance.** With no live rival within 20 cells a car drives as if it were alone,
+by the owner's single-player rule, and since round 362 this was, besides the last lap of a car that is behind, the
+one place where it did not look whether the other car can shut it into a dead end. At eleven cells a move 20 cells
+are less than two moves: nearly every crash that was left behind very slow cars came from there. The owner was asked
+and said yes on 29 December: the AI may look for dead ends even when no rival is within 20 cells. So in a duel the
+solo descent leaves out the landings that the one live rival can close, by the same rule as round 362's, and goes on
+with the fastest of the others. No chooser and no forecast is asked, and the distance of 20 cells stays. A car with
+no rival left drives exactly as before.
+
+**What it is worth.** Ten laps, 73 lap courses, random and computed starts, seeds 211 to 220, which nothing had used
+before; how to read the races was written before they started. (The seeds are new, the starting cells not always: 362
+of the 1,460 starts have the same cells as one on the seeds that this round had raced before, 1 to 6 and for top
+speeds 8 and 9 also 201 to 210, and behind a car with a lower top speed the same cells give the same race. On the
+other 1,098 starts alone the gain is the same, +1.6 +- 0.4 points.) The other car is the AI as it was before round
+362, with one weakness; the three that drive their own best line follow the fastest line for that top speed and make
+no forecasts. It starts first unless the table says otherwise. The table shows the races won, the difference in
+points of 100 with its error over the courses, and the AI's own crashes:
+
+| the slower car | races | won before | won now | points of 100 | crashes before | now |
+|---|---|---|---|---|---|---|
+| top speed 3 | 1,460 | 1,348 | 1,460 | +7.7 +- 2.9 | 112 | 0 |
+| top speed 4 | 1,460 | 1,395 | 1,460 | +4.5 +- 2.1 | 65 | 0 |
+| top speed 5 | 1,460 | 1,403 | 1,456 | +3.6 +- 1.8 | 57 | 4 |
+| top speed 6 | 1,460 | 1,343 | 1,408 | +4.5 +- 2.1 | 52 | 4 |
+| top speed 7 | 1,460 | 1,284 | 1,291 | +0.5 +- 0.4 | 15 | 8 |
+| top speed 8 | 1,460 | 1,024 | 1,008 | -1.1 +- 1.3 | 53 | 46 |
+| top speed 9 | 1,460 | 538 | 635 | +6.6 +- 2.6 | 40 | 31 |
+| top speed 10 | 1,460 | 281 | 279 | -0.1 +- 0.2 | 9 | 26 |
+| top speed 9 in the first half only | 1,460 | 426 | 510 | +5.8 +- 2.4 | 17 | 16 |
+| top speed 9 on every second lap | 1,460 | 434 | 416 | -1.2 +- 1.2 | 42 | 60 |
+| its own best line at top speed 7 | 1,460 | 1,402 | 1,402 | +0.0 +- 0.0 | 0 | 0 |
+| its own best line at top speed 8 | 1,460 | 1,340 | 1,345 | +0.3 +- 0.5 | 0 | 0 |
+| its own best line at top speed 9 | 1,460 | 1,297 | 1,295 | -0.1 +- 0.1 | 13 | 13 |
+| gives 20 of 1,000 moves away | 1,460 | 1,386 | 1,386 | +0.0 +- 0.0 | 23 | 20 |
+| gives 50 of 1,000 moves away | 1,460 | 1,449 | 1,451 | +0.1 +- 0.1 | 11 | 9 |
+| brakes early | 1,460 | 738 | 733 | -0.3 +- 0.3 | 39 | 40 |
+| takes wide lines | 1,460 | 1,283 | 1,283 | +0.0 +- 0.4 | 30 | 26 |
+| sometimes fails to accelerate | 1,460 | 1,290 | 1,276 | -1.0 +- 0.7 | 18 | 23 |
+| top speed 4, starting second | 1,460 | 1,376 | 1,443 | +4.6 +- 2.3 | 84 | 17 |
+| top speed 6, starting second | 1,460 | 1,408 | 1,458 | +3.4 +- 1.9 | 49 | 0 |
+| top speed 8, starting second | 1,460 | 1,421 | 1,421 | +0.0 +- 0.0 | 4 | 12 |
+| top speed 9, starting second | 1,460 | 1,402 | 1,404 | +0.1 +- 0.1 | 2 | 2 |
+| gives 20 of 1,000 moves away, starting second | 1,460 | 1,454 | 1,454 | +0.0 +- 0.0 | 0 | 0 |
+| **all together** | 33,580 | 26,722 | 27,274 | +1.6 +- 0.4 | 735 | 357 |
+
+The second part shows behind top speeds 3 to 6: together 5,784 of 5,840 races won instead of 5,489, with 8 crashes
+instead of 286. (17 of these wins are the first part's, all on Fractal21 behind top speed 6.) The first part shows
+behind top speed 9: 635 races instead of 538, where the AI of round 361 wins 574 of the same 1,460. In the sum that
+is more than round 362 had lost there, but it is won on other courses: of the 38 races that round 361 wins and round
+362 loses none comes back (Hybrid20 all 20, Spielberg 15, Rand18 2, Rand2 1). The ten races of a course are hardly
+independent of each other, because behind a car with a lower top speed nothing is drawn but the starting cells: most
+of the differences are one course as a whole. Behind top speed 9 that is Monaco and Rand14, all 20 races each, Lobe3
+with 17 and Rand13 with 16.
+
+Over one lap, the page's default, the AI wins 9,827 of 13,140 races behind nine kinds of slower car instead of 9,758
+(+0.5 +- 0.2 points), with 338 crashes instead of 351. That is 518 instead of 476 of 1,460 behind top speed 9, 1,223
+instead of 1,204 behind top speed 7, 961 instead of 954 behind top speed 8, and nothing where the other car gives
+moves away.
+
+Between equal cars, seats mirrored, on 84 courses over one and three laps from random, computed and scattered starts,
+the new car loses its place in none of 5,040 pairs of races and wins one in two, both from one start on Zandvoort.
+(On the eleven courses without laps the races over one and over three laps are the same, so 330 pairs count twice.)
+In fields of five over three laps, two new cars and two of round 362 behind one slower car (top speed 5, 7, 8 or 9,
+or 50 of 1,000 moves given away), the new ones finish 0.009 +- 0.004 places better in 8,400 races, and crash 90 times
+to 89.
+
+**How the belief was defined.** The first forms compared a car with its own fastest line, over a lap or from one gate
+to the next. Three readers of both engines found that they called equal cars slow: over three laps even a lone car on
+its own fastest line on 23 of 73 courses, because it leaves its start more slowly than it comes round, and gate to
+gate more than half of the cars in one-lap races of eight. So every definition was held against the truth: at each
+decision, is the rival faster than the believed limit within its next 16 moves? In one-lap races (73 lap courses,
+random and computed starts, seeds 1 and 2: 292 races of two cars for each kind; seed 1 with fields of eight: 1,168
+cars):
+
+| a rival has shown its top speed once it | top speed 7 | 8 | 9 | gives 50 of 1,000 moves away | equal cars, duels | fields of eight |
+|---|---|---|---|---|---|---|
+| took more moves between two gates than its fastest line, was never as fast, and had no car ahead within 20 cells | 10 / 5.9 | 12 / 1.1 | 10 / 0 | 2.5 / 20 | none | none |
+| has twice given a move away rather than drive faster than ever | 41 / 2.3 | 30 / 0 | 12 / 0 | 0.2 / 26 | none | none |
+| has done so once, and was no faster in its next two moves | 64 / 2.1 | 51 / 0.2 | 30 / 0 | 2.5 / 28 | none | one car, for a while |
+| the same, if a faster landing was free and no car in front may have held it up (chosen) | 55 / 2.3 | 45 / 0.3 | 25 / 0 | 2.3 / 30 | none | none |
+
+(A limit at so many per cent of the decisions / wrong in so many per cent of those. The first row is the gate-to-gate
+form with two further conditions, which the readers had asked for.) The last step came from a pinned race and a
+reader. On Big Oval, seed 12, one of eight equal cars was taken for slow in 21 turns, because another car stood on
+its one fastest landing; and among 4,316 duels of equal cars 13 held such a mistake, two of them, from the same start
+over one and over three laps, with another winner. Since who is in front is read on the road, as in round 358, there
+are none: in 291,447 decisions of one-lap races of four and eight equal cars no car was taken for slow, and with one
+slower car among four or eight its top speed was known at 57,745 of 243,791 decisions, wrong within 16 rounds at 280
+of them. The chosen one needs no gates and no laps, so it holds on the eleven courses without laps too, though
+nothing was won there.
+
+**What did not work.** A plan for the pass itself won a little more still: predict the slower car's line over the
+next lap and a half, find the own line that loses the fewest moves with that car in the way, and take it where its
+forecast is no worse than that of the usual choice. Behind top speed 9 that won 407 of 876 ten-lap races on seeds 1
+to 6, the known top speed alone 393, round 362 344. But it looks at one line of a car that has several equally fast
+ones, and on Fractal1 it crashed eleven moves after its landing; it is kept for a round of its own. Two repairs for
+Weave5 (below) take the choice made with the known top speed only where its forecast is better than that of the usual
+choice, in place, or in place and then time. By the place alone Weave5 is won back, but Rand14 and Lobe3 are lost
+again, and half of Rand13 and Rand19; by place and time Weave5 stays lost, and Rand14 and Lobe3 are lost again too.
+Against the loss on Interlagos (below) three things were tried in fields of four: not to cut off the lead over a
+slower car where it settles equal forecasts (no change), and to look 16 or 20 rounds ahead instead of 12 (Interlagos
+cured, Hybrid6 worse). For the second part, to look 12 moves ahead in a solo move instead of 8: the same first places
+and crashes in six kinds of races (2,694 races), and 15 per cent more computing time in duels. On more seeds on
+Spielberg, behind the car that sometimes fails to accelerate, 12 and 15 moves bring 16 crashes in 40 races instead of
+24, and the same 8 first places.
+
+**The price.** Some kinds of slower car are worse off, mostly on one or two courses.
+
+- Weave5 behind top speed 8: 18 of 20 races are lost that round 362 wins. Its AI gets past there only in the tenth
+  and last lap. Knowing the other car's top speed the AI follows on another line and comes to that place a few cells
+  too late, over other numbers of laps too.
+- The Nürburgring behind a car that has top speed 9 in every second lap: again 18 of 20. In every lap, at (138,38)
+  and 21 to 24 cells behind, the second part leaves out N, the solo landing, which the other car could close within
+  three or seven moves, and goes on with NW, which is slower. Round 362 is past the other car in the second lap. In
+  the last lap the AI has nothing to lose, plays N too, is closed and crashes. The same course costs 8 races behind
+  the car that sometimes fails to accelerate.
+- Spielberg behind the car that sometimes fails to accelerate: 6 of 20 races, four of them without a crash. (Random
+  and computed starts give the same races there, so these are three different ones.) In the first lap, at (163,73)
+  and 21 cells behind, the second part leaves out S and plays SW, and from there on the race goes another way.
+- A dead end on Spielberg, before the corner at (12,14), is nine moves deep, one more than the question looks ahead,
+  and the detours of the second part leave the AI 34 to 42 cells behind there instead of 12, so that it drives its
+  solo line into it. Behind the same car it crashes there in 8 of 20 races, before in none, each time when it is
+  second. Between two equal cars over ten laps the second car crashes there in 19 of 80 races (seeds 1 to 40), before
+  in none, and over three laps in three of the Java fleet's duels; it was second and stays second.
+- Smaller ones: Rand1 behind top speed 8, 5 of 20 races, and Rand12 behind top speed 10, 3 of 20, both by the first
+  part; Dspiral2 behind the car that brakes early, 4 of 20, by the second. In fields of five behind top speed 8 the
+  new cars finish 0.010 +- 0.008 places worse (1,680 races), though better over all kinds.
+- Crashes that cost no place: behind top speed 10 26 instead of 9, 18 of them on the Nürburgring in the last lap,
+  where the car behind has nothing to lose; and 12 instead of 4 where the car with top speed 8 starts second, 8 of
+  them on Hybrid2.
+
+**What stays open.**
+
+- In a field the known top speed can turn a position against the AIs. On Interlagos, three AIs behind one car with
+  top speed 8 over three laps, the slower car wins 14 of 20 races where all three drive by this round (seeds 1 to 10,
+  random and computed starts), and none where they drive by round 362. On Hybrid6 it wins 4 of 20, before none; on
+  Weave4 it is the other way round, none now and 8 of 20 before. Over all 84 courses (seeds 1 to 5, both starts, 840
+  races each) the slower car is first in 225 races instead of 223 with top speed 8 and in 400 instead of 407 with top
+  speed 9. The AIs' mean place is a little better in both, 2.321 after 2.339 and 2.583 after 2.599; they crash 12
+  times instead of 25 with top speed 8, and 41 times instead of 20 with top speed 9. In the position that decides,
+  several landings have equal forecasts, because in all of them the AI is well past the slower car, and the score
+  picks the one that loses. Settled by the forecast without the belief the loss is gone, but in duels that gives back
+  more than half of the gain.
+- The second of two slower cars that drive nose to tail is hardly ever recognised, since the first one may hold it
+  up. Nor is a car that gives its move away and drives faster right after it, like one of top speed 8 on Rand18 once
+  in every lap.
+- How far the question should look in a solo move is not settled. Looking 12 moves ahead gives the same places as 8;
+  less than 8 has not been raced. On the Nürburgring (above) the line that closes the solo landing takes up to seven
+  moves of the other car.
+- Next on the list, by the operator's word: Weave5 behind top speed 8, the Nürburgring and Interlagos; and Hybrid20
+  and Spielberg behind top speed 9, which round 361 won and this round does not win back.
+- The AI is still held up: it wins 43 per cent of these races behind top speed 9 and 19 per cent behind top speed 10.
+  The plan for the pass itself (above) is the next idea for that.
+
+**What changes.**
+
+- RaceAiShown (Java) and blood/shown.blood hold the first part. Nothing is stored that could become stale: before
+  every real decision the top speeds are read from the way each car has driven, which undo cuts with the moves it
+  takes back. Java had that way already (Player.history); Player.begin now also keeps the velocity and next gate of a
+  scattered start. In the port race.Race has every state of every car.
+- The limits hold in the forecast loop alone (RaceAi.asShown, Ai.as_shown), for the whole real decision and in the
+  forecasts inside its forecasts: a rival whose move would be faster takes its fastest free landing within its top
+  speed instead, if there is one; a finish it takes at any speed. In the one-move prediction of the rivals the limit
+  changed 2 of 1,344 races and no result, so it is not used there; nor in decisions by the score alone, in the room
+  test or in a car's projected way home.
+- The memory of full-policy moves is emptied when the limits change, in both engines.
+- A board that comes by a query has no past, so nothing is known of its cars (docs/replay-protocol.md): a replay by
+  queries of a race with a slower car can go otherwise than the race.
+- The solo descent asks RaceAiClosing (openAloneMove; Ai.open_solo_move). The single-player rule in CLAUDE.md and
+  AGENTS.md has this one exception, with the owner's yes and its date.
+- The recorder of sessions (SessionProbe) has a new kind, `slow`: a person with a lower top speed among AI cars. No
+  race of AI cars holds a slower one, so these sessions are what holds the two engines together here.
+
+**What it costs.** Computing time of whole races over three laps: duels take 2 per cent more than before in both
+engines (six courses, from 3 less to 6 more), races of eight cars 2 per cent more in Java and 4 in the page's engine
+(three courses). It grows with the length of a race, because every car's whole way is read again before each
+decision: nine cars over thirty laps take 27 per cent more on Monaco and 10 on Hybrid4, 23 and 24 seconds for the
+whole race in the page's engine.
+
+**Checks.** The Java fleet, 9,240 races over three laps on random, computed and scattered starts, differs from round
+362's in 280 races, 254 of them duels. In its 5,040 duels crashes fall from 28 to 25: on scattered starts from 11 to
+5, while on random and computed starts they rise from 17 to 20, the three new ones all in the dead end on Spielberg
+(above), without a lost place. In the fields they stay as they were. Two races end with other places, both of them
+duels from scattered starts, and in both the car that used to crash now wins. After this fleet only tests and
+comments were changed, and the order in which a car's past is searched for its top speed; the jar that lands raced
+756 of these races again, byte for byte the same. The page's engine races all 9,240 the same. One new car among three
+or seven cars of round 362, in every seat and on all three kinds of starts, beside the race of round 362's cars only:
+not one of 7,056 races goes otherwise. Both engines raced the record of 400 races, four of them new, and 51 sessions,
+six of them new ones with a slower person, again and agree; five of the old races and one of the old sessions go
+otherwise than before. In 400 further sessions with a slower person the two give the same answers as well. Behind
+five kinds of persons who do not race well, who stand in the way, take any landing, move about, crawl, or brake and
+stand still, the AI wins all of 1,460 ten-lap races and crashes in none; round 362 wins 1,435 and crashes in 23.
+GitHub's full run on the code that lands is green in every job: Java on two versions, the golden races and every pin,
+the port's tests, the record of both engines, and the page in Chromium and WebKit.
+
+**The reviews.** Three independent readers, each followed by another one who tried to refute what the first had
+found, went over the two engines, the texts and the sense of the rule while it was being built. The reader of the
+texts showed that the belief counted a car as slow that had only been blocked; the definition was changed for it
+(above), and the confirmation started anew. The reader of the engines compared them in 280 new sessions, 240 races
+from scattered starts and 5,400 boards near the finish, and found one real difference: Java held cars that had shown
+nothing to the AI's own limit of 12 as well, where a forecast found no landing for them to drive on from and took the
+first legal one, which was faster. That is repaired, and a test of Java's holds it. The reader of the sense raced
+drivers that try to use the belief, slowly until the AI is near and then flat out, and found none that gains by it
+(the AI wins 88 of 292 races against that one, before 81); the loss on Interlagos is this reader's finding, and the
+dead end at Spielberg that of the one who checked it. Faults planted in the rule showed which of its parts no test
+held. Small races of two and three cars in both engines hold nearly all of them now; two details are still held by
+none: in the port that a car which has shown nothing is held to nothing, and in both engines that the grid is no road
+any more in the past of a car that has passed its first gate. The last three readers, each again followed by one who
+tried to refute what was found, went over the code that lands with its tests, over every number of these texts, and
+over the landing with the page. In the engines they found nothing wrong: Java and the port gave the same limits in
+996 random races (2.6 million limits) and the same answers in 430 new sessions. They found that the report on which
+the go rested was wrong in two places and left smaller losses out: the loss behind top speed 9 is made up in the sum
+only, and not all starts were new. The drafts of this entry described two trials wrongly, the program for looking at
+the live page would have failed, and several parts of the first rule could break without a test noticing it. All of
+that is repaired but for the two details above, and the go was given again with the corrections.
+
+**The way back.** One commit holds both engines, the page's module, the recorded races and sessions, the two papers
+and this entry: undoing it takes the round back, and the entry with it. (Tried in a copy: with the commit undone the
+checks of the recorded races and of the module pass, and a page that was open goes back to the old engine with its
+next race.)
+
 ## Round 362 promoted (2026-12-29): far fewer dead ends behind a slower car
 
 The go, on 2026-12-29, came from the operator, under the owner's words "Try to answer yourself most questions"

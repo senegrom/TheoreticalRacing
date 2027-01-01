@@ -70,7 +70,7 @@ pub fn Session.of(p: race.properties.Properties, given: Option<race.Plan>, seed:
     let s = Session {
         phase: .Start, plan: race.Plan { cols: p.number("gameX", 86, 2, 500), rows: p.number("gameY", 48, 2, 500), left: [], right: [], closable: false, drawn: true },
         side: 0, field: [], laps: p.number("laps", 1, 1, 99).to_u64(), drivers: [driver_of(p, i) for i in 0..cars],
-        race: race.Race { laps: 1, cars: [], mover: 0, home: 0, out: 0 }, turns: 0, log: std.bytes.Bytes.new(), status: "Click OK to start.", ok: true, undo: false,
+        race: race.Race { laps: 1, cars: [], ways: [], mover: 0, home: 0, out: 0 }, turns: 0, log: std.bytes.Bytes.new(), status: "Click OK to start.", ok: true, undo: false,
         messages: [], stuck: .None, on_grid: false, looked_at: .None, path: [], computed: mode != "legacy", seed: seed, past: [], mind: race.ai.Ai.new()
     }
     for i in 0..cars { s.mind.person[i] = s.drivers[i].person }
@@ -329,7 +329,8 @@ pub fn Session.tick(mut s: Session) {
     }
     let c = s.field[0].course
     let b = race.drive.board_of(s.race, s.turns, !c.gates.is_empty())
-    let d = s.mind.real_move(s.field[0].world(race.drive.counts_grid(s.race, c)), b, s.race.mover)
+    let w = s.field[0].world(race.drive.counts_grid(s.race, c))
+    let d = s.mind.real_move(w, b, s.race.mover, w.shown(s.race))
     s.commit(d)
 }
 
@@ -459,6 +460,7 @@ fn Session.take_back_move(mut s: Session) {
         let .Some(m) = s.past.try_pop() else { return }
         s.race.mover = m.mover
         s.race.cars[m.mover] = m.car
+        s.race.ways[m.mover].truncate(m.points)
         s.race.home = m.home
         s.race.out = m.out
         s.drivers[m.mover].trace = m.trace

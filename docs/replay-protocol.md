@@ -21,8 +21,11 @@ have distinct in-grid cells and velocities in the AI planning domain.
 
 The entire request is validated before mutation. Each accepted request resets
 all players' progress, positions, velocities and retired markers plus the race
-clock; no omitted state is inherited from previous requests. Trace-only history
-is cleared. Malformed requests terminate the headless process nonzero.
+clock; no omitted state is inherited from previous requests. A request has no
+past: the cars' histories are cleared, so no rival has shown its top speed
+(`RaceAiShown`, round 363). In a race against a car that has, the AI can
+therefore move otherwise than the answer here says; among equal AI cars that
+hardly ever happens. Malformed requests terminate the headless process nonzero.
 
 ## Responses
 

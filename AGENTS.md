@@ -65,11 +65,17 @@ end, ranks below any live one, whatever the finishers ahead (owner,
 2026-10-31; `RaceAi.ppDoomed`). This is mandatory, not a tuning: a candidate
 that ranks outcomes by time alone does not conform, whatever it measures.
 
-## Single-player rule (decided by the owner, 2026-09-21; literal since 2026-09-23)
+## Single-player rule (decided by the owner, 2026-09-21; literal since 2026-09-23; dead ends 2026-12-29)
 
 With **no live rival within 20 cells** (Chebyshev), a car races the
 single-player optimum: the exact solo descent (the round-214 alone path),
-exactly as it drives alone. Lap races descend the exact potential;
+exactly as it drives alone. One exception (owner, 2026-12-29: "yes" to looking
+for dead ends at any distance; round 363): with one live rival left, however
+far away, it leaves out the landings that this rival can close within eight of
+its moves, while another one is open, and descends with the fastest of the
+others. Where none is open, and for a car that has nothing to lose (behind that
+rival, in its last lap or on a course without laps), it leaves out only those
+after which the rival holds a proven win. Lap races descend the exact potential;
 point-to-point courses (laps disabled) build none, so since round 279 they
 descend the reachability map, which is the exact distance to their one
 crossing. The faithful joint world (the round-260 chooser) is consulted only when a rival is within that distance.

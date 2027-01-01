@@ -84,7 +84,7 @@ test "course: half a million moves from home a forecast is not cut short" {
     b.x[1] = 87
     b.y[1] = 31
     b.vx[1] = 6
-    assert w.turns_home(b, 0) > 500_000 && a.real_move(w, b, 0) == 5
+    assert w.turns_home(b, 0) > 500_000 && a.real_move(w, b, 0, race.ai.NO_LIMITS) == 5
     b.lap[0] = 162
     b.lap[1] = 162
     b.x[0] = 116
@@ -95,7 +95,7 @@ test "course: half a million moves from home a forecast is not cut short" {
     b.y[1] = 32
     b.vx[1] = 7
     b.vy[1] = 1
-    assert w.turns_home(b, 1) > 500_000 && a.real_move(w, b, 1) == 1
+    assert w.turns_home(b, 1) > 500_000 && a.real_move(w, b, 1, race.ai.NO_LIMITS) == 1
 }
 
 test "course: a duel may be won over cells beyond the board" {

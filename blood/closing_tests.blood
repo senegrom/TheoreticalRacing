@@ -87,16 +87,38 @@ test "closing: what a car that can be closed plays" {
     assert played(1, 1, [20, 10, 4, 3, 0, 0], [20, 11, 2, 3, 0, 0])? == 5
     // The rival is in its last lap, the car not yet: it has something to lose.
     assert played(2, 1, [35, 35, 1, -6, 1, 0], [28, 38, 3, -8, 0, 0])? == 8
+    // Twenty-nine cells away the car drives its solo descent, but S, its solo landing, can be closed there too: SE.
+    assert played(3, 1, [33, 9, -6, 0, 0, 0], [18, 38, -4, -7, 1, 1])? == 8
+    // Behind in its last lap it has nothing to lose there either and drives on with E, its solo landing; but not with W, after which the
+    // rival holds a proven win.
+    assert played(2, 1, [14, 16, 5, -3, 1, 0], [33, 39, 0, -8, 1, 0])? == 5
+    assert played(2, 1, [22, 8, -1, 2, 1, 0], [22, 41, -2, -7, 1, 0])? == 0
+    // NONE is the solo landing and E the next fastest; the rival can close both.
+    assert played(3, 1, [31, 8, -4, 1, 1, 1], [20, 42, -2, -8, 1, 0])? == 7
     // Before the last lap a way to the finish alone is no way home: the rival can close SE in eight moves, and the car plays S.
     assert played(2, 1, [39, 23, -4, -5, 0, 0], [37, 33, -3, -8, 0, 0])? == 7
 }
 
+/// Only a real decision asks what the rival can close: a car of a forecast drives its plain solo move, S here.
+test "closing: a car of a forecast drives its plain solo move" {
+    let l = Loop.of(3)?
+    let w = World.of(l.c, l.m, l.r, l.g, false)
+    let b = duel(1, [33, 9, -6, 0, 0, 0], [18, 38, -4, -7, 1, 1])
+    for i in 0..2u64 { b.note(w, i) }
+    let a = Ai.new()
+    assert a.sure_move(w, b, 1, .Real) == .Some(8)
+    assert a.sure_move(w, b, 1, .Full) == .Some(7) && a.sure_move(w, b, 1, .Score) == .Some(7)
+}
+
 fn played(laps: u64, me: u64, rival: [i32; 6], car: [i32; 6]) -> u64 fails { race.Unreadable } {
-    let c = race.Course.read(LOOP)?
-    let m = race.Maps.of(c)
-    let g = Ground.of(c, m, laps)
-    let r = race.RaceMap.of(m, c, laps)
-    let w = World.of(c, m, r, g, false)
+    let l = Loop.of(laps)?
+    let w = World.of(l.c, l.m, l.r, l.g, false)
+    let a = Ai.new()
+    a.real_move(w, duel(me, rival, car), me, NO_LIMITS)
+}
+
+/// The board of a duel in which this car decides.
+fn duel(me: u64, rival: [i32; 6], car: [i32; 6]) -> Board {
     let b = Board.empty(2, 100 + me.to_i32())
     for i in 0..2u64 {
         let at = if i == me { car } else { rival }
@@ -108,8 +130,7 @@ fn played(laps: u64, me: u64, rival: [i32; 6], car: [i32; 6]) -> u64 fails { rac
         b.lap[i] = at[4]
         b.gate[i] = at[5]
     }
-    let a = Ai.new()
-    a.real_move(w, b, me)
+    b
 }
 
 fn on_its_way(w: World, r: Runner) -> bool { (r.lap + 1 == w.g.laps || w.alive(r.x, r.y, r.vx, r.vy)) && w.turns_at(r.lap, r.gate, r.x, r.y, r.vx, r.vy) != NEVER }

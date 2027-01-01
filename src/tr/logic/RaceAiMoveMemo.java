@@ -22,8 +22,8 @@ package tr.logic;
  *
  *  perf (upmemo): RaceAi also keeps two smaller instances for the moves of upgraded
  *  (aware) forecast decisions over a whole race -- the same key, in one fixed context,
- *  a validated race world and one chooser horizon (RaceAi.upgradedMemoOn,
- *  maintainUpgradedMemo). */
+ *  a validated race world, one chooser horizon and one set of top speeds that the rivals are
+ *  held to (RaceAi.upgradedMemoOn, maintainUpgradedMemo). */
 final class RaceAiMoveMemo {
 	static final int MISS = -2;
 	private static final int NO_MOVE = -1;

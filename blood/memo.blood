@@ -1,6 +1,8 @@
 /// The moves of a forecast's cars, found again by the whole board: the forecasts of neighbouring landings and of
-/// neighbouring turns meet the same boards over and over. A key holds everything a decision depends on, and a slot is only
-/// believed when its whole key fits; a newer entry takes an older one's place. With the move it keeps what comes of it.
+/// neighbouring turns meet the same boards over and over. A key holds everything a decision depends on but how many cars race, which
+/// of them persons drive, and the top speeds that the rivals are held to: when one of these changes the memory is emptied
+/// (Ai.real_move). A slot is only believed when its whole key fits; a newer entry takes an older one's place. With the move it keeps
+/// what comes of it.
 namespace race.ai
 
 /// A car's move on a board and what comes of it, packed into one number so that it passes from hand to hand in a register:
